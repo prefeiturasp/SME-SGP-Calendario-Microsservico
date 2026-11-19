@@ -9,7 +9,7 @@ de calendário.
 | App | Responsabilidade | Prefixo da API |
 |-----|------------------|----------------|
 | `apps.core` | Autenticação por API Key e health | `/api/v1/` |
-| `apps.calendario` | Domínio do Calendário Escolar | `/api/v1/calendario/` |
+| `apps.calendario` | Domínio do Calendário Escolar | `/api/v1/calendarios/` |
 
 Dentro de cada app, a requisição segue
 `api/views.py → services.py → repository.py → models.py`, e os testes ficam
