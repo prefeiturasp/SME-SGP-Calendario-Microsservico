@@ -10,6 +10,15 @@ class Periodo(IntEnum):
     SEMESTRAL = 2
 
 
+class ModalidadeTipoCalendario(IntEnum):
+    """Modalidade de ensino do tipo de calendário."""
+
+    FUNDAMENTAL_MEDIO = 1
+    EJA = 2
+    INFANTIL = 3
+    CELP = 4
+
+
 class EventoLetivo(IntEnum):
     """Valores de ``letivo`` do evento e do tipo de evento."""
 
