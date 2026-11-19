@@ -7,6 +7,7 @@ from django.test import SimpleTestCase
 
 from apps.calendario.serializers import (
     ParametrosListagemSerializer,
+    TipoCalendarioCadastroSerializer,
     TipoCalendarioDetalheSerializer,
     TipoCalendarioItemSerializer,
     TipoCalendarioPaginadoSerializer,
@@ -178,3 +179,128 @@ class TipoCalendarioPaginadoSerializerTest(SimpleTestCase):
         self.assertEqual(dados["items"][0]["anoLetivo"], 2026)
         self.assertEqual(dados["totalPaginas"], 3)
         self.assertEqual(dados["totalRegistros"], 21)
+
+
+def montar_cadastro(**alteracoes: object) -> dict[str, object]:
+    """Monta o payload de cadastro no formato enviado pelo front.
+
+    Args:
+        **alteracoes: Campos que substituem os valores padrão.
+
+    Returns:
+        Dicionário com as chaves em camelCase.
+    """
+    dados: dict[str, object] = {
+        "id": 0,
+        "anoLetivo": 2026,
+        "nome": "Calendário EJA 2026",
+        "modalidade": "2",
+        "periodo": 2,
+        "situacao": True,
+        "semestre": "1",
+    }
+    dados.update(alteracoes)
+    return dados
+
+
+class TipoCalendarioCadastroSerializerTest(SimpleTestCase):
+    """Testes do ``TipoCalendarioCadastroSerializer``."""
+
+    def test_converte_para_os_campos_do_model(self) -> None:
+        """Converte o payload do front nos campos do model, sem o id."""
+        serializer = TipoCalendarioCadastroSerializer(
+            data=montar_cadastro(anoLetivo="2026", nome="  Calendário EJA  ")
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(
+            serializer.validated_data,
+            {
+                "ano_letivo": 2026,
+                "nome": "Calendário EJA",
+                "modalidade_id": 2,
+                "periodo": 2,
+                "situacao": True,
+                "semestre": 1,
+            },
+        )
+
+    def test_aceita_modalidade_como_numero(self) -> None:
+        """Aceita a modalidade como número, além de string."""
+        serializer = TipoCalendarioCadastroSerializer(
+            data=montar_cadastro(modalidade=1, periodo=1, semestre=None)
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.validated_data["modalidade_id"], 1)
+
+    def test_semestre_ausente_ou_nulo_vale_none(self) -> None:
+        """Sem semestre, ou com semestre nulo, o valor é ``None``."""
+        sem_semestre = montar_cadastro()
+        del sem_semestre["semestre"]
+        for dados in [sem_semestre, montar_cadastro(semestre=None)]:
+            with self.subTest(dados=dados):
+                serializer = TipoCalendarioCadastroSerializer(data=dados)
+
+                self.assertTrue(serializer.is_valid(), serializer.errors)
+                self.assertIsNone(serializer.validated_data["semestre"])
+
+    def test_aceita_nome_com_50_caracteres(self) -> None:
+        """Aceita o nome no limite de 50 caracteres."""
+        serializer = TipoCalendarioCadastroSerializer(
+            data=montar_cadastro(nome="x" * 50)
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+    def test_campos_obrigatorios(self) -> None:
+        """Sem os campos, devolve as mensagens do legado."""
+        serializer = TipoCalendarioCadastroSerializer(data={})
+
+        self.assertFalse(serializer.is_valid())
+        self.assertEqual(
+            serializer.errors,
+            {
+                "anoLetivo": ["O campo Ano Letivo é obrigatório"],
+                "nome": ["O campo Nome do Calendário é obrigatório"],
+                "modalidade": ["A Modalidade é obrigatória."],
+                "periodo": ["O Período é obrigatório."],
+                "situacao": ["O campo Situação é obrigatório"],
+            },
+        )
+
+    def test_valores_invalidos(self) -> None:
+        """Cada valor inválido devolve a mensagem do seu campo."""
+        casos = [
+            ("anoLetivo", None, "O campo Ano Letivo é obrigatório"),
+            (
+                "anoLetivo",
+                "abc",
+                "O campo Ano Letivo deve ser um número inteiro.",
+            ),
+            ("nome", "   ", "O campo Nome do Calendário é obrigatório"),
+            (
+                "nome",
+                "x" * 51,
+                "O Nome do Calendário deve conter no máximo 50 caracteres.",
+            ),
+            ("modalidade", None, "A Modalidade é obrigatória."),
+            ("modalidade", "9", "A Modalidade informada é inválida."),
+            ("periodo", 3, "O Período informado é inválido."),
+            (
+                "situacao",
+                "talvez",
+                "O campo Situação deve ser verdadeiro ou falso.",
+            ),
+            ("semestre", "abc", "O Semestre deve ser um número inteiro."),
+            ("semestre", 0, "O Semestre deve ser 1 ou 2."),
+            ("semestre", 3, "O Semestre deve ser 1 ou 2."),
+        ]
+        for campo, valor, mensagem in casos:
+            with self.subTest(campo=campo, valor=valor):
+                serializer = TipoCalendarioCadastroSerializer(
+                    data=montar_cadastro(**{campo: valor})
+                )
+
+                self.assertFalse(serializer.is_valid())
+                self.assertEqual(serializer.errors, {campo: [mensagem]})

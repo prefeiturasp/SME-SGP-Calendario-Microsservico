@@ -1,6 +1,7 @@
 """Serializers do app calendario: validam entrada e formatam saída."""
 
 from collections.abc import Mapping
+from typing import Any
 
 from rest_framework import serializers
 
@@ -11,6 +12,7 @@ from apps.calendario.constants import (
     NUMERO_REGISTROS_MAXIMO,
     NUMERO_REGISTROS_PADRAO,
     PERIODOS_CHOICES,
+    TAMANHO_MAXIMO_NOME,
 )
 
 
@@ -113,4 +115,81 @@ class TipoCalendarioPaginadoSerializer(serializers.Serializer):
     totalRegistros = serializers.IntegerField(  # noqa: N815
         min_value=0,
         help_text="Quantidade total de registros.",
+    )
+
+
+def _mensagens_erro(obrigatorio: str, **outras: str) -> dict[str, Any]:
+    """Monta as mensagens de erro de um campo do cadastro.
+
+    Args:
+        obrigatorio: Mensagem para o campo ausente, nulo ou vazio.
+        **outras: Mensagens dos demais erros, pela chave usada no DRF.
+
+    Returns:
+        Mensagens no formato do ``error_messages`` do DRF.
+    """
+    return {
+        "required": obrigatorio,
+        "null": obrigatorio,
+        "blank": obrigatorio,
+        **outras,
+    }
+
+
+class TipoCalendarioCadastroSerializer(serializers.Serializer):
+    """Valida os dados de cadastro de um tipo de calendário."""
+
+    anoLetivo = serializers.IntegerField(  # noqa: N815
+        source="ano_letivo",
+        error_messages=_mensagens_erro(
+            "O campo Ano Letivo é obrigatório",
+            invalid="O campo Ano Letivo deve ser um número inteiro.",
+        ),
+        help_text="Ano letivo do tipo de calendário.",
+    )
+    nome = serializers.CharField(
+        max_length=TAMANHO_MAXIMO_NOME,
+        error_messages=_mensagens_erro(
+            "O campo Nome do Calendário é obrigatório",
+            max_length=(
+                "O Nome do Calendário deve conter no máximo 50 caracteres."
+            ),
+        ),
+        help_text="Nome do tipo de calendário, com até 50 caracteres.",
+    )
+    modalidade = serializers.ChoiceField(
+        source="modalidade_id",
+        choices=MODALIDADES_CHOICES,
+        error_messages=_mensagens_erro(
+            "A Modalidade é obrigatória.",
+            invalid_choice="A Modalidade informada é inválida.",
+        ),
+        help_text="Código da modalidade do tipo de calendário.",
+    )
+    periodo = serializers.ChoiceField(
+        choices=PERIODOS_CHOICES,
+        error_messages=_mensagens_erro(
+            "O Período é obrigatório.",
+            invalid_choice="O Período informado é inválido.",
+        ),
+        help_text="Código do período do tipo de calendário.",
+    )
+    situacao = serializers.BooleanField(
+        error_messages=_mensagens_erro(
+            "O campo Situação é obrigatório",
+            invalid="O campo Situação deve ser verdadeiro ou falso.",
+        ),
+        help_text="Indica se o tipo de calendário está ativo.",
+    )
+    semestre = serializers.IntegerField(
+        allow_null=True,
+        default=None,
+        min_value=1,
+        max_value=2,
+        error_messages={
+            "invalid": "O Semestre deve ser um número inteiro.",
+            "min_value": "O Semestre deve ser 1 ou 2.",
+            "max_value": "O Semestre deve ser 1 ou 2.",
+        },
+        help_text="Semestre, obrigatório somente para EJA e CELP.",
     )
