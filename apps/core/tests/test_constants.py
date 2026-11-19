@@ -6,6 +6,7 @@ from apps.core.constants import (
     LETIVO_INFORMATIVOS,
     EventoLetivo,
     LocalOcorrencia,
+    ModalidadeTipoCalendario,
     Periodo,
     StatusEvento,
     TipoEvento,
@@ -20,6 +21,13 @@ class TestConstantesCalendario(SimpleTestCase):
         self.assertEqual(
             {item.name: item.value for item in Periodo},
             {"ANUAL": 1, "SEMESTRAL": 2},
+        )
+
+    def test_modalidades_do_tipo_calendario(self) -> None:
+        """Mantém os códigos de modalidade usados pelo legado e pelo front."""
+        self.assertEqual(
+            {item.name: item.value for item in ModalidadeTipoCalendario},
+            {"FUNDAMENTAL_MEDIO": 1, "EJA": 2, "INFANTIL": 3, "CELP": 4},
         )
 
     def test_classificacoes_de_dia_letivo(self) -> None:
