@@ -31,14 +31,14 @@ class NegocioError(Exception):
 
     def __init__(
         self,
-        mensagem: str,
+        mensagem: str | list[str],
         codigo: str,
         status_code: int = 400,
     ) -> None:
         """Guarda a mensagem, o código e o status HTTP do erro.
 
         Args:
-            mensagem: Texto exibido ao usuário.
+            mensagem: Texto ou lista de textos exibidos ao usuário.
             codigo: Código do erro, em maiúsculas.
             status_code: Status HTTP da resposta.
         """

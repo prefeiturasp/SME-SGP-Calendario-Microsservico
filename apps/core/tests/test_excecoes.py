@@ -54,6 +54,12 @@ class NegocioErrorTest(SimpleTestCase):
 
         self.assertEqual(erro.status_code, 404)
 
+    def test_aceita_lista_de_mensagens(self) -> None:
+        """A lista de mensagens é guardada como recebida."""
+        erro = NegocioError(["Primeira.", "Segunda."], "CODIGO")
+
+        self.assertEqual(erro.mensagem, ["Primeira.", "Segunda."])
+
 
 class MontarCorpoErroTest(SimpleTestCase):
     """Testes da ``montar_corpo_erro``."""
@@ -87,6 +93,21 @@ class TratarExcecaoTest(SimpleTestCase):
         self.assertEqual(
             resposta.data,
             {"codigo": "NAO_ENCONTRADO", "mensagens": ["Não encontrado."]},
+        )
+
+    def test_negocio_error_com_lista_devolve_todas_as_mensagens(
+        self,
+    ) -> None:
+        """Uma ``NegocioError`` com lista devolve todas as mensagens."""
+        resposta = tratar_excecao(
+            NegocioError(["Primeira.", "Segunda."], "INVALIDO"), {}
+        )
+
+        assert resposta is not None
+        self.assertEqual(resposta.status_code, 400)
+        self.assertEqual(
+            resposta.data,
+            {"codigo": "INVALIDO", "mensagens": ["Primeira.", "Segunda."]},
         )
 
     def test_excecao_do_drf_usa_codigo_padrao(self) -> None:
