@@ -7,6 +7,26 @@ PAGINACAO_INVALIDA = "PAGINACAO_INVALIDA"
 TIPO_CALENDARIO_NAO_ENCONTRADO = "TIPO_CALENDARIO_NAO_ENCONTRADO"
 MENSAGEM_TIPO_CALENDARIO_NAO_ENCONTRADO = "Tipo de calendário não encontrado."
 
+TIPO_CALENDARIO_INVALIDO = "TIPO_CALENDARIO_INVALIDO"
+
+SEMESTRE_OBRIGATORIO = "SEMESTRE_OBRIGATORIO"
+MENSAGEM_SEMESTRE_OBRIGATORIO = (
+    "Semestre é obrigatório quando o calendário escolar é do tipo EJA ou CELP."
+)
+
+SEMESTRE_NAO_PERMITIDO = "SEMESTRE_NAO_PERMITIDO"
+MENSAGEM_SEMESTRE_NAO_PERMITIDO = (
+    "Semestre não pode ser informado quando o calendário escolar não é do "
+    "tipo EJA ou CELP."
+)
+
+TIPO_CALENDARIO_JA_EXISTE = "TIPO_CALENDARIO_JA_EXISTE"
+MENSAGEM_TIPO_CALENDARIO_JA_EXISTE = (
+    "O Tipo de Calendário Escolar '{nome}' já existe"
+)
+
+TAMANHO_MAXIMO_NOME = 50
+
 PERIODOS_CHOICES = (
     (Periodo.ANUAL.value, "Anual"),
     (Periodo.SEMESTRAL.value, "Semestral"),
