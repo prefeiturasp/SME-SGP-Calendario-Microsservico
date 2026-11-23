@@ -1,1 +1,109 @@
 """Models do app eventos."""
+
+from django.db import models
+
+from apps.core.constants import StatusEvento
+from apps.core.models import ModeloBase
+
+
+class EventoTipo(ModeloBase):
+    """Representa um tipo de evento do calendário."""
+
+    id = models.BigAutoField(primary_key=True)
+    descricao = models.CharField(max_length=200)
+    local_ocorrencia = models.IntegerField()
+    concomitancia = models.BooleanField()
+    tipo_data = models.IntegerField()
+    dependencia = models.BooleanField()
+    letivo = models.IntegerField()
+    ativo = models.BooleanField()
+    codigo = models.BigIntegerField()
+    somente_leitura = models.BooleanField()
+    evento_escolaaqui = models.BooleanField()
+
+    class Meta:
+        """Configura o mapeamento da tabela."""
+
+        db_table = "evento_tipo"
+
+
+class Evento(ModeloBase):
+    """Representa um evento do calendário."""
+
+    id = models.BigAutoField(primary_key=True)
+    nome = models.CharField(max_length=200)
+    descricao = models.CharField(max_length=500, null=True, blank=True)
+    data_inicio = models.DateField()
+    data_fim = models.DateField(null=True, blank=True)
+    letivo = models.CharField(max_length=4)
+    feriado = models.ForeignKey(
+        "calendario.FeriadoCalendario",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="eventos",
+    )
+    tipo_calendario = models.ForeignKey(
+        "calendario.TipoCalendario",
+        on_delete=models.PROTECT,
+        related_name="eventos",
+    )
+    tipo_evento = models.ForeignKey(
+        EventoTipo,
+        on_delete=models.PROTECT,
+        related_name="eventos",
+    )
+    dre_id = models.CharField(
+        max_length=20, null=True, blank=True, db_column="dre_id"
+    )
+    ue_id = models.CharField(
+        max_length=20, null=True, blank=True, db_column="ue_id"
+    )
+    evento_pai = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="eventos_filhos",
+    )
+    migrado = models.BooleanField()
+    status = models.IntegerField(
+        default=StatusEvento.APROVADO, db_default=StatusEvento.APROVADO
+    )
+    tipo_perfil_cadastro = models.IntegerField(null=True, blank=True)
+
+    class Meta:
+        """Configura o mapeamento da tabela."""
+
+        db_table = "evento"
+        ordering = ["data_inicio", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(ue_id__isnull=True)
+                | models.Q(dre_id__isnull=False),
+                name="evento_escopo_ck",
+            ),
+        ]
+
+
+class EventoFechamento(ModeloBase):
+    """Vincula um evento ao período de fechamento de um bimestre."""
+
+    id = models.BigIntegerField(primary_key=True)
+    evento = models.ForeignKey(
+        Evento,
+        null=True,
+        on_delete=models.CASCADE,
+        related_name="fechamentos",
+    )
+    fechamento = models.ForeignKey(
+        "calendario.PeriodoFechamentoBimestre",
+        null=True,
+        on_delete=models.CASCADE,
+        related_name="eventos",
+    )
+
+    class Meta:
+        """Configura o mapeamento da tabela."""
+
+        db_table = "evento_fechamento"
