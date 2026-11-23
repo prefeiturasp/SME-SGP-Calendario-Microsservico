@@ -137,7 +137,7 @@ def _mensagens_erro(obrigatorio: str, **outras: str) -> dict[str, Any]:
 
 
 class TipoCalendarioCadastroSerializer(serializers.Serializer):
-    """Valida os dados de cadastro de um tipo de calendário."""
+    """Valida os dados de cadastro e de edição de um tipo de calendário."""
 
     anoLetivo = serializers.IntegerField(  # noqa: N815
         source="ano_letivo",
