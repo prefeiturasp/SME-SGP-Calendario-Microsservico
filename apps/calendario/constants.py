@@ -25,6 +25,13 @@ MENSAGEM_TIPO_CALENDARIO_JA_EXISTE = (
     "O Tipo de Calendário Escolar '{nome}' já existe"
 )
 
+TIPO_CALENDARIO_POSSUI_EVENTOS = "TIPO_CALENDARIO_POSSUI_EVENTOS"
+MENSAGEM_TIPO_CALENDARIO_POSSUI_EVENTOS = (
+    "Houve um erro ao excluir o tipo de calendário '{nome}'. O tipo de "
+    "calendário possui eventos vinculados. Exclua primeiro os eventos para "
+    "depois remover o tipo de calendário escolar"
+)
+
 TAMANHO_MAXIMO_NOME = 50
 
 PERIODOS_CHOICES = (
