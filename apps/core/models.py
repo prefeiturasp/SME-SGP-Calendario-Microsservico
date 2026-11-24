@@ -1,5 +1,7 @@
 """Models compartilhados entre os apps."""
 
+from uuid import uuid4
+
 from django.db import models
 from django.db.models.functions import Now
 from django.utils import timezone
@@ -17,7 +19,7 @@ class ModeloBase(models.Model):
     alterado_por = models.CharField(max_length=200, null=True)
     alterado_rf = models.CharField(max_length=100, null=True)
     excluido = models.BooleanField(default=False, db_default=False)
-    codigo_uuid = models.UUIDField(null=True, unique=True)
+    codigo_uuid = models.UUIDField(default=uuid4, unique=True)
 
     class Meta:
         """Não cria tabela para a base."""

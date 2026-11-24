@@ -65,15 +65,16 @@ class TestModeloBase(SimpleTestCase):
         self.assertFalse(campo_excluido.default)
         self.assertFalse(campo_excluido.db_default)
 
-    def test_codigo_uuid_e_opcional_e_unico(self) -> None:
-        """Representa o UUID opcional protegido por unicidade."""
+    def test_codigo_uuid_e_obrigatorio_unico_e_gerado(self) -> None:
+        """Representa o UUID obrigatório, único e autogerado."""
         campo = cast(
             "models.Field[object, object]",
             ModeloBase._meta.get_field("codigo_uuid"),
         )
 
-        self.assertTrue(campo.null)
+        self.assertFalse(campo.null)
         self.assertTrue(campo.unique)
+        self.assertTrue(callable(campo.default))
 
     def test_marca_criacao_com_usuario_informado(self) -> None:
         """Preenche a criação com data, nome e RF recebidos."""
