@@ -134,6 +134,12 @@ O health, o schema e o Swagger são públicos.
 | Método | Rota | Autenticação | Descrição |
 |--------|------|--------------|-----------|
 | GET | `/api/v1/health/` | Pública | Retorna `{"status": "ok"}` para liveness e readiness |
+| GET | `/api/v1/calendarios/tipos` | Aberta (provisório) | Lista paginada de tipos de calendário (`pagina_atual`, `tamanho_pagina`) |
+| POST | `/api/v1/calendarios/tipos` | Aberta (provisório) | Cadastra um tipo de calendário e responde 201 com o registro criado |
+| GET | `/api/v1/calendarios/tipos/{codigo_uuid}` | Aberta (provisório) | Consulta um tipo de calendário pelo código |
+| PUT | `/api/v1/calendarios/tipos/{codigo_uuid}` | Aberta (provisório) | Altera um tipo de calendário e responde 200 com o registro alterado |
+| DELETE | `/api/v1/calendarios/tipos/{codigo_uuid}` | Aberta (provisório) | Exclui logicamente um tipo de calendário sem eventos e responde 204 sem corpo |
+| GET | `/api/v1/calendarios/modalidades` | Aberta (provisório) | Lista paginada de modalidades (`pagina_atual`, `tamanho_pagina`) |
 
 ## Documentação de domínio
 
