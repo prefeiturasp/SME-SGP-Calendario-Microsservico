@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from apps.core.constants import TipoEvento
+
 
 def _dias_entre(inicio: date, fim: date) -> list[date]:
     return [
@@ -93,6 +95,26 @@ class Calendario:
     bimestres: tuple[Bimestre, ...]
     eventos: tuple[Evento, ...]
     feriados_fixos: tuple[FeriadoFixo, ...]
+
+    def liberacoes(self, ue_codigo: str | None, dia: date) -> list[Evento]:
+        """Lista as autorizações excepcionais aplicáveis à UE na data.
+
+        Args:
+            ue_codigo: Código da UE; nulo não tem Liberação.
+            dia: Data conferida.
+
+        Returns:
+            Liberações da UE na data, na ordem dos eventos.
+        """
+        if ue_codigo is None:
+            return []
+        return [
+            evento
+            for evento in self.eventos
+            if evento.tipo_codigo == TipoEvento.LIBERACAO_EXCEPCIONAL
+            and (evento.eh_da_sme or evento.ue_codigo == ue_codigo)
+            and evento.cobre(dia)
+        ]
 
 
 @dataclass(frozen=True)
