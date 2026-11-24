@@ -136,7 +136,6 @@ class TipoCalendarioCadastroSerializer(serializers.Serializer):
         help_text="Nome do tipo de calendário, com até 50 caracteres.",
     )
     modalidade = serializers.UUIDField(
-        source="modalidade_codigo_uuid",
         error_messages=_mensagens_erro(
             "A Modalidade é obrigatória.",
             invalid="A Modalidade informada é inválida.",
