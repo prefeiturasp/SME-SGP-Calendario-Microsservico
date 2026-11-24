@@ -239,7 +239,7 @@ class TipoCalendarioCadastroSerializerTest(SimpleTestCase):
             {
                 "ano_letivo": 2026,
                 "nome": "Calendário EJA",
-                "modalidade_codigo_uuid": UUID(CODIGO_MODALIDADE),
+                "modalidade": UUID(CODIGO_MODALIDADE),
                 "periodo": 2,
                 "situacao": True,
                 "semestre": 1,
