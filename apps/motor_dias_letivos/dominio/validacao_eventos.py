@@ -1,6 +1,6 @@
 """Validação de evento antes de gravar."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from datetime import date
 
 from apps.core.constants import EventoLetivo, TipoEvento
@@ -18,7 +18,7 @@ from apps.motor_dias_letivos.dominio.dados_calendario import (
     Calendario,
     Evento,
 )
-from apps.motor_dias_letivos.dominio.feriados import feriados_do_ano
+from apps.motor_dias_letivos.dominio.feriados import feriados_dos_anos
 from apps.motor_dias_letivos.dominio.resultados import Violacao
 
 _DOMINGO = 6
@@ -86,15 +86,6 @@ def exige_datas_em_bimestres(evento: Evento) -> bool:
     return evento.tipo_codigo not in TIPOS_PERMITIDOS_FORA_DO_BIMESTRE
 
 
-def feriado_aceita_liberacao() -> bool:
-    """Indica se a Liberação Excepcional permite evento letivo em feriado.
-
-    Returns:
-        True quando o feriado pode ser letivo com Liberação.
-    """
-    return True
-
-
 def requer_validacao_de_datas(evento: Evento) -> bool:
     """Verifica se o evento passa pelas validações de data.
 
@@ -147,11 +138,8 @@ def _liberado(evento: Evento, calendario: Calendario, dia: date) -> bool:
     ):
         return False
     return any(
-        outro.tipo_codigo == TipoEvento.LIBERACAO_EXCEPCIONAL
-        and (outro.eh_da_sme or outro.ue_codigo == evento.ue_codigo)
-        and outro.cobre(dia)
-        for outro in calendario.eventos
-    )
+        bimestre.cobre(dia) for bimestre in calendario.bimestres
+    ) and bool(calendario.liberacoes(evento.ue_codigo, dia))
 
 
 def _feriados_do_evento(evento: Evento, calendario: Calendario) -> list[date]:
@@ -164,12 +152,10 @@ def _feriados_do_evento(evento: Evento, calendario: Calendario) -> list[date]:
     Returns:
         Dias do evento que são feriado em algum dos anos que ele cobre.
     """
-    anos = {dia.year for dia in evento.dias()}
-    feriados = set().union(
-        *(
-            feriados_do_ano(ano, calendario.eventos, calendario.feriados_fixos)
-            for ano in anos
-        )
+    feriados = feriados_dos_anos(
+        {dia.year for dia in evento.dias()},
+        calendario.eventos,
+        calendario.feriados_fixos,
     )
     return [dia for dia in evento.dias() if dia in feriados]
 
@@ -303,9 +289,7 @@ def _verifica_feriado_e_domingo(
     feriados = [
         dia
         for dia in _feriados_do_evento(evento, calendario)
-        if not (
-            feriado_aceita_liberacao() and _liberado(evento, calendario, dia)
-        )
+        if not _liberado(evento, calendario, dia)
     ]
     domingos = [
         dia
@@ -374,33 +358,32 @@ def _verifica_letivo_do_tipo(evento: Evento) -> list[Violacao]:
     return _violacao(CodigoViolacao.EVENTO_NAO_DEVE_SER_LETIVO)
 
 
-def _verificacoes_de_data(
-    evento: Evento, data_confirmada: bool
-) -> list[Callable[[Evento, Calendario], list[Violacao]]]:
-    """Retorna as verificações de data que se aplicam ao evento.
+def _verifica_datas(
+    evento: Evento, calendario: Calendario, data_confirmada: bool
+) -> list[Violacao]:
+    """Verifica as datas do evento no calendário.
 
     Args:
         evento: Evento que está sendo validado.
+        calendario: Calendário do evento.
         data_confirmada: Se o usuário já confirmou manter uma Liberação
             Excepcional fora do período escolar.
 
     Returns:
-        Verificações na ordem da spec; vazia quando o tipo não passa pelas
+        Violações de data, na ordem; vazia quando o tipo não passa pelas
         validações de data.
     """
     if not requer_validacao_de_datas(evento):
         return []
     if evento.tipo_codigo == TipoEvento.LIBERACAO_EXCEPCIONAL:
-        return [
-            lambda ev, cal: _verifica_liberacao_fora_do_periodo(
-                ev, cal, data_confirmada
-            )
-        ]
-    return [
-        _verifica_bimestre,
-        _verifica_data_travada,
-        _verifica_feriado_e_domingo,
-    ]
+        return _verifica_liberacao_fora_do_periodo(
+            evento, calendario, data_confirmada
+        )
+    return (
+        _verifica_bimestre(evento, calendario)
+        + _verifica_data_travada(evento, calendario)
+        + _verifica_feriado_e_domingo(evento, calendario)
+    )
 
 
 def validar_evento(
@@ -417,14 +400,13 @@ def validar_evento(
             Excepcional fora do período escolar.
 
     Returns:
-        Violações encontradas, uma por código e na ordem da spec; vazia
+        Violações encontradas, uma por código e na ordem; vazia
         quando o evento é válido.
     """
     violacoes = _verifica_letivo_do_tipo(evento)
     if evento.inicio > evento.fim:
         return violacoes + _violacao(CodigoViolacao.EVENTO_INICIO_APOS_FIM)
-    for verificacao in _verificacoes_de_data(evento, data_confirmada):
-        violacoes += verificacao(evento, calendario)
+    violacoes += _verifica_datas(evento, calendario, data_confirmada)
     return violacoes + _verifica_fechamento(evento, calendario)
 
 
@@ -446,11 +428,9 @@ def exige_aprovacao(evento: Evento, calendario: Calendario) -> bool:
         or not requer_validacao_de_datas(evento)
     ):
         return False
-    feriados = (
-        _feriados_do_evento(evento, calendario)
-        if feriado_aceita_liberacao()
-        else []
-    )
-    bloqueios = _datas_bloqueadas_pela_sme(evento, calendario)
-    dias = [*feriados, *_domingos_do_evento(evento), *bloqueios]
+    dias = [
+        *_feriados_do_evento(evento, calendario),
+        *_domingos_do_evento(evento),
+        *_datas_bloqueadas_pela_sme(evento, calendario),
+    ]
     return any(_liberado(evento, calendario, dia) for dia in dias)
