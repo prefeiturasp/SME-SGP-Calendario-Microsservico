@@ -86,12 +86,14 @@ _POOL_OPTIONS: dict[str, Any] = {
 }
 
 
-def _url_para_bd(url: str) -> dict[str, Any]:
+def _url_para_bd(url: str, search_path: str = "") -> dict[str, Any]:
     """Converte a URL do banco do Calendário em configuração Django.
 
     Args:
         url: URL PostgreSQL no formato
             ``postgresql://usuario:senha@host:porta/nome_banco``.
+        search_path: Schemas em que as tabelas são procuradas, separados
+            por vírgula; vazio mantém o padrão do usuário do banco.
 
     Returns:
         Dicionário de configuração do Django com pool de conexões via
@@ -101,7 +103,7 @@ def _url_para_bd(url: str) -> dict[str, Any]:
         return {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}
 
     partes = urllib.parse.urlparse(url)
-    return {
+    banco = {
         "ENGINE": "dj_db_conn_pool.backends.postgresql",
         "NAME": partes.path.lstrip("/"),
         "USER": urllib.parse.unquote(partes.username or ""),
@@ -110,6 +112,9 @@ def _url_para_bd(url: str) -> dict[str, Any]:
         "PORT": str(partes.port or ""),
         "POOL_OPTIONS": _POOL_OPTIONS,
     }
+    if search_path:
+        banco["OPTIONS"] = {"options": f"-c search_path={search_path}"}
+    return banco
 
 
 if "test" in sys.argv or _ler_booleano("USE_SQLITE_TEST"):
@@ -121,7 +126,10 @@ if "test" in sys.argv or _ler_booleano("USE_SQLITE_TEST"):
     }
 else:
     DATABASES = {
-        "default": _url_para_bd(os.environ.get("URL_BANCO_CALENDARIO", "")),
+        "default": _url_para_bd(
+            os.environ.get("URL_BANCO_CALENDARIO", ""),
+            os.environ.get("BANCO_SCHEMA", "calendario,public"),
+        ),
     }
 
 LANGUAGE_CODE = "pt-br"
