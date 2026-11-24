@@ -1,11 +1,13 @@
 """Testes dos serializers do app calendario."""
 
 from datetime import datetime
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from django.test import SimpleTestCase
 
 from apps.calendario.serializers import (
+    ModalidadeItemSerializer,
     ParametrosListagemSerializer,
     TipoCalendarioCadastroSerializer,
     TipoCalendarioDetalheSerializer,
@@ -13,6 +15,8 @@ from apps.calendario.serializers import (
 )
 
 FUSO = ZoneInfo("America/Sao_Paulo")
+CODIGO_TIPO = "e7412d9c-e17d-481a-9726-c1a531f42a3f"
+CODIGO_MODALIDADE = "3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 
 
 def montar_tipo_calendario(**alteracoes: object) -> dict[str, object]:
@@ -26,12 +30,14 @@ def montar_tipo_calendario(**alteracoes: object) -> dict[str, object]:
     """
     dados: dict[str, object] = {
         "id": 1,
+        "codigo_uuid": UUID(CODIGO_TIPO),
         "ano_letivo": 2026,
         "nome": "Calendário anual",
         "situacao": True,
         "migrado": False,
         "semestre": None,
         "modalidade_id": 1,
+        "modalidade_codigo_uuid": UUID(CODIGO_MODALIDADE),
         "periodo": 1,
         "criado_em": datetime(2026, 1, 10, 9, 30, tzinfo=FUSO),
         "criado_por": "Sistema",
@@ -40,7 +46,6 @@ def montar_tipo_calendario(**alteracoes: object) -> dict[str, object]:
         "alterado_por": None,
         "alterado_rf": None,
         "excluido": False,
-        "codigo_uuid": None,
     }
     dados.update(alteracoes)
     return dados
@@ -91,19 +96,19 @@ class ParametrosListagemSerializerTest(SimpleTestCase):
 class TipoCalendarioItemSerializerTest(SimpleTestCase):
     """Testes do ``TipoCalendarioItemSerializer``."""
 
-    def test_converte_nomes_para_camel_case(self) -> None:
-        """Devolve somente os campos básicos, em camelCase."""
+    def test_devolve_os_campos_da_listagem(self) -> None:
+        """Devolve só os campos da listagem, sem o id, em snake_case."""
         dados = TipoCalendarioItemSerializer(montar_tipo_calendario()).data
 
         self.assertEqual(
             dados,
             {
-                "id": 1,
+                "codigo_uuid": CODIGO_TIPO,
                 "nome": "Calendário anual",
-                "anoLetivo": 2026,
+                "ano_letivo": 2026,
                 "periodo": 1,
-                "descricaoPeriodo": "Anual",
-                "modalidade": 1,
+                "descricao_periodo": "Anual",
+                "modalidade": CODIGO_MODALIDADE,
                 "semestre": None,
                 "migrado": False,
                 "situacao": True,
@@ -119,12 +124,12 @@ class TipoCalendarioItemSerializerTest(SimpleTestCase):
                     montar_tipo_calendario(periodo=periodo)
                 ).data
 
-                self.assertEqual(dados["descricaoPeriodo"], descricao)
+                self.assertEqual(dados["descricao_periodo"], descricao)
 
     def test_modalidade_nula(self) -> None:
         """Mantém a modalidade nula quando não informada."""
         dados = TipoCalendarioItemSerializer(
-            montar_tipo_calendario(modalidade_id=None)
+            montar_tipo_calendario(modalidade_codigo_uuid=None)
         ).data
 
         self.assertIsNone(dados["modalidade"])
@@ -134,7 +139,7 @@ class TipoCalendarioDetalheSerializerTest(SimpleTestCase):
     """Testes do ``TipoCalendarioDetalheSerializer``."""
 
     def test_inclui_auditoria_e_possui_eventos(self) -> None:
-        """Acrescenta a auditoria e o ``possuiEventos`` aos campos."""
+        """Acrescenta a auditoria e o ``possui_eventos`` aos campos."""
         tipo = montar_tipo_calendario(
             possui_eventos=True,
             alterado_em=datetime(2026, 2, 1, 14, 0, tzinfo=FUSO),
@@ -144,21 +149,52 @@ class TipoCalendarioDetalheSerializerTest(SimpleTestCase):
 
         dados = TipoCalendarioDetalheSerializer(tipo).data
 
-        self.assertTrue(dados["possuiEventos"])
-        self.assertEqual(dados["criadoEm"], "2026-01-10T09:30:00-03:00")
-        self.assertEqual(dados["criadoPor"], "Sistema")
-        self.assertEqual(dados["criadoRF"], "0")
-        self.assertEqual(dados["alteradoEm"], "2026-02-01T14:00:00-03:00")
-        self.assertEqual(dados["alteradoPor"], "Usuário")
-        self.assertEqual(dados["alteradoRF"], "1234567")
-        self.assertEqual(dados["descricaoPeriodo"], "Anual")
+        self.assertEqual(
+            dados,
+            {
+                "codigo_uuid": CODIGO_TIPO,
+                "nome": "Calendário anual",
+                "ano_letivo": 2026,
+                "periodo": 1,
+                "descricao_periodo": "Anual",
+                "modalidade": CODIGO_MODALIDADE,
+                "semestre": None,
+                "migrado": False,
+                "situacao": True,
+                "possui_eventos": True,
+                "criado_em": "2026-01-10T09:30:00-03:00",
+                "criado_por": "Sistema",
+                "criado_rf": "0",
+                "alterado_em": "2026-02-01T14:00:00-03:00",
+                "alterado_por": "Usuário",
+                "alterado_rf": "1234567",
+            },
+        )
 
     def test_possui_eventos_ausente_vale_false(self) -> None:
         """Sem a chave ``possui_eventos``, devolve ``False``."""
         dados = TipoCalendarioDetalheSerializer(montar_tipo_calendario()).data
 
-        self.assertFalse(dados["possuiEventos"])
-        self.assertIsNone(dados["alteradoEm"])
+        self.assertFalse(dados["possui_eventos"])
+        self.assertIsNone(dados["alterado_em"])
+
+
+class ModalidadeItemSerializerTest(SimpleTestCase):
+    """Testes do ``ModalidadeItemSerializer``."""
+
+    def test_devolve_descricao_e_codigo(self) -> None:
+        """Devolve só a descrição e o código, sem o id."""
+        dados = ModalidadeItemSerializer(
+            {
+                "id": 2,
+                "descricao": "EJA",
+                "codigo_uuid": UUID(CODIGO_MODALIDADE),
+            }
+        ).data
+
+        self.assertEqual(
+            dados, {"descricao": "EJA", "codigo_uuid": CODIGO_MODALIDADE}
+        )
 
 
 def montar_cadastro(**alteracoes: object) -> dict[str, object]:
@@ -168,16 +204,15 @@ def montar_cadastro(**alteracoes: object) -> dict[str, object]:
         **alteracoes: Campos que substituem os valores padrão.
 
     Returns:
-        Dicionário com as chaves em camelCase.
+        Dicionário com as chaves em snake_case.
     """
     dados: dict[str, object] = {
-        "id": 0,
-        "anoLetivo": 2026,
+        "ano_letivo": 2026,
         "nome": "Calendário EJA 2026",
-        "modalidade": "2",
+        "modalidade": CODIGO_MODALIDADE,
         "periodo": 2,
         "situacao": True,
-        "semestre": "1",
+        "semestre": 1,
     }
     dados.update(alteracoes)
     return dados
@@ -186,10 +221,16 @@ def montar_cadastro(**alteracoes: object) -> dict[str, object]:
 class TipoCalendarioCadastroSerializerTest(SimpleTestCase):
     """Testes do ``TipoCalendarioCadastroSerializer``."""
 
-    def test_converte_para_os_campos_do_model(self) -> None:
-        """Converte o payload do front nos campos do model, sem o id."""
+    def test_converte_para_os_campos_do_service(self) -> None:
+        """Converte o payload, com a modalidade como uuid, e ignora ids."""
         serializer = TipoCalendarioCadastroSerializer(
-            data=montar_cadastro(anoLetivo="2026", nome="  Calendário EJA  ")
+            data=montar_cadastro(
+                codigo_uuid=CODIGO_TIPO,
+                id=0,
+                ano_letivo="2026",
+                nome="  Calendário EJA  ",
+                semestre="1",
+            )
         )
 
         self.assertTrue(serializer.is_valid(), serializer.errors)
@@ -198,21 +239,12 @@ class TipoCalendarioCadastroSerializerTest(SimpleTestCase):
             {
                 "ano_letivo": 2026,
                 "nome": "Calendário EJA",
-                "modalidade_id": 2,
+                "modalidade_codigo_uuid": UUID(CODIGO_MODALIDADE),
                 "periodo": 2,
                 "situacao": True,
                 "semestre": 1,
             },
         )
-
-    def test_aceita_modalidade_como_numero(self) -> None:
-        """Aceita a modalidade como número, além de string."""
-        serializer = TipoCalendarioCadastroSerializer(
-            data=montar_cadastro(modalidade=1, periodo=1, semestre=None)
-        )
-
-        self.assertTrue(serializer.is_valid(), serializer.errors)
-        self.assertEqual(serializer.validated_data["modalidade_id"], 1)
 
     def test_semestre_ausente_ou_nulo_vale_none(self) -> None:
         """Sem semestre, ou com semestre nulo, o valor é ``None``."""
@@ -241,7 +273,7 @@ class TipoCalendarioCadastroSerializerTest(SimpleTestCase):
         self.assertEqual(
             serializer.errors,
             {
-                "anoLetivo": ["O campo Ano Letivo é obrigatório"],
+                "ano_letivo": ["O campo Ano Letivo é obrigatório"],
                 "nome": ["O campo Nome do Calendário é obrigatório"],
                 "modalidade": ["A Modalidade é obrigatória."],
                 "periodo": ["O Período é obrigatório."],
@@ -252,9 +284,9 @@ class TipoCalendarioCadastroSerializerTest(SimpleTestCase):
     def test_valores_invalidos(self) -> None:
         """Cada valor inválido devolve a mensagem do seu campo."""
         casos = [
-            ("anoLetivo", None, "O campo Ano Letivo é obrigatório"),
+            ("ano_letivo", None, "O campo Ano Letivo é obrigatório"),
             (
-                "anoLetivo",
+                "ano_letivo",
                 "abc",
                 "O campo Ano Letivo deve ser um número inteiro.",
             ),
@@ -265,7 +297,7 @@ class TipoCalendarioCadastroSerializerTest(SimpleTestCase):
                 "O Nome do Calendário deve conter no máximo 50 caracteres.",
             ),
             ("modalidade", None, "A Modalidade é obrigatória."),
-            ("modalidade", "9", "A Modalidade informada é inválida."),
+            ("modalidade", "2", "A Modalidade informada é inválida."),
             ("periodo", 3, "O Período informado é inválido."),
             (
                 "situacao",
