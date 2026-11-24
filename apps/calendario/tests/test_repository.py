@@ -1,6 +1,10 @@
 """Testes dos repositórios do app calendario."""
 
-from django.test import TransactionTestCase
+from unittest.mock import create_autospec
+from uuid import UUID, uuid4
+
+from django.db import models
+from django.test import SimpleTestCase, TransactionTestCase
 
 from apps.calendario.models import Modalidade, TipoCalendario
 from apps.calendario.repository import (
@@ -18,7 +22,10 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
         """Cria dependências usadas nos testes."""
         self.repositorio = RepositorioTipoCalendario()
         self.usuario = UsuarioAuditoria(nome="Maria", rf="1234567")
-        self.modalidade = Modalidade.objects.create(descricao="Fundamental")
+        self.modalidade = Modalidade.objects.create(
+            descricao="Fundamental",
+            codigo_uuid=uuid4(),
+        )
 
     def test_herda_repositorio_base_com_modelo_configurado(self) -> None:
         """Reutiliza as operações comuns com o model correto."""
@@ -36,25 +43,96 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
             },
             self.usuario,
         )
+        codigo_uuid = criado["codigo_uuid"]
+        assert isinstance(codigo_uuid, UUID)
 
-        encontrado = self.repositorio.obter_por_id(criado["id"])
+        encontrado = self.repositorio.obter_por_uuid(codigo_uuid)
         pagina = self.repositorio.listar(0, 10)
-        atualizado = self.repositorio.atualizar(
-            criado["id"],
+        atualizado = self.repositorio.atualizar_por_uuid(
+            codigo_uuid,
             {"nome": "Calendário atualizado"},
             self.usuario,
         )
-        quantidade = self.repositorio.excluir(
-            [criado["id"]],
+        quantidade = self.repositorio.excluir_por_uuid(
+            codigo_uuid,
             self.usuario,
         )
 
         self.assertEqual(encontrado["nome"], "Calendário 2027")
+        self.assertNotIn("id", encontrado)
+        self.assertEqual(
+            encontrado["modalidade_codigo_uuid"],
+            self.modalidade.codigo_uuid,
+        )
+        self.assertFalse(encontrado["possui_eventos"])
         self.assertEqual(pagina["total_itens"], 1)
         self.assertEqual(atualizado["nome"], "Calendário atualizado")
         self.assertEqual(quantidade, 1)
+        registro_excluido = TipoCalendario.objects.get(codigo_uuid=codigo_uuid)
+        self.assertTrue(registro_excluido.situacao)
         with self.assertRaises(TipoCalendario.DoesNotExist):
-            self.repositorio.obter_por_id(criado["id"])
+            self.repositorio.obter_por_uuid(codigo_uuid)
+
+    def test_existe_com_nome_ignora_caixa_espacos_e_excluidos(self) -> None:
+        """Compara o nome normalizado somente entre registros ativos."""
+        TipoCalendario.objects.create(
+            ano_letivo=2027,
+            nome="  Calendário 2027  ",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Calendário excluído",
+            modalidade=self.modalidade,
+            periodo=1,
+            excluido=True,
+        )
+
+        self.assertTrue(
+            self.repositorio.existe_com_nome("  CALENDÁRIO 2027  ")
+        )
+        self.assertFalse(
+            self.repositorio.existe_com_nome("Calendário excluído")
+        )
+
+    def test_existe_com_nome_desconsidera_registro_informado(self) -> None:
+        """Ignora o próprio registro durante a verificação de edição."""
+        registro = TipoCalendario.objects.create(
+            ano_letivo=2027,
+            nome="Calendário 2027",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+
+        resultado = self.repositorio.existe_com_nome(
+            "Calendário 2027",
+            registro.codigo_uuid,
+        )
+
+        self.assertFalse(resultado)
+
+
+class TestRepositorioTipoCalendarioEventos(SimpleTestCase):
+    """Valida a consulta ORM de eventos vinculados ao tipo."""
+
+    def test_possui_eventos_inclui_registros_excluidos(self) -> None:
+        """Não adiciona filtro de exclusão lógica aos eventos."""
+        repositorio = RepositorioTipoCalendario()
+        gerenciador = create_autospec(models.Manager, instance=True)
+        registros = gerenciador.filter.return_value
+        registros.exists.return_value = True
+        repositorio.gerenciador = gerenciador
+
+        codigo_uuid = uuid4()
+        resultado = repositorio.possui_eventos(codigo_uuid)
+
+        self.assertTrue(resultado)
+        gerenciador.filter.assert_called_once_with(
+            codigo_uuid=codigo_uuid,
+            evento__isnull=False,
+        )
+        registros.exists.assert_called_once_with()
 
 
 class TestRepositorioModalidade(TransactionTestCase):
@@ -66,15 +144,18 @@ class TestRepositorioModalidade(TransactionTestCase):
 
     def test_listar_retorna_pagina_ordenada(self) -> None:
         """Retorna o recorte e os metadados da paginação."""
-        Modalidade.objects.create(descricao="Primeira")
-        Modalidade.objects.create(descricao="Segunda")
-        terceira = Modalidade.objects.create(descricao="Terceira")
+        Modalidade.objects.create(descricao="Primeira", codigo_uuid=uuid4())
+        Modalidade.objects.create(descricao="Segunda", codigo_uuid=uuid4())
+        terceira = Modalidade.objects.create(
+            descricao="Terceira",
+            codigo_uuid=uuid4(),
+        )
 
         resposta = self.repositorio.listar(1, 2)
 
         self.assertEqual(
-            [registro["id"] for registro in resposta["itens"]],
-            [terceira.id],
+            [registro["codigo_uuid"] for registro in resposta["itens"]],
+            [terceira.codigo_uuid],
         )
         self.assertEqual(resposta["tamanho_pagina"], 2)
         self.assertEqual(resposta["total_itens"], 3)
@@ -87,3 +168,17 @@ class TestRepositorioModalidade(TransactionTestCase):
 
         with self.assertRaises(ValueError):
             self.repositorio.listar(0, -1)
+
+    def test_obter_por_uuid_retorna_dicionario(self) -> None:
+        """Retorna os dados da modalidade identificada."""
+        modalidade = Modalidade.objects.create(
+            descricao="EJA",
+            codigo_uuid=uuid4(),
+        )
+        codigo_uuid = modalidade.codigo_uuid
+        assert isinstance(codigo_uuid, UUID)
+
+        resultado = self.repositorio.obter_por_uuid(codigo_uuid)
+
+        self.assertEqual(resultado["id"], modalidade.id)
+        self.assertEqual(resultado["descricao"], "EJA")
