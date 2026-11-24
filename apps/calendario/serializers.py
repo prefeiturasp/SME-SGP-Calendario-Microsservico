@@ -7,7 +7,6 @@ from rest_framework import serializers
 
 from apps.calendario.constants import (
     DESCRICAO_PERIODO,
-    MODALIDADES_CHOICES,
     NUMERO_PAGINA_PADRAO,
     NUMERO_REGISTROS_MAXIMO,
     NUMERO_REGISTROS_PADRAO,
@@ -33,23 +32,23 @@ class ParametrosListagemSerializer(serializers.Serializer):
 
 
 class TipoCalendarioItemSerializer(serializers.Serializer):
-    """Campos básicos de um tipo de calendário, usados pelo detalhe."""
+    """Campos de um tipo de calendário na listagem."""
 
-    id = serializers.IntegerField()
+    codigo_uuid = serializers.UUIDField(
+        help_text="Código do tipo de calendário."
+    )
     nome = serializers.CharField()
-    anoLetivo = serializers.IntegerField(source="ano_letivo")  # noqa: N815
+    ano_letivo = serializers.IntegerField()
     periodo = serializers.ChoiceField(
         choices=PERIODOS_CHOICES,
         allow_null=True,
         help_text="Código do período do tipo de calendário.",
     )
-    descricaoPeriodo = serializers.SerializerMethodField(  # noqa: N815
-        method_name="obter_descricao_periodo",
+    descricao_periodo = serializers.SerializerMethodField(
         help_text="Descrição do período; vazio quando não informado.",
     )
-    modalidade = serializers.ChoiceField(
-        source="modalidade_id",
-        choices=MODALIDADES_CHOICES,
+    modalidade = serializers.UUIDField(
+        source="modalidade_codigo_uuid",
         allow_null=True,
         help_text="Código da modalidade do tipo de calendário.",
     )
@@ -57,7 +56,7 @@ class TipoCalendarioItemSerializer(serializers.Serializer):
     migrado = serializers.BooleanField()
     situacao = serializers.BooleanField()
 
-    def obter_descricao_periodo(self, dados: Mapping[str, object]) -> str:
+    def get_descricao_periodo(self, dados: Mapping[str, object]) -> str:
         """Descreve o período do tipo de calendário.
 
         Args:
@@ -76,32 +75,26 @@ class TipoCalendarioItemSerializer(serializers.Serializer):
 class TipoCalendarioDetalheSerializer(TipoCalendarioItemSerializer):
     """Formato completo de um tipo de calendário, com a auditoria."""
 
-    possuiEventos = serializers.BooleanField(  # noqa: N815
-        source="possui_eventos",
+    possui_eventos = serializers.BooleanField(
         default=False,
         help_text="Indica se o tipo de calendário possui eventos.",
     )
-    criadoEm = serializers.DateTimeField(source="criado_em")  # noqa: N815
-    criadoPor = serializers.CharField(  # noqa: N815
-        source="criado_por",
+    criado_em = serializers.DateTimeField()
+    criado_por = serializers.CharField(allow_null=True)
+    criado_rf = serializers.CharField(allow_null=True)
+    alterado_em = serializers.DateTimeField(allow_null=True)
+    alterado_por = serializers.CharField(allow_null=True)
+    alterado_rf = serializers.CharField(allow_null=True)
+
+
+class ModalidadeItemSerializer(serializers.Serializer):
+    """Campos de uma modalidade de ensino na listagem."""
+
+    descricao = serializers.CharField(
         allow_null=True,
+        help_text="Descrição da modalidade de ensino.",
     )
-    criadoRF = serializers.CharField(  # noqa: N815
-        source="criado_rf",
-        allow_null=True,
-    )
-    alteradoEm = serializers.DateTimeField(  # noqa: N815
-        source="alterado_em",
-        allow_null=True,
-    )
-    alteradoPor = serializers.CharField(  # noqa: N815
-        source="alterado_por",
-        allow_null=True,
-    )
-    alteradoRF = serializers.CharField(  # noqa: N815
-        source="alterado_rf",
-        allow_null=True,
-    )
+    codigo_uuid = serializers.UUIDField(help_text="Código da modalidade.")
 
 
 def _mensagens_erro(obrigatorio: str, **outras: str) -> dict[str, Any]:
@@ -125,8 +118,7 @@ def _mensagens_erro(obrigatorio: str, **outras: str) -> dict[str, Any]:
 class TipoCalendarioCadastroSerializer(serializers.Serializer):
     """Valida os dados de cadastro e de edição de um tipo de calendário."""
 
-    anoLetivo = serializers.IntegerField(  # noqa: N815
-        source="ano_letivo",
+    ano_letivo = serializers.IntegerField(
         error_messages=_mensagens_erro(
             "O campo Ano Letivo é obrigatório",
             invalid="O campo Ano Letivo deve ser um número inteiro.",
@@ -143,12 +135,11 @@ class TipoCalendarioCadastroSerializer(serializers.Serializer):
         ),
         help_text="Nome do tipo de calendário, com até 50 caracteres.",
     )
-    modalidade = serializers.ChoiceField(
-        source="modalidade_id",
-        choices=MODALIDADES_CHOICES,
+    modalidade = serializers.UUIDField(
+        source="modalidade_codigo_uuid",
         error_messages=_mensagens_erro(
             "A Modalidade é obrigatória.",
-            invalid_choice="A Modalidade informada é inválida.",
+            invalid="A Modalidade informada é inválida.",
         ),
         help_text="Código da modalidade do tipo de calendário.",
     )

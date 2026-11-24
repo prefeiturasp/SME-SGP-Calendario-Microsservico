@@ -1,6 +1,6 @@
 """Códigos de domínio do calendário (tipos, modalidades, status)."""
 
-from apps.core.constants import ModalidadeTipoCalendario, Periodo
+from apps.core.constants import Periodo
 
 PAGINACAO_INVALIDA = "PAGINACAO_INVALIDA"
 
@@ -32,6 +32,9 @@ MENSAGEM_TIPO_CALENDARIO_POSSUI_EVENTOS = (
     "depois remover o tipo de calendário escolar"
 )
 
+MODALIDADE_NAO_ENCONTRADA = "MODALIDADE_NAO_ENCONTRADA"
+MENSAGEM_MODALIDADE_NAO_ENCONTRADA = "Modalidade não encontrada."
+
 TAMANHO_MAXIMO_NOME = 50
 
 PERIODOS_CHOICES = (
@@ -39,13 +42,6 @@ PERIODOS_CHOICES = (
     (Periodo.SEMESTRAL.value, "Semestral"),
 )
 DESCRICAO_PERIODO: dict[int, str] = dict(PERIODOS_CHOICES)
-
-MODALIDADES_CHOICES = (
-    (ModalidadeTipoCalendario.FUNDAMENTAL_MEDIO.value, "Fundamental/Médio"),
-    (ModalidadeTipoCalendario.EJA.value, "EJA"),
-    (ModalidadeTipoCalendario.INFANTIL.value, "Infantil"),
-    (ModalidadeTipoCalendario.CELP.value, "CELP"),
-)
 
 NUMERO_PAGINA_PADRAO = 1
 NUMERO_REGISTROS_PADRAO = 10
