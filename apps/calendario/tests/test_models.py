@@ -146,10 +146,11 @@ class TestTipoCalendario(SimpleTestCase):
         self.assertEqual(campo.max_length, 50)
         self.assertFalse(campo.null)
 
-    def test_mapeia_codigo_uuid_unico_e_nulavel(self) -> None:
-        """Mapeia o código UUID com unicidade e nulabilidade."""
+    def test_mapeia_codigo_uuid_unico_e_gerado(self) -> None:
+        """Mapeia o UUID público com unicidade e geração automática."""
         campo = TipoCalendario._meta.get_field("codigo_uuid")
 
         self.assertIsInstance(campo, models.UUIDField)
-        self.assertTrue(campo.null)
+        self.assertFalse(campo.null)
         self.assertTrue(campo.unique)
+        self.assertTrue(callable(campo.default))

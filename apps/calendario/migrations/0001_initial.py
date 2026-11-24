@@ -1,5 +1,7 @@
 """Cria o estado inicial do domínio de calendário."""
 
+from uuid import uuid4
+
 import django.db.models.functions.datetime
 from django.db import migrations, models
 
@@ -79,7 +81,10 @@ class Migration(migrations.Migration):
                     "alterado_por",
                     models.CharField(max_length=200, null=True),
                 ),
-                ("codigo_uuid", models.UUIDField(null=True, unique=True)),
+                (
+                    "codigo_uuid",
+                    models.UUIDField(default=uuid4, unique=True),
+                ),
                 (
                     "modalidade",
                     models.ForeignKey(
