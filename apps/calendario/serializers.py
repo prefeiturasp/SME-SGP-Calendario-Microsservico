@@ -33,7 +33,7 @@ class ParametrosListagemSerializer(serializers.Serializer):
 
 
 class TipoCalendarioItemSerializer(serializers.Serializer):
-    """Formato de um tipo de calendário na listagem."""
+    """Campos básicos de um tipo de calendário, usados pelo detalhe."""
 
     id = serializers.IntegerField()
     nome = serializers.CharField()
@@ -101,20 +101,6 @@ class TipoCalendarioDetalheSerializer(TipoCalendarioItemSerializer):
     alteradoRF = serializers.CharField(  # noqa: N815
         source="alterado_rf",
         allow_null=True,
-    )
-
-
-class TipoCalendarioPaginadoSerializer(serializers.Serializer):
-    """Formato da listagem paginada de tipos de calendário."""
-
-    items = TipoCalendarioItemSerializer(many=True)
-    totalPaginas = serializers.IntegerField(  # noqa: N815
-        min_value=0,
-        help_text="Quantidade total de páginas.",
-    )
-    totalRegistros = serializers.IntegerField(  # noqa: N815
-        min_value=0,
-        help_text="Quantidade total de registros.",
     )
 
 

@@ -10,7 +10,6 @@ from apps.calendario.serializers import (
     TipoCalendarioCadastroSerializer,
     TipoCalendarioDetalheSerializer,
     TipoCalendarioItemSerializer,
-    TipoCalendarioPaginadoSerializer,
 )
 
 FUSO = ZoneInfo("America/Sao_Paulo")
@@ -93,7 +92,7 @@ class TipoCalendarioItemSerializerTest(SimpleTestCase):
     """Testes do ``TipoCalendarioItemSerializer``."""
 
     def test_converte_nomes_para_camel_case(self) -> None:
-        """Devolve somente os campos da listagem, em camelCase."""
+        """Devolve somente os campos básicos, em camelCase."""
         dados = TipoCalendarioItemSerializer(montar_tipo_calendario()).data
 
         self.assertEqual(
@@ -160,25 +159,6 @@ class TipoCalendarioDetalheSerializerTest(SimpleTestCase):
 
         self.assertFalse(dados["possuiEventos"])
         self.assertIsNone(dados["alteradoEm"])
-
-
-class TipoCalendarioPaginadoSerializerTest(SimpleTestCase):
-    """Testes do ``TipoCalendarioPaginadoSerializer``."""
-
-    def test_formata_pagina(self) -> None:
-        """Devolve os itens e os totais da paginação."""
-        dados = TipoCalendarioPaginadoSerializer(
-            {
-                "items": [montar_tipo_calendario()],
-                "totalPaginas": 3,
-                "totalRegistros": 21,
-            }
-        ).data
-
-        self.assertEqual(len(dados["items"]), 1)
-        self.assertEqual(dados["items"][0]["anoLetivo"], 2026)
-        self.assertEqual(dados["totalPaginas"], 3)
-        self.assertEqual(dados["totalRegistros"], 21)
 
 
 def montar_cadastro(**alteracoes: object) -> dict[str, object]:
