@@ -368,7 +368,7 @@ class TiposCalendarioView(APIView):
         """
         numero_pagina, numero_registros = _validar_paginacao(request)
         pagina = ServicoTipoCalendario().listar(
-            numero_pagina - 1, numero_registros, {}
+            numero_pagina - 1, numero_registros
         )
         itens = TipoCalendarioItemSerializer(pagina["itens"], many=True).data
         resposta = RespostaPaginadaSerializer(
@@ -656,7 +656,7 @@ class ModalidadesView(APIView):
         """
         numero_pagina, numero_registros = _validar_paginacao(request)
         pagina = ServicoModalidade().listar(
-            numero_pagina - 1, numero_registros, {}
+            numero_pagina - 1, numero_registros
         )
         itens = ModalidadeItemSerializer(pagina["itens"], many=True).data
         resposta = RespostaPaginadaSerializer(

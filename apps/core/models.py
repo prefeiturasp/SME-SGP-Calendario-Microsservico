@@ -13,11 +13,11 @@ class ModeloBase(models.Model):
     """Base das tabelas com as colunas de auditoria do SGP."""
 
     criado_em = models.DateTimeField(db_default=Now())
-    criado_por = models.CharField(max_length=200, null=True)
-    criado_rf = models.CharField(max_length=100, null=True)
+    criado_por = models.CharField(max_length=200, blank=True)
+    criado_rf = models.CharField(max_length=100, blank=True)
     alterado_em = models.DateTimeField(null=True)
-    alterado_por = models.CharField(max_length=200, null=True)
-    alterado_rf = models.CharField(max_length=100, null=True)
+    alterado_por = models.CharField(max_length=200, blank=True)
+    alterado_rf = models.CharField(max_length=100, blank=True)
     excluido = models.BooleanField(default=False, db_default=False)
     codigo_uuid = models.UUIDField(default=uuid4, unique=True)
 

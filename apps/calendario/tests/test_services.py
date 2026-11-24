@@ -228,7 +228,7 @@ class TestServicoTipoCalendarioConsulta(SimpleTestCase):
         }
         self.repositorio.listar.return_value = pagina
 
-        resultado = self.servico.listar(0, 10, {})
+        resultado = self.servico.listar(0, 10)
 
         self.assertEqual(resultado, pagina)
         self.repositorio.listar.assert_called_once_with(0, 10)
@@ -507,7 +507,7 @@ class TestServicoModalidade(SimpleTestCase):
         }
         repositorio.listar.return_value = pagina
 
-        resultado = ServicoModalidade(repositorio).listar(0, 10, {})
+        resultado = ServicoModalidade(repositorio).listar(0, 10)
 
         self.assertEqual(resultado, pagina)
         repositorio.listar.assert_called_once_with(0, 10)

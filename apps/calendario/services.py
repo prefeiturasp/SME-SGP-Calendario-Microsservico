@@ -54,14 +54,12 @@ class ServicoTipoCalendario:
         self,
         pagina_atual: int,
         tamanho_pagina: int,
-        filtros: Mapping[str, object],
     ) -> RespostaPaginada:
         """Lista uma página de tipos de calendário ativos.
 
         Args:
             pagina_atual: Número da página, iniciado em zero.
             tamanho_pagina: Quantidade máxima de itens da página.
-            filtros: Critérios aplicados à listagem.
 
         Returns:
             Página de tipos de calendário e metadados da paginação.
@@ -277,14 +275,12 @@ class ServicoModalidade:
         self,
         pagina_atual: int,
         tamanho_pagina: int,
-        filtros: Mapping[str, object],
     ) -> RespostaPaginada:
         """Lista uma página de modalidades de ensino.
 
         Args:
             pagina_atual: Número da página, iniciado em zero.
             tamanho_pagina: Quantidade máxima de itens da página.
-            filtros: Critérios aplicados à listagem.
 
         Returns:
             Página de modalidades e metadados da paginação.

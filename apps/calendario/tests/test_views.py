@@ -234,7 +234,7 @@ class TestTiposCalendarioViewListar(SimpleTestCase):
             _URL_LISTA, {"pagina_atual": 3, "tamanho_pagina": 5}
         )
 
-        servico.return_value.listar.assert_called_once_with(2, 5, {})
+        servico.return_value.listar.assert_called_once_with(2, 5)
         self.assertEqual(resposta.json()["pagina_atual"], 3)
 
     @patch(_SERVICO)
@@ -244,7 +244,7 @@ class TestTiposCalendarioViewListar(SimpleTestCase):
 
         self.client.get(_URL_LISTA)
 
-        servico.return_value.listar.assert_called_once_with(0, 10, {})
+        servico.return_value.listar.assert_called_once_with(0, 10)
 
     @patch(_SERVICO)
     def test_rejeita_paginacao_invalida(self, servico: MagicMock) -> None:
@@ -611,7 +611,7 @@ class TestModalidadesView(SimpleTestCase):
                 "pagina_atual": 2,
             },
         )
-        servico.return_value.listar.assert_called_once_with(1, 5, {})
+        servico.return_value.listar.assert_called_once_with(1, 5)
 
     @patch(_SERVICO_MODALIDADE)
     def test_rejeita_paginacao_invalida(self, servico: MagicMock) -> None:

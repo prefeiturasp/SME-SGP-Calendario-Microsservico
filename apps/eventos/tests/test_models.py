@@ -1,5 +1,7 @@
 """Testes dos models do app eventos."""
 
+from typing import cast
+
 from django.db import models
 from django.test import SimpleTestCase
 
@@ -42,6 +44,18 @@ class TestEvento(SimpleTestCase):
         self.assertIsInstance(campo, models.UUIDField)
         self.assertTrue(campo.null)
         self.assertTrue(campo.unique)
+
+    def test_mapeia_textos_opcionais_como_vazios(self) -> None:
+        """Aceita textos vazios sem armazenar valores nulos."""
+        for nome in ("descricao", "dre_id", "ue_id"):
+            with self.subTest(nome=nome):
+                campo = cast(
+                    "models.Field[object, object]",
+                    Evento._meta.get_field(nome),
+                )
+                self.assertIsInstance(campo, models.CharField)
+                self.assertFalse(campo.null)
+                self.assertTrue(campo.blank)
 
     def test_mapeia_tipo_evento_como_chave_estrangeira(self) -> None:
         """Usa a coluna tipo_evento_id da tabela existente."""

@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import date
+from typing import cast
 
 from apps.core.constants import (
     EventoLetivo,
@@ -141,4 +142,4 @@ def calendario(*eventos: Evento, ue: str | None = UE) -> Calendario:
 
 def com_letivo(original: Evento, letivo: int) -> Evento:
     """Retorna uma cópia do evento com outro letivo."""
-    return replace(original, letivo=letivo)
+    return cast(Evento, replace(original, letivo=letivo))

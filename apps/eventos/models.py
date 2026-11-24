@@ -41,7 +41,7 @@ class Evento(ModeloBase):
         ),
     )
     nome = models.CharField(max_length=200)
-    descricao = models.CharField(max_length=500, null=True)
+    descricao = models.CharField(max_length=500, blank=True)
     data_inicio = models.DateField()
     data_fim = models.DateField(null=True)
     letivo = models.CharField(max_length=4)
@@ -56,8 +56,8 @@ class Evento(ModeloBase):
         db_column="tipo_evento_id",
         on_delete=models.DO_NOTHING,
     )
-    dre_id = models.CharField(max_length=20, null=True)
-    ue_id = models.CharField(max_length=20, null=True)
+    dre_id = models.CharField(max_length=20, blank=True)
+    ue_id = models.CharField(max_length=20, blank=True)
     evento_pai = models.ForeignKey(
         "self",
         db_column="evento_pai_id",

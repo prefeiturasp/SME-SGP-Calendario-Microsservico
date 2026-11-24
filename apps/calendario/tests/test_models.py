@@ -28,7 +28,8 @@ class TestModalidade(SimpleTestCase):
         self.assertTrue(identificador.primary_key)
         self.assertIsInstance(descricao, models.CharField)
         self.assertEqual(descricao.max_length, 200)
-        self.assertTrue(descricao.null)
+        self.assertFalse(descricao.null)
+        self.assertTrue(descricao.blank)
         self.assertIsInstance(codigo_uuid, models.UUIDField)
         self.assertTrue(codigo_uuid.null)
         self.assertTrue(codigo_uuid.unique)
@@ -115,8 +116,8 @@ class TestTipoCalendario(SimpleTestCase):
         self.assertEqual(campo.remote_field.on_delete, models.DO_NOTHING)
         self.assertTrue(campo.null)
 
-    def test_mapeia_campos_de_auditoria_nulaveis(self) -> None:
-        """Mapeia os responsáveis de auditoria como opcionais."""
+    def test_mapeia_campos_de_auditoria_opcionais(self) -> None:
+        """Mapeia os responsáveis opcionais como textos vazios."""
         limites = {
             "criado_rf": 100,
             "alterado_rf": 100,
@@ -132,7 +133,8 @@ class TestTipoCalendario(SimpleTestCase):
                 )
                 self.assertIsInstance(campo, models.CharField)
                 self.assertEqual(campo.max_length, limite)
-                self.assertTrue(campo.null)
+                self.assertFalse(campo.null)
+                self.assertTrue(campo.blank)
 
         campo = TipoCalendario._meta.get_field("alterado_em")
         self.assertIsInstance(campo, models.DateTimeField)
