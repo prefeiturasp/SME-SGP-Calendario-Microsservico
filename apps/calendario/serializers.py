@@ -18,12 +18,12 @@ from apps.calendario.constants import (
 class ParametrosListagemSerializer(serializers.Serializer):
     """Valida os parâmetros de paginação da listagem."""
 
-    numeroPagina = serializers.IntegerField(  # noqa: N815
+    pagina_atual = serializers.IntegerField(
         min_value=1,
         default=NUMERO_PAGINA_PADRAO,
         help_text="Número da página, iniciado em 1.",
     )
-    numeroRegistros = serializers.IntegerField(  # noqa: N815
+    tamanho_pagina = serializers.IntegerField(
         min_value=1,
         max_value=NUMERO_REGISTROS_MAXIMO,
         default=NUMERO_REGISTROS_PADRAO,

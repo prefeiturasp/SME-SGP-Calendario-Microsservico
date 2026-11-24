@@ -61,29 +61,29 @@ class ParametrosListagemSerializerTest(SimpleTestCase):
         self.assertTrue(serializer.is_valid(), serializer.errors)
         self.assertEqual(
             serializer.validated_data,
-            {"numeroPagina": 1, "numeroRegistros": 10},
+            {"pagina_atual": 1, "tamanho_pagina": 10},
         )
 
     def test_aceita_valores_nos_limites(self) -> None:
         """Aceita a página 1 e até 100 registros."""
         serializer = ParametrosListagemSerializer(
-            data={"numeroPagina": "1", "numeroRegistros": "100"}
+            data={"pagina_atual": "1", "tamanho_pagina": "100"}
         )
 
         self.assertTrue(serializer.is_valid(), serializer.errors)
         self.assertEqual(
             serializer.validated_data,
-            {"numeroPagina": 1, "numeroRegistros": 100},
+            {"pagina_atual": 1, "tamanho_pagina": 100},
         )
 
     def test_rejeita_valores_invalidos(self) -> None:
         """Rejeita página menor que 1 e registros fora de 1 a 100."""
         casos = [
-            ({"numeroPagina": "0"}, "numeroPagina"),
-            ({"numeroPagina": "-1"}, "numeroPagina"),
-            ({"numeroPagina": "abc"}, "numeroPagina"),
-            ({"numeroRegistros": "0"}, "numeroRegistros"),
-            ({"numeroRegistros": "101"}, "numeroRegistros"),
+            ({"pagina_atual": "0"}, "pagina_atual"),
+            ({"pagina_atual": "-1"}, "pagina_atual"),
+            ({"pagina_atual": "abc"}, "pagina_atual"),
+            ({"tamanho_pagina": "0"}, "tamanho_pagina"),
+            ({"tamanho_pagina": "101"}, "tamanho_pagina"),
         ]
         for dados, campo in casos:
             with self.subTest(dados=dados):
