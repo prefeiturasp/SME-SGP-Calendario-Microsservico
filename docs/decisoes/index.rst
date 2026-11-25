@@ -42,3 +42,14 @@ Resumo das decisões de arquitetura (ADRs) do domínio Calendário.
      - Proposta
      - Não adotar CQRS na primeira versão; usar read models e
        projection workers.
+   * - ADR-010
+     - Proposta
+     - O usuário que executa uma escrita chega nos headers
+       ``X-Usuario-Rf`` e ``X-Usuario-Nome`` e é gravado via
+       ``UsuarioAuditoria``. Perfil e abrangência ficam para quando o
+       projeto de autenticação definir o contrato.
+   * - ADR-011
+     - Proposta
+     - Repetição e cópia de eventos são síncronas, com limite de datas,
+       porque não há Celery na primeira versão. A data recusada é pulada
+       e informada na resposta.

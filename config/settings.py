@@ -41,6 +41,9 @@ ALLOWED_HOSTS = [
 API_KEY = os.environ.get("API_KEY", "")
 API_KEY_HEADER = os.environ.get("API_KEY_HEADER", "X-API-Key")
 
+# Usa um calendário simplificado, lido do banco, na validação de eventos.
+EVENTOS_CALENDARIO_PROVISORIO = _ler_booleano("EVENTOS_CALENDARIO_PROVISORIO")
+
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",
@@ -139,10 +142,11 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "apps.core.authentication.AutenticacaoApiKey",
     ],
+    "EXCEPTION_HANDLER": "apps.core.api.excecoes.tratar_excecao",
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
-    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "DEFAULT_SCHEMA_CLASS": "apps.core.schema.AutoSchema",
 }
 
 SPECTACULAR_SETTINGS = {

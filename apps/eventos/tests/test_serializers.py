@@ -1,0 +1,309 @@
+"""Testes dos serializers do app eventos."""
+
+from datetime import UTC, date, datetime
+
+from django.test import SimpleTestCase
+
+from apps.eventos.constants import (
+    TAMANHO_MAXIMO_NOME,
+    TAMANHO_PAGINA_MAXIMO,
+    TAMANHO_PAGINA_PADRAO,
+)
+from apps.eventos.serializers import (
+    EventoDetalheSerializer,
+    EventoEntradaSerializer,
+    EventoPaginadoSerializer,
+    ExclusaoEventosSerializer,
+    FiltroEventoSerializer,
+)
+
+
+class FiltroEventoSerializerTest(SimpleTestCase):
+    """Confere a validação dos filtros da lista."""
+
+    def _validar(self, **dados: object) -> FiltroEventoSerializer:
+        serializer = FiltroEventoSerializer(data=dados)
+        serializer.is_valid()
+        return serializer
+
+    def test_so_o_calendario_e_obrigatorio(self) -> None:
+        """Sem calendário é erro; só com ele valem os padrões."""
+        self.assertEqual(set(self._validar().errors), {"tipo_calendario_id"})
+
+        serializer = self._validar(tipo_calendario_id="3")
+
+        self.assertEqual(serializer.errors, {})
+        self.assertEqual(
+            serializer.validated_data,
+            {
+                "tipo_calendario_id": 3,
+                "pagina_atual": 0,
+                "tamanho_pagina": TAMANHO_PAGINA_PADRAO,
+            },
+        )
+
+    def test_converte_tipos(self) -> None:
+        """Datas e indicador chegam convertidos."""
+        serializer = self._validar(
+            tipo_calendario_id=1,
+            data_inicio="2026-03-01",
+            data_fim="2026-03-31",
+            eh_eventos_toda_rede="true",
+        )
+
+        self.assertEqual(
+            serializer.validated_data["data_inicio"], date(2026, 3, 1)
+        )
+        self.assertTrue(serializer.validated_data["eh_eventos_toda_rede"])
+
+    def test_paginacao_fora_dos_limites(self) -> None:
+        """Página negativa e tamanho acima do máximo são recusados."""
+        self.assertIn(
+            "pagina_atual",
+            self._validar(tipo_calendario_id=1, pagina_atual=-1).errors,
+        )
+        for tamanho in (0, TAMANHO_PAGINA_MAXIMO + 1):
+            self.assertIn(
+                "tamanho_pagina",
+                self._validar(
+                    tipo_calendario_id=1, tamanho_pagina=tamanho
+                ).errors,
+            )
+
+    def test_data_final_antes_da_inicial(self) -> None:
+        """Período invertido é recusado, no campo da data final."""
+        serializer = self._validar(
+            tipo_calendario_id=1,
+            data_inicio="2026-03-10",
+            data_fim="2026-03-09",
+        )
+
+        self.assertEqual(set(serializer.errors), {"data_fim"})
+
+    def test_periodo_com_um_so_limite_e_aceito(self) -> None:
+        """Um limite sem o outro não é comparado."""
+        serializer = self._validar(tipo_calendario_id=1, data_fim="2026-03-09")
+
+        self.assertEqual(serializer.errors, {})
+
+
+class EventoEntradaSerializerTest(SimpleTestCase):
+    """Confere a validação do cadastro e da alteração."""
+
+    def _dados(self, **alteracoes: object) -> dict[str, object]:
+        dados = {
+            "tipo_calendario_id": 1,
+            "tipo_evento_id": 2,
+            "nome": "Evento de teste",
+            "data_inicio": "2026-03-10",
+        }
+        dados.update(alteracoes)
+        return dados
+
+    def test_dados_minimos_recebem_os_padroes(self) -> None:
+        """Só com os obrigatórios, bimestre e confirmação têm padrão."""
+        serializer = EventoEntradaSerializer(data=self._dados())
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.validated_data["bimestre"], [])
+        self.assertFalse(serializer.validated_data["data_confirmada"])
+        self.assertEqual(
+            serializer.validated_data["data_inicio"], date(2026, 3, 10)
+        )
+
+    def test_campos_obrigatorios(self) -> None:
+        """Sem os obrigatórios, cada um aparece no erro."""
+        serializer = EventoEntradaSerializer(data={})
+
+        self.assertFalse(serializer.is_valid())
+        self.assertEqual(
+            set(serializer.errors),
+            {"tipo_calendario_id", "tipo_evento_id", "nome", "data_inicio"},
+        )
+
+    def test_aceita_campos_opcionais_vazios(self) -> None:
+        """Descrição, DRE, UE, letivo e feriado aceitam vazio ou nulo."""
+        serializer = EventoEntradaSerializer(
+            data=self._dados(
+                descricao="",
+                dre_id="",
+                ue_id=None,
+                letivo=None,
+                feriado_id=None,
+                data_fim=None,
+            )
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+    def test_tamanhos_e_faixas(self) -> None:
+        """Nome longo e letivo fora da faixa são recusados."""
+        serializer = EventoEntradaSerializer(
+            data=self._dados(nome="a" * (TAMANHO_MAXIMO_NOME + 1), letivo=5)
+        )
+
+        self.assertFalse(serializer.is_valid())
+        self.assertEqual(set(serializer.errors), {"nome", "letivo"})
+
+    def test_alterar_a_serie_e_falso_por_padrao(self) -> None:
+        """Sem pedir, a série não é alterada."""
+        serializer = EventoEntradaSerializer(data=self._dados())
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertFalse(
+            serializer.validated_data["alterar_a_recorrencia_completa"]
+        )
+
+    def test_repeticao_e_copia_tem_padroes(self) -> None:
+        """Sem informar, o evento não se repete nem é copiado."""
+        serializer = EventoEntradaSerializer(data=self._dados())
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertNotIn("recorrencia_eventos", serializer.validated_data)
+        self.assertEqual(
+            serializer.validated_data["tipos_calendario_para_copiar"], []
+        )
+
+    def test_aceita_repeticao_e_copia(self) -> None:
+        """Repetição e destinos chegam convertidos."""
+        serializer = EventoEntradaSerializer(
+            data=self._dados(
+                recorrencia_eventos={
+                    "data_inicio": "2026-03-10",
+                    "padrao": "1",
+                    "dias_da_semana": ["2", 4],
+                },
+                tipos_calendario_para_copiar=[{"tipo_calendario_id": 2}],
+            )
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        repeticao = serializer.validated_data["recorrencia_eventos"]
+        self.assertEqual(repeticao["padrao"], 1)
+        self.assertEqual(repeticao["dias_da_semana"], [2, 4])
+        self.assertEqual(repeticao["repete_a_cada"], 1)
+        self.assertEqual(
+            serializer.validated_data["tipos_calendario_para_copiar"],
+            [{"tipo_calendario_id": 2, "nome_calendario": ""}],
+        )
+
+    def test_repeticao_invalida(self) -> None:
+        """Padrão desconhecido, dia fora da faixa e período invertido."""
+        casos = {
+            "padrao": {"data_inicio": "2026-03-10", "padrao": 9},
+            "dias_da_semana": {
+                "data_inicio": "2026-03-10",
+                "padrao": 1,
+                "dias_da_semana": [7],
+            },
+            "data_fim": {
+                "data_inicio": "2026-03-10",
+                "data_fim": "2026-03-09",
+                "padrao": 1,
+            },
+        }
+        for campo, repeticao in casos.items():
+            with self.subTest(campo):
+                serializer = EventoEntradaSerializer(
+                    data=self._dados(recorrencia_eventos=repeticao)
+                )
+
+                self.assertFalse(serializer.is_valid())
+                self.assertIn(campo, serializer.errors["recorrencia_eventos"])
+
+    def test_data_com_horario_e_recusada(self) -> None:
+        """Só data, sem horário, é aceita."""
+        serializer = EventoEntradaSerializer(
+            data=self._dados(data_inicio="2026-03-10T03:00:00.000Z")
+        )
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("data_inicio", serializer.errors)
+
+
+class ExclusaoEventosSerializerTest(SimpleTestCase):
+    """Confere a validação da lista de exclusão."""
+
+    def test_lista_vazia_ou_ausente_e_recusada(self) -> None:
+        """É preciso informar ao menos um identificador."""
+        for dados in ({}, {"ids": []}):
+            with self.subTest(dados=dados):
+                self.assertFalse(
+                    ExclusaoEventosSerializer(data=dados).is_valid()
+                )
+
+    def test_aceita_lista_de_numeros(self) -> None:
+        """Identificadores numéricos passam."""
+        serializer = ExclusaoEventosSerializer(data={"ids": [1, "2"]})
+
+        self.assertTrue(serializer.is_valid())
+        self.assertEqual(serializer.validated_data["ids"], [1, 2])
+
+
+class SaidaTest(SimpleTestCase):
+    """Confere o formato das respostas."""
+
+    def test_pagina_de_eventos(self) -> None:
+        """A lista traz o tipo agrupado e os metadados da página."""
+        criado = datetime(2026, 3, 1, 9, tzinfo=UTC)
+        item = {
+            "id": 1,
+            "tipo_calendario_id": 1,
+            "nome": "Evento",
+            "tipo_evento": {"id": 2, "descricao": "Tipo"},
+            "dre_id": None,
+            "ue_id": None,
+            "descricao_dre_ue": None,
+            "status": 1,
+            "criado_por": "Fulano de Tal",
+            "criado_rf": "0000001",
+            "criado_em": criado,
+            "data_inicio": date(2026, 3, 10),
+            "data_fim": date(2026, 3, 10),
+        }
+
+        dados = EventoPaginadoSerializer(
+            {
+                "itens": [item],
+                "tamanho_pagina": 10,
+                "total_itens": 1,
+                "pagina_atual": 0,
+            }
+        ).data
+
+        self.assertEqual(dados["itens"][0]["tipo_evento"]["descricao"], "Tipo")
+        self.assertEqual(dados["itens"][0]["data_inicio"], "2026-03-10")
+        self.assertEqual(dados["total_itens"], 1)
+
+    def test_detalhe_do_evento(self) -> None:
+        """O detalhe traz os bimestres e ignora campos internos."""
+        evento = {
+            "id": 1,
+            "nome": "Evento",
+            "descricao": None,
+            "data_inicio": date(2026, 3, 10),
+            "data_fim": date(2026, 3, 10),
+            "letivo": "2",
+            "feriado_id": None,
+            "tipo_calendario_id": 1,
+            "tipo_evento_id": 2,
+            "dre_id": None,
+            "ue_id": None,
+            "evento_pai_id": None,
+            "status": 1,
+            "bimestre": [1, 2],
+            "criado_em": datetime(2026, 3, 1, 9, tzinfo=UTC),
+            "criado_por": "Fulano de Tal",
+            "criado_rf": "0000001",
+            "alterado_em": None,
+            "alterado_por": None,
+            "alterado_rf": None,
+            "migrado": False,
+            "codigo_uuid": None,
+        }
+
+        dados = EventoDetalheSerializer(evento).data
+
+        self.assertEqual(dados["bimestre"], [1, 2])
+        self.assertNotIn("migrado", dados)
+        self.assertNotIn("codigo_uuid", dados)

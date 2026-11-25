@@ -18,6 +18,13 @@ class EventoLetivo(IntEnum):
     OPCIONAL = 3
 
 
+class TipoData(IntEnum):
+    """Forma de informar a data do tipo de evento."""
+
+    UNICO = 1
+    INICIO_FIM = 2
+
+
 LETIVO_INFORMATIVOS = frozenset({0, 4})
 
 
@@ -54,3 +61,11 @@ class TipoEvento(IntEnum):
     REPOSICAO_NO_RECESSO = 15
     REUNIAO_PEDAGOGICA = 16
     SONDAGEM = 20
+
+
+# Tipos de evento que exigem descrição: Reunião Pedagógica, Reunião de APM
+# e Reunião de Conselho de Escola.
+TIPOS_DESCRICAO_OBRIGATORIA = frozenset({16, 17, 18})
+
+# Tipos de evento que exigem ao menos um bimestre vinculado.
+TIPOS_BIMESTRE_OBRIGATORIO = frozenset({TipoEvento.FECHAMENTO_BIMESTRE})

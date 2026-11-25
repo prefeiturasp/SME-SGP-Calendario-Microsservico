@@ -1,6 +1,7 @@
 """Models do app calendario."""
 
 from django.db import models
+from apps.core.models import ModeloBase
 from django.db.models.functions import Now
 
 
@@ -17,16 +18,13 @@ class Modalidade(models.Model):
         db_table = "modalidade"
 
 
-class TipoCalendario(models.Model):
+class TipoCalendario(ModeloBase):
     """Representa um tipo de calendário escolar."""
 
     id = models.BigAutoField(primary_key=True)
     ano_letivo = models.IntegerField()
     nome = models.CharField(max_length=50)
     situacao = models.BooleanField(default=True, db_default=True)
-    criado_em = models.DateTimeField(db_default=Now())
-    alterado_em = models.DateTimeField(null=True)
-    excluido = models.BooleanField(default=False, db_default=False)
     migrado = models.BooleanField(default=False, db_default=False)
     semestre = models.IntegerField(null=True)
     modalidade = models.ForeignKey(
@@ -36,11 +34,6 @@ class TipoCalendario(models.Model):
         on_delete=models.DO_NOTHING,
     )
     periodo = models.IntegerField(null=True)
-    criado_rf = models.CharField(max_length=100, null=True)
-    alterado_rf = models.CharField(max_length=100, null=True)
-    criado_por = models.CharField(max_length=200, null=True)
-    alterado_por = models.CharField(max_length=200, null=True)
-    codigo_uuid = models.UUIDField(null=True, unique=True)
 
     class Meta:
         """Configura o mapeamento da tabela."""
@@ -54,7 +47,7 @@ class PeriodoEscolar(models.Model):
     id = models.BigAutoField(primary_key=True)
     tipo_calendario = models.ForeignKey(
         TipoCalendario,
-        db_column="id_tipo_calendario",
+        db_column="tipo_calendario_id",
         null=True,
         on_delete=models.DO_NOTHING,
     )
@@ -104,13 +97,13 @@ class PeriodoFechamentoBimestre(models.Model):
     id = models.BigAutoField(primary_key=True)
     periodo_fechamento = models.ForeignKey(
         PeriodoFechamento,
-        db_column="id_periodo_fechamento",
+        db_column="periodo_fechamento_id",
         null=True,
         on_delete=models.DO_NOTHING,
     )
     periodo_escolar = models.ForeignKey(
         PeriodoEscolar,
-        db_column="id_periodo_escolar",
+        db_column="periodo_escolar_id",
         null=True,
         on_delete=models.DO_NOTHING,
     )

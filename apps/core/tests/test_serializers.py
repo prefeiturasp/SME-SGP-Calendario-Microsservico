@@ -2,7 +2,10 @@
 
 from django.test import SimpleTestCase
 
-from apps.core.serializers import RespostaPaginadaSerializer
+from apps.core.serializers import (
+    RespostaErroSerializer,
+    RespostaPaginadaSerializer,
+)
 
 
 class TestRespostaPaginadaSerializer(SimpleTestCase):
@@ -38,3 +41,34 @@ class TestRespostaPaginadaSerializer(SimpleTestCase):
             set(serializer.errors),
             {"tamanho_pagina", "total_itens", "pagina_atual"},
         )
+
+
+class TestRespostaErroSerializer(SimpleTestCase):
+    """Valida o contrato padrão de erro da API."""
+
+    def test_aceita_erro_com_detalhes_opcionais(self) -> None:
+        """Aceita erros só com código e mensagem, ou com campo e datas."""
+        serializer = RespostaErroSerializer(
+            data={
+                "codigo": "VALIDACAO",
+                "mensagem": "Inválido.",
+                "erros": [
+                    {"codigo": "A", "mensagem": "a"},
+                    {
+                        "codigo": "B",
+                        "mensagem": "b",
+                        "campo": "nome",
+                        "datas": ["2026-09-07"],
+                    },
+                ],
+            }
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+    def test_exige_codigo_e_mensagem(self) -> None:
+        """Rejeita resposta sem código ou sem mensagem."""
+        serializer = RespostaErroSerializer(data={"erros": []})
+
+        self.assertFalse(serializer.is_valid())
+        self.assertEqual(set(serializer.errors), {"codigo", "mensagem"})

@@ -1,0 +1,30 @@
+"""Testes da documentação OpenAPI."""
+
+from django.test import SimpleTestCase
+from django.urls import reverse
+
+
+class CorpoEmDeleteTest(SimpleTestCase):
+    """Confere o corpo da requisição nos DELETE documentados."""
+
+    def _schema(self) -> dict:
+        resposta = self.client.get(reverse("schema"), {"format": "json"})
+        return resposta.json()
+
+    def test_exclusao_em_lote_documenta_o_corpo(self) -> None:
+        """A exclusão em lote mostra onde informar os identificadores."""
+        operacao = self._schema()["paths"]["/api/v1/eventos/"]["delete"]
+
+        corpo = operacao["requestBody"]["content"]["application/json"]
+        self.assertIn("schema", corpo)
+
+    def test_delete_sem_o_pedido_nao_ganha_corpo(self) -> None:
+        """Só as views que pedem têm corpo em DELETE."""
+        paths = self._schema()["paths"]
+        deletes = [
+            rota
+            for rota, operacoes in paths.items()
+            if "delete" in operacoes and "requestBody" in operacoes["delete"]
+        ]
+
+        self.assertEqual(deletes, ["/api/v1/eventos/"])

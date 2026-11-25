@@ -9,3 +9,7 @@ class CoreConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "apps.core"
     verbose_name = "Core"
+
+    def ready(self) -> None:
+        """Registra a extensão que documenta a autenticação no schema."""
+        from apps.core import schema  # noqa: F401
