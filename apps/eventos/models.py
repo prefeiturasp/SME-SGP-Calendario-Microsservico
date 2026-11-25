@@ -7,22 +7,22 @@ from apps.core.models import ModeloBase
 
 
 class EventoTipo(ModeloBase):
-    """Representa um tipo de evento do calendário."""
+    """Mapeia um tipo de evento existente no banco do calendário."""
 
     id = models.BigAutoField(primary_key=True)
     descricao = models.CharField(max_length=200)
     local_ocorrencia = models.IntegerField()
-    concomitancia = models.BooleanField()
+    concomitancia = models.BooleanField(default=True)
     tipo_data = models.IntegerField()
-    dependencia = models.BooleanField()
+    dependencia = models.BooleanField(default=False)
     letivo = models.IntegerField()
-    ativo = models.BooleanField()
+    ativo = models.BooleanField(default=True)
     codigo = models.BigIntegerField()
-    somente_leitura = models.BooleanField()
-    evento_escolaaqui = models.BooleanField()
+    somente_leitura = models.BooleanField(default=False)
+    evento_escolaaqui = models.BooleanField(default=False)
 
     class Meta:
-        """Configura o mapeamento da tabela."""
+        """Configura o mapeamento da tabela administrada pelo Django."""
 
         db_table = "evento_tipo"
 

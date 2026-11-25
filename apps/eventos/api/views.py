@@ -40,6 +40,7 @@ class EventoListaView(APIView):
     """Lista, cadastra e exclui eventos."""
 
     corpo_em_delete = True
+    erros_detalhados = True
 
     @extend_schema(
         tags=TAGS,
@@ -138,6 +139,8 @@ class EventoListaView(APIView):
 
 class EventoDetalheView(APIView):
     """Consulta e altera um evento."""
+
+    erros_detalhados = True
 
     @extend_schema(
         tags=TAGS,

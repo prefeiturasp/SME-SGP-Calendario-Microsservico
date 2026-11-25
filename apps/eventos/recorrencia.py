@@ -13,11 +13,10 @@ from apps.core.excecoes import ErroDominio
 from apps.eventos.constants import (
     DIA_MAXIMO_DO_MES,
     LIMITE_OCORRENCIAS_RECORRENCIA,
-    MENSAGENS_ERRO_EVENTO,
-    CodigoErroEvento,
     PadraoRecorrencia,
     PadraoRecorrenciaMensal,
 )
+from apps.eventos.erros import MENSAGENS_ERRO_EVENTO, CodigoErroEvento
 
 DIAS_NA_SEMANA = 7
 SABADO = 6

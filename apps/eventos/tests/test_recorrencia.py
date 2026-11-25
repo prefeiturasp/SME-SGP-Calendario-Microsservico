@@ -5,11 +5,8 @@ from datetime import date
 from django.test import SimpleTestCase
 
 from apps.core.excecoes import ErroDominio
-from apps.eventos.constants import (
-    CodigoErroEvento,
-    PadraoRecorrencia,
-    PadraoRecorrenciaMensal,
-)
+from apps.eventos.constants import PadraoRecorrencia, PadraoRecorrenciaMensal
+from apps.eventos.erros import CodigoErroEvento
 from apps.eventos.recorrencia import RegraRecorrencia, gerar_datas
 
 DOMINGO = 0

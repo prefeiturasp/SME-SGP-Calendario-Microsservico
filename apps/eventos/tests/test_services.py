@@ -21,8 +21,8 @@ from apps.eventos.constants import (
     MENSAGEM_EVENTO_CADASTRADO,
     TAMANHO_PAGINA_MAXIMO,
     TAMANHO_PAGINA_PADRAO,
-    CodigoErroEvento,
 )
+from apps.eventos.erros import CodigoErroEvento
 from apps.eventos.services import ServicoEvento
 from apps.motor_dias_letivos.constants import CodigoViolacao
 from apps.motor_dias_letivos.dominio.dados_calendario import (

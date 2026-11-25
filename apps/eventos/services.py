@@ -19,17 +19,16 @@ from apps.core.repository import RespostaPaginada
 from apps.eventos.constants import (
     MENSAGEM_EVENTO_ALTERADO,
     MENSAGEM_EVENTO_CADASTRADO,
-    MENSAGENS_ERRO_EVENTO,
     TAMANHO_PAGINA_MAXIMO,
     TAMANHO_PAGINA_PADRAO,
-    CodigoErroEvento,
     PadraoRecorrencia,
     PadraoRecorrenciaMensal,
 )
+from apps.eventos.erros import MENSAGENS_ERRO_EVENTO, CodigoErroEvento
 from apps.eventos.integracoes import montar_calendario
 from apps.eventos.recorrencia import RegraRecorrencia, gerar_datas
-from apps.eventos.regras import validar_regras
 from apps.eventos.repository import RepositorioEvento, RepositorioTipoEvento
+from apps.eventos.validators import ValidadorEvento
 from apps.motor_dias_letivos.constants import CodigoViolacao
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Calendario,
@@ -578,7 +577,7 @@ class ServicoEvento:
                 confirmação de data.
         """
         tipo = self._buscar_tipo(dados.get("tipo_evento_id"))
-        violacoes = validar_regras(dados, tipo)
+        violacoes = ValidadorEvento().validar(dados, tipo)
         if violacoes:
             raise _erro(CodigoErroEvento.VALIDACAO, violacoes)
         campos = self._campos(dados, tipo)

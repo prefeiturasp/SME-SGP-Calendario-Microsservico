@@ -1,4 +1,4 @@
-"""Regras próprias do cadastro de eventos.
+"""Validações próprias do cadastro de eventos.
 
 Funções puras, sem acesso a banco e sem HTTP. Verificam campos
 obrigatórios, tamanho dos textos, descrição, feriado, bimestre, data final
@@ -19,11 +19,10 @@ from apps.core.constants import (
     TipoEvento,
 )
 from apps.eventos.constants import (
-    MENSAGENS_ERRO_EVENTO,
     TAMANHO_MAXIMO_DESCRICAO,
     TAMANHO_MAXIMO_NOME,
-    CodigoErroEvento,
 )
+from apps.eventos.erros import MENSAGENS_ERRO_EVENTO, CodigoErroEvento
 
 
 @dataclass(frozen=True)
@@ -198,20 +197,23 @@ def _regras_do_tipo(
     return violacoes + _nivel(dados, tipo)
 
 
-def validar_regras(
-    dados: Mapping[str, Any], tipo: Mapping[str, Any] | None = None
-) -> list[ViolacaoCampo]:
-    """Valida o evento pelas regras próprias do cadastro.
+class ValidadorEvento:
+    """Valida os dados de um evento pelas regras próprias do cadastro."""
 
-    Args:
-        dados: Dados do evento recebidos na requisição.
-        tipo: Tipo de evento. Sem ele, só são aplicadas as regras que não
-            dependem do tipo.
+    def validar(
+        self, dados: Mapping[str, Any], tipo: Mapping[str, Any] | None = None
+    ) -> list[ViolacaoCampo]:
+        """Valida o evento pelas regras próprias do cadastro.
 
-    Returns:
-        Violações encontradas; lista vazia quando o evento é válido.
-    """
-    violacoes = _campos_basicos(dados)
-    if tipo is None:
-        return violacoes
-    return violacoes + _regras_do_tipo(dados, tipo)
+        Args:
+            dados: Dados do evento recebidos na requisição.
+            tipo: Tipo de evento. Sem ele, só são aplicadas as regras que
+                não dependem do tipo.
+
+        Returns:
+            Violações encontradas; lista vazia quando o evento é válido.
+        """
+        violacoes = _campos_basicos(dados)
+        if tipo is None:
+            return violacoes
+        return violacoes + _regras_do_tipo(dados, tipo)

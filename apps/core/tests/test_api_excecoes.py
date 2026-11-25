@@ -1,6 +1,7 @@
 """Testes da tradução de exceções em respostas HTTP."""
 
 from datetime import date
+from types import SimpleNamespace
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.test import SimpleTestCase
@@ -76,12 +77,15 @@ class TratarErroDominioTest(SimpleTestCase):
         )
 
 
+DETALHADO = {"view": SimpleNamespace(erros_detalhados=True)}
+
+
 class TratarOutrasExcecoesTest(SimpleTestCase):
     """Confere as demais exceções tratadas."""
 
     def test_objeto_inexistente_vira_404(self) -> None:
         """Objeto inexistente responde 404 com código próprio."""
-        resposta = tratar_excecao(ObjectDoesNotExist("sumiu"), {})
+        resposta = tratar_excecao(ObjectDoesNotExist("sumiu"), DETALHADO)
 
         self.assertEqual(resposta.status_code, 404)
         self.assertEqual(resposta.data["codigo"], "NAO_ENCONTRADO")
@@ -90,7 +94,7 @@ class TratarOutrasExcecoesTest(SimpleTestCase):
     def test_validacao_por_campo(self) -> None:
         """Erro de campo do DRF vira um item de erro por mensagem."""
         resposta = tratar_excecao(
-            ValidationError({"nome": ["Obrigatório."]}), {}
+            ValidationError({"nome": ["Obrigatório."]}), DETALHADO
         )
 
         self.assertEqual(resposta.status_code, 400)
@@ -108,7 +112,7 @@ class TratarOutrasExcecoesTest(SimpleTestCase):
 
     def test_validacao_sem_campo(self) -> None:
         """Erro em lista não tem campo."""
-        resposta = tratar_excecao(ValidationError(["Inválido."]), {})
+        resposta = tratar_excecao(ValidationError(["Inválido."]), DETALHADO)
 
         self.assertEqual(
             resposta.data["erros"],
@@ -124,3 +128,13 @@ class TratarOutrasExcecoesTest(SimpleTestCase):
     def test_excecao_desconhecida_sobe_como_500(self) -> None:
         """Sem tratamento, devolve nada para o Django responder 500."""
         self.assertIsNone(tratar_excecao(RuntimeError("falha"), {}))
+
+    def test_view_sem_o_pedido_mantem_o_formato_padrao(self) -> None:
+        """Sem ``erros_detalhados``, o corpo segue o formato padrão."""
+        resposta = tratar_excecao(
+            ValidationError({"nome": ["Obrigatório."]}), {}
+        )
+
+        self.assertEqual(resposta.status_code, 400)
+        self.assertIn("mensagens", resposta.data)
+        self.assertNotIn("erros", resposta.data)

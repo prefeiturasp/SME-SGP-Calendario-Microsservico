@@ -12,8 +12,8 @@ from apps.eventos.constants import (
     MENSAGEM_EVENTO_ALTERADO,
     MENSAGEM_EVENTO_CADASTRADO,
     MENSAGEM_EVENTOS_EXCLUIDOS,
-    CodigoErroEvento,
 )
+from apps.eventos.erros import CodigoErroEvento
 from apps.motor_dias_letivos.dominio.resultados import Violacao
 
 SERVICO = "apps.eventos.api.views.ServicoEvento"

@@ -1,12 +1,12 @@
-"""Testes das regras próprias do cadastro de eventos."""
+"""Testes das validações próprias do cadastro de eventos."""
 
 from typing import Any
 
 from django.test import SimpleTestCase
 
 from apps.core.constants import LocalOcorrencia, TipoData, TipoEvento
-from apps.eventos.constants import CodigoErroEvento
-from apps.eventos.regras import validar_regras
+from apps.eventos.erros import CodigoErroEvento
+from apps.eventos.validators import ValidadorEvento
 
 
 def _dados(**alteracoes: Any) -> dict[str, Any]:
@@ -40,7 +40,9 @@ def _tipo(**alteracoes: Any) -> dict[str, Any]:
 
 def _codigos(dados: dict[str, Any], tipo: dict[str, Any] | None) -> list:
     """Devolve os pares (código, campo) das violações."""
-    return [(v.codigo, v.campo) for v in validar_regras(dados, tipo)]
+    return [
+        (v.codigo, v.campo) for v in ValidadorEvento().validar(dados, tipo)
+    ]
 
 
 class CamposBasicosTest(SimpleTestCase):
@@ -48,7 +50,7 @@ class CamposBasicosTest(SimpleTestCase):
 
     def test_evento_valido_nao_tem_violacao(self) -> None:
         """Payload completo e tipo comum passam."""
-        self.assertEqual(validar_regras(_dados(), _tipo()), [])
+        self.assertEqual(ValidadorEvento().validar(_dados(), _tipo()), [])
 
     def test_obrigatorios_ausentes(self) -> None:
         """Cada campo obrigatório vazio gera uma violação."""
@@ -91,7 +93,7 @@ class CamposBasicosTest(SimpleTestCase):
 
     def test_sem_tipo_so_aplica_regras_dos_campos(self) -> None:
         """Sem tipo, regras de feriado e bimestre não são avaliadas."""
-        self.assertEqual(validar_regras(_dados(), None), [])
+        self.assertEqual(ValidadorEvento().validar(_dados(), None), [])
 
 
 class RegrasDoTipoTest(SimpleTestCase):
@@ -106,12 +108,15 @@ class RegrasDoTipoTest(SimpleTestCase):
                     [(CodigoErroEvento.DESCRICAO_OBRIGATORIA, "descricao")],
                 )
                 self.assertEqual(
-                    validar_regras(_dados(), _tipo(codigo=codigo)), []
+                    ValidadorEvento().validar(_dados(), _tipo(codigo=codigo)),
+                    [],
                 )
 
     def test_descricao_opcional_nos_demais_tipos(self) -> None:
         """Outros tipos aceitam descrição vazia."""
-        self.assertEqual(validar_regras(_dados(descricao=None), _tipo()), [])
+        self.assertEqual(
+            ValidadorEvento().validar(_dados(descricao=None), _tipo()), []
+        )
 
     def test_feriado_obrigatorio(self) -> None:
         """O tipo Feriado exige o feriado."""
@@ -121,7 +126,9 @@ class RegrasDoTipoTest(SimpleTestCase):
             _codigos(_dados(), tipo),
             [(CodigoErroEvento.FERIADO_OBRIGATORIO, "feriado_id")],
         )
-        self.assertEqual(validar_regras(_dados(feriado_id=5), tipo), [])
+        self.assertEqual(
+            ValidadorEvento().validar(_dados(feriado_id=5), tipo), []
+        )
 
     def test_bimestre_obrigatorio(self) -> None:
         """O Fechamento de Bimestre exige ao menos um bimestre."""
@@ -132,7 +139,9 @@ class RegrasDoTipoTest(SimpleTestCase):
                 _codigos(_dados(bimestre=ausente), tipo),
                 [(CodigoErroEvento.BIMESTRE_OBRIGATORIO, "bimestre")],
             )
-        self.assertEqual(validar_regras(_dados(bimestre=[10]), tipo), [])
+        self.assertEqual(
+            ValidadorEvento().validar(_dados(bimestre=[10]), tipo), []
+        )
 
     def test_data_fim_obrigatoria_no_inicio_fim(self) -> None:
         """Tipo de início e fim exige a data final."""
@@ -142,11 +151,13 @@ class RegrasDoTipoTest(SimpleTestCase):
             _codigos(_dados(data_fim=None), tipo),
             [(CodigoErroEvento.DATA_FIM_OBRIGATORIA, "data_fim")],
         )
-        self.assertEqual(validar_regras(_dados(), tipo), [])
+        self.assertEqual(ValidadorEvento().validar(_dados(), tipo), [])
 
     def test_data_fim_opcional_no_tipo_unico(self) -> None:
         """Tipo de data única aceita a data final vazia."""
-        self.assertEqual(validar_regras(_dados(data_fim=None), _tipo()), [])
+        self.assertEqual(
+            ValidadorEvento().validar(_dados(data_fim=None), _tipo()), []
+        )
 
 
 class NivelDeCadastroTest(SimpleTestCase):
@@ -169,7 +180,7 @@ class NivelDeCadastroTest(SimpleTestCase):
         for local, aceitos in casos.items():
             for nivel, aceito in zip(niveis, aceitos, strict=True):
                 with self.subTest(local=local, nivel=nivel):
-                    violacoes = validar_regras(
+                    violacoes = ValidadorEvento().validar(
                         _dados(**nivel), _tipo(local_ocorrencia=local)
                     )
                     esperado = (
@@ -189,7 +200,7 @@ class NivelDeCadastroTest(SimpleTestCase):
     def test_local_desconhecido_nao_bloqueia(self) -> None:
         """Local fora do catálogo é ignorado."""
         self.assertEqual(
-            validar_regras(_dados(), _tipo(local_ocorrencia=99)), []
+            ValidadorEvento().validar(_dados(), _tipo(local_ocorrencia=99)), []
         )
 
     def test_ue_sem_dre_nao_repete_o_erro_de_nivel(self) -> None:

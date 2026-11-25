@@ -1,15 +1,16 @@
 """Models do app calendario."""
 
 from django.db import models
-from apps.core.models import ModeloBase
 from django.db.models.functions import Now
+
+from apps.core.models import ModeloBase
 
 
 class Modalidade(models.Model):
     """Representa uma modalidade de ensino."""
 
     id = models.BigAutoField(primary_key=True)
-    descricao = models.CharField(max_length=200, null=True)
+    descricao = models.CharField(max_length=200, blank=True)
     codigo_uuid = models.UUIDField(null=True, unique=True)
 
     class Meta:
