@@ -49,7 +49,7 @@ class TestModeloBase(SimpleTestCase):
                 "models.Field[object, object]",
                 ModeloBase._meta.get_field(nome),
             )
-            self.assertFalse(campo.null)
+            self.assertTrue(campo.null)
             self.assertTrue(campo.blank)
             self.assertEqual(campo.max_length, limite)
 

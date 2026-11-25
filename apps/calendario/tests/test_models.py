@@ -28,7 +28,7 @@ class TestModalidade(SimpleTestCase):
         self.assertTrue(identificador.primary_key)
         self.assertIsInstance(descricao, models.CharField)
         self.assertEqual(descricao.max_length, 200)
-        self.assertFalse(descricao.null)
+        self.assertTrue(descricao.null)
         self.assertTrue(descricao.blank)
         self.assertIsInstance(codigo_uuid, models.UUIDField)
         self.assertTrue(codigo_uuid.null)
@@ -117,7 +117,7 @@ class TestTipoCalendario(SimpleTestCase):
         self.assertTrue(campo.null)
 
     def test_mapeia_campos_de_auditoria_opcionais(self) -> None:
-        """Mapeia os responsáveis opcionais como textos vazios."""
+        """Mapeia os responsáveis opcionais como vazios ou nulos."""
         limites = {
             "criado_rf": 100,
             "alterado_rf": 100,
@@ -133,7 +133,7 @@ class TestTipoCalendario(SimpleTestCase):
                 )
                 self.assertIsInstance(campo, models.CharField)
                 self.assertEqual(campo.max_length, limite)
-                self.assertFalse(campo.null)
+                self.assertTrue(campo.null)
                 self.assertTrue(campo.blank)
 
         campo = TipoCalendario._meta.get_field("alterado_em")

@@ -26,7 +26,11 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "descricao",
-                    models.CharField(max_length=200, null=True),
+                    models.CharField(
+                        blank=True,
+                        max_length=200,
+                        null=True,
+                    ),
                 ),
                 ("codigo_uuid", models.UUIDField(null=True, unique=True)),
             ],
@@ -67,19 +71,19 @@ class Migration(migrations.Migration):
                 ("periodo", models.IntegerField(null=True)),
                 (
                     "criado_rf",
-                    models.CharField(max_length=100, null=True),
+                    models.CharField(blank=True, max_length=100, null=True),
                 ),
                 (
                     "alterado_rf",
-                    models.CharField(max_length=100, null=True),
+                    models.CharField(blank=True, max_length=100, null=True),
                 ),
                 (
                     "criado_por",
-                    models.CharField(max_length=200, null=True),
+                    models.CharField(blank=True, max_length=200, null=True),
                 ),
                 (
                     "alterado_por",
-                    models.CharField(max_length=200, null=True),
+                    models.CharField(blank=True, max_length=200, null=True),
                 ),
                 (
                     "codigo_uuid",

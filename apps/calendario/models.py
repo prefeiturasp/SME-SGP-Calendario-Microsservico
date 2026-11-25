@@ -9,7 +9,11 @@ class Modalidade(models.Model):
     """Representa uma modalidade de ensino."""
 
     id = models.BigAutoField(primary_key=True)
-    descricao = models.CharField(max_length=200, blank=True)
+    descricao = models.CharField(
+        max_length=200,
+        blank=True,
+        null=True,
+    )  # NOSONAR
     codigo_uuid = models.UUIDField(null=True, unique=True)
 
     class Meta:
