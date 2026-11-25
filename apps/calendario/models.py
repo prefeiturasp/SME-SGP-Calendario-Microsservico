@@ -12,8 +12,8 @@ class Modalidade(models.Model):
     descricao = models.CharField(
         max_length=200,
         blank=True,
-        null=True,
-    )  # NOSONAR
+        null=True,  # NOSONAR
+    )
     codigo_uuid = models.UUIDField(null=True, unique=True)
 
     class Meta:
