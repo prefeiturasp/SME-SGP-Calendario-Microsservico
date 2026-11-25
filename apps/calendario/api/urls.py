@@ -1,5 +1,27 @@
 """Rotas do app calendario, sem prefixo global (vem de config/urls.py)."""
 
-from django.urls import URLPattern
+from django.urls import path
 
-urlpatterns: list[URLPattern] = []
+from apps.calendario.api.views import (
+    ModalidadesView,
+    TipoCalendarioDetalheView,
+    TiposCalendarioView,
+)
+
+urlpatterns = [
+    path(
+        "tipos",
+        TiposCalendarioView.as_view(),
+        name="tipo-calendario-lista",
+    ),
+    path(
+        "tipos/<uuid:codigo_uuid>",
+        TipoCalendarioDetalheView.as_view(),
+        name="tipo-calendario-detalhe",
+    ),
+    path(
+        "modalidades",
+        ModalidadesView.as_view(),
+        name="modalidade-lista",
+    ),
+]

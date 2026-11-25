@@ -44,3 +44,13 @@ class HealthSerializer(serializers.Serializer):
     """Formato da resposta do endpoint de health."""
 
     status = serializers.CharField(help_text="Situação do serviço.")
+
+
+class ErroSerializer(serializers.Serializer):
+    """Formato das respostas de erro da API."""
+
+    codigo = serializers.CharField(help_text="Código do erro.")
+    mensagens = serializers.ListField(
+        child=serializers.CharField(),
+        help_text="Mensagens do erro para exibir ao usuário.",
+    )

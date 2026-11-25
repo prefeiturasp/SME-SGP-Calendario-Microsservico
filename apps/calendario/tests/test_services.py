@@ -1,1 +1,513 @@
 """Testes dos services do app calendario."""
+
+from unittest.mock import create_autospec
+from uuid import UUID
+
+from django.core.exceptions import ObjectDoesNotExist
+from django.test import SimpleTestCase
+
+from apps.calendario.exceptions import TipoCalendarioError
+from apps.calendario.repository import (
+    RepositorioModalidade,
+    RepositorioTipoCalendario,
+)
+from apps.calendario.services import ServicoModalidade, ServicoTipoCalendario
+from apps.core.auditoria import UsuarioAuditoria
+
+UUID_TIPO = UUID("e7412d9c-e17d-481a-9726-c1a531f42a3f")
+UUID_MODALIDADE = UUID("a7412d9c-e17d-481a-9726-c1a531f42a3f")
+UUID_MODALIDADE_ALTERNATIVA = UUID("b7412d9c-e17d-481a-9726-c1a531f42a3f")
+
+
+class TestServicoTipoCalendarioInserir(SimpleTestCase):
+    """Valida as regras de cadastro de tipo de calendário."""
+
+    def setUp(self) -> None:
+        """Configura os repositórios isolados usados pelo service."""
+        self.repositorio = create_autospec(
+            RepositorioTipoCalendario,
+            instance=True,
+        )
+        self.repositorio_modalidade = create_autospec(
+            RepositorioModalidade,
+            instance=True,
+        )
+        self.servico = ServicoTipoCalendario(
+            self.repositorio,
+            self.repositorio_modalidade,
+        )
+        self.usuario = UsuarioAuditoria(nome="Maria", rf="1234567")
+        self.dados = {
+            "nome": "Calendário 2027",
+            "ano_letivo": 2027,
+            "modalidade": UUID_MODALIDADE,
+            "periodo": 1,
+            "situacao": True,
+        }
+        self.repositorio.existe_com_nome.return_value = False
+        self.repositorio_modalidade.obter_por_uuid.return_value = {
+            "id": 10,
+            "codigo_uuid": UUID_MODALIDADE,
+            "descricao": "Fundamental",
+        }
+        self.repositorio.inserir.return_value = {
+            "codigo_uuid": UUID_TIPO,
+            "modalidade_codigo_uuid": UUID_MODALIDADE,
+            "possui_eventos": False,
+        }
+
+    def test_insere_resolvendo_uuid_da_modalidade(self) -> None:
+        """Resolve o UUID da modalidade e normaliza o nome."""
+        dados = {**self.dados, "nome": "  Calendário 2027  "}
+
+        resultado = self.servico.inserir(dados, self.usuario)
+
+        self.assertEqual(resultado["codigo_uuid"], UUID_TIPO)
+        self.repositorio.inserir.assert_called_once_with(
+            {
+                "nome": "Calendário 2027",
+                "ano_letivo": 2027,
+                "periodo": 1,
+                "situacao": True,
+                "modalidade_id": 10,
+                "semestre": None,
+            },
+            self.usuario,
+        )
+
+    def test_adota_situacao_ativa_quando_omitida(self) -> None:
+        """Usa a situação ativa como padrão do cadastro."""
+        dados = dict(self.dados)
+        dados.pop("situacao")
+
+        self.servico.inserir(dados)
+
+        persistidos = self.repositorio.inserir.call_args.args[0]
+        self.assertIs(persistidos["situacao"], True)
+
+    def test_rejeita_nome_duplicado_normalizado(self) -> None:
+        """Recusa um nome ativo já existente."""
+        self.repositorio.existe_com_nome.return_value = True
+
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.inserir(self.dados)
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_NOME_DUPLICADO",
+        )
+        self.repositorio.inserir.assert_not_called()
+
+    def test_rejeita_campos_obrigatorios_ausentes(self) -> None:
+        """Recusa cada campo obrigatório quando ausente."""
+        for campo in ("nome", "ano_letivo", "modalidade"):
+            with self.subTest(campo=campo):
+                dados = dict(self.dados)
+                dados.pop(campo)
+                with self.assertRaises(TipoCalendarioError) as contexto:
+                    self.servico.inserir(dados)
+                self.assertEqual(
+                    contexto.exception.codigo,
+                    "TIPO_CALENDARIO_CAMPO_OBRIGATORIO",
+                )
+
+    def test_rejeita_nome_invalido(self) -> None:
+        """Recusa nome vazio, extenso ou com tipo inválido."""
+        for nome in ("   ", "a" * 51, 123):
+            with self.subTest(nome=nome):
+                with self.assertRaises(TipoCalendarioError) as contexto:
+                    self.servico.inserir({**self.dados, "nome": nome})
+                self.assertEqual(
+                    contexto.exception.codigo,
+                    "TIPO_CALENDARIO_NOME_INVALIDO",
+                )
+
+    def test_rejeita_periodo_invalido_ou_ausente(self) -> None:
+        """Aceita somente os períodos anual e semestral."""
+        for periodo in (None, 0, 3, True):
+            with self.subTest(periodo=periodo):
+                with self.assertRaises(TipoCalendarioError) as contexto:
+                    self.servico.inserir({**self.dados, "periodo": periodo})
+                self.assertEqual(
+                    contexto.exception.codigo,
+                    "TIPO_CALENDARIO_PERIODO_INVALIDO",
+                )
+
+    def test_rejeita_situacao_invalida(self) -> None:
+        """Aceita apenas booleanos para representar Ativo ou Inativo."""
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.inserir({**self.dados, "situacao": 1})
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_SITUACAO_INVALIDA",
+        )
+
+    def test_rejeita_modalidade_inexistente(self) -> None:
+        """Recusa o UUID de uma modalidade não cadastrada."""
+        self.repositorio_modalidade.obter_por_uuid.side_effect = (
+            ObjectDoesNotExist
+        )
+
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.inserir(self.dados)
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_MODALIDADE_INVALIDA",
+        )
+
+    def test_rejeita_modalidade_sem_uuid_valido(self) -> None:
+        """Recusa modalidade que não seja representada por UUID."""
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.inserir({**self.dados, "modalidade": "EJA"})
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_MODALIDADE_INVALIDA",
+        )
+
+    def test_exige_semestre_para_eja_e_celp(self) -> None:
+        """Recusa EJA e CELP sem semestre."""
+        for descricao in ("EJA", "CELP"):
+            with self.subTest(descricao=descricao):
+                self.repositorio_modalidade.obter_por_uuid.return_value = {
+                    "id": 10,
+                    "codigo_uuid": UUID_MODALIDADE,
+                    "descricao": descricao,
+                }
+                with self.assertRaises(TipoCalendarioError) as contexto:
+                    self.servico.inserir(self.dados)
+                self.assertEqual(
+                    contexto.exception.codigo,
+                    "TIPO_CALENDARIO_SEMESTRE_OBRIGATORIO",
+                )
+
+    def test_aceita_semestre_para_eja(self) -> None:
+        """Persiste o semestre informado para EJA."""
+        self.repositorio_modalidade.obter_por_uuid.return_value = {
+            "id": 10,
+            "codigo_uuid": UUID_MODALIDADE,
+            "descricao": "EJA",
+        }
+
+        self.servico.inserir({**self.dados, "semestre": 1})
+
+        persistidos = self.repositorio.inserir.call_args.args[0]
+        self.assertEqual(persistidos["semestre"], 1)
+
+    def test_rejeita_semestre_para_outra_modalidade(self) -> None:
+        """Recusa semestre para modalidade diferente de EJA e CELP."""
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.inserir({**self.dados, "semestre": 1})
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_SEMESTRE_NAO_PERMITIDO",
+        )
+
+
+class TestServicoTipoCalendarioConsulta(SimpleTestCase):
+    """Valida listagem e consulta de tipos de calendário."""
+
+    def setUp(self) -> None:
+        """Configura os repositórios isolados usados pelo service."""
+        self.repositorio = create_autospec(
+            RepositorioTipoCalendario,
+            instance=True,
+        )
+        self.servico = ServicoTipoCalendario(repositorio=self.repositorio)
+
+    def test_listar_delega_paginacao_ao_repositorio(self) -> None:
+        """Retorna a página produzida pelo repository."""
+        pagina = {
+            "itens": [{"codigo_uuid": UUID_TIPO}],
+            "tamanho_pagina": 10,
+            "total_itens": 1,
+            "pagina_atual": 0,
+        }
+        self.repositorio.listar.return_value = pagina
+
+        resultado = self.servico.listar(0, 10)
+
+        self.assertEqual(resultado, pagina)
+        self.repositorio.listar.assert_called_once_with(0, 10)
+
+    def test_obter_por_uuid_retorna_registro_encontrado(self) -> None:
+        """Retorna o tipo de calendário ativo encontrado."""
+        self.repositorio.obter_por_uuid.return_value = {
+            "codigo_uuid": UUID_TIPO,
+            "nome": "Calendário 2027",
+        }
+
+        resultado = self.servico.obter_por_uuid(UUID_TIPO)
+
+        self.assertEqual(resultado["codigo_uuid"], UUID_TIPO)
+        self.repositorio.obter_por_uuid.assert_called_once_with(UUID_TIPO)
+
+    def test_obter_por_uuid_converte_ausencia_em_erro_de_dominio(self) -> None:
+        """Informa código estável quando o registro não existe."""
+        self.repositorio.obter_por_uuid.side_effect = ObjectDoesNotExist
+
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.obter_por_uuid(UUID_TIPO)
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_NAO_ENCONTRADO",
+        )
+
+    def test_obter_por_uuid_rejeita_identificador_invalido(self) -> None:
+        """Recusa identificador que não representa um UUID."""
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.obter_por_uuid("identificador-invalido")
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_UUID_INVALIDO",
+        )
+        self.repositorio.obter_por_uuid.assert_not_called()
+
+
+class TestServicoTipoCalendarioAtualizar(SimpleTestCase):
+    """Valida as regras de substituição de tipo de calendário."""
+
+    def setUp(self) -> None:
+        """Configura dependências e dados completos do PUT."""
+        self.repositorio = create_autospec(
+            RepositorioTipoCalendario,
+            instance=True,
+        )
+        self.repositorio_modalidade = create_autospec(
+            RepositorioModalidade,
+            instance=True,
+        )
+        self.servico = ServicoTipoCalendario(
+            repositorio=self.repositorio,
+            repositorio_modalidade=self.repositorio_modalidade,
+        )
+        self.usuario = UsuarioAuditoria(nome="Maria", rf="1234567")
+        self.dados = {
+            "nome": "Calendário atualizado",
+            "ano_letivo": 2027,
+            "modalidade": UUID_MODALIDADE,
+            "periodo": 1,
+            "situacao": False,
+            "campo_indevido": "ignorado",
+        }
+        self.registro_atual = {
+            "codigo_uuid": UUID_TIPO,
+            "nome": "Calendário 2027",
+            "ano_letivo": 2027,
+            "modalidade_codigo_uuid": UUID_MODALIDADE,
+            "periodo": 1,
+            "situacao": True,
+            "semestre": None,
+        }
+        self.repositorio.obter_por_uuid.return_value = self.registro_atual
+        self.repositorio_modalidade.obter_por_uuid.return_value = {
+            "id": 10,
+            "codigo_uuid": UUID_MODALIDADE,
+            "descricao": "Fundamental",
+        }
+        self.repositorio.existe_com_nome.return_value = False
+        self.repositorio.possui_eventos.return_value = False
+        self.repositorio.atualizar_por_uuid.return_value = {
+            "codigo_uuid": UUID_TIPO
+        }
+
+    def test_atualiza_somente_campos_permitidos(self) -> None:
+        """Descarta campos fora da lista branca produzida pelo validator."""
+        resultado = self.servico.atualizar(
+            UUID_TIPO,
+            self.dados,
+            self.usuario,
+        )
+
+        self.assertEqual(resultado, {"codigo_uuid": UUID_TIPO})
+        self.repositorio.atualizar_por_uuid.assert_called_once_with(
+            UUID_TIPO,
+            {
+                "nome": "Calendário atualizado",
+                "ano_letivo": 2027,
+                "periodo": 1,
+                "situacao": False,
+                "modalidade_id": 10,
+                "semestre": None,
+            },
+            self.usuario,
+        )
+
+    def test_atualiza_campos_permitidos_quando_possui_eventos(self) -> None:
+        """Permite nome e situação sem mudar os campos bloqueados."""
+        self.repositorio.possui_eventos.return_value = True
+
+        self.servico.atualizar(UUID_TIPO, self.dados, self.usuario)
+
+        self.repositorio.atualizar_por_uuid.assert_called_once()
+
+    def test_atualiza_semestre_quando_possui_eventos(self) -> None:
+        """Permite alterar semestre sem mudar modalidade, ano ou período."""
+        self.registro_atual.update(
+            modalidade_codigo_uuid=UUID_MODALIDADE_ALTERNATIVA,
+            periodo=2,
+            semestre=1,
+        )
+        self.repositorio_modalidade.obter_por_uuid.return_value = {
+            "id": 20,
+            "codigo_uuid": UUID_MODALIDADE_ALTERNATIVA,
+            "descricao": "EJA",
+        }
+        self.repositorio.possui_eventos.return_value = True
+        dados = {
+            **self.dados,
+            "modalidade": UUID_MODALIDADE_ALTERNATIVA,
+            "periodo": 2,
+            "semestre": 2,
+        }
+
+        self.servico.atualizar(UUID_TIPO, dados)
+
+        persistidos = self.repositorio.atualizar_por_uuid.call_args.args[1]
+        self.assertEqual(persistidos["semestre"], 2)
+
+    def test_atualiza_campos_restritos_quando_nao_possui_eventos(self) -> None:
+        """Permite alterar ano quando não existe evento vinculado."""
+        dados = {**self.dados, "ano_letivo": 2028}
+
+        self.servico.atualizar(UUID_TIPO, dados)
+
+        persistidos = self.repositorio.atualizar_por_uuid.call_args.args[1]
+        self.assertEqual(persistidos["ano_letivo"], 2028)
+
+    def test_ignora_campos_restritos_quando_possui_eventos(self) -> None:
+        """Mantém ano, período e modalidade atuais quando há eventos."""
+        self.repositorio.possui_eventos.return_value = True
+        alteracoes = {
+            "ano_letivo": 2028,
+            "periodo": 2,
+            "modalidade": "modalidade-ignorada",
+        }
+
+        for campo, valor in alteracoes.items():
+            with self.subTest(campo=campo):
+                dados = {**self.dados, campo: valor}
+
+                self.servico.atualizar(UUID_TIPO, dados)
+
+                persistidos = (
+                    self.repositorio.atualizar_por_uuid.call_args.args[1]
+                )
+                self.assertEqual(persistidos["ano_letivo"], 2027)
+                self.assertEqual(persistidos["periodo"], 1)
+                self.assertEqual(persistidos["modalidade_id"], 10)
+
+    def test_rejeita_nome_duplicado_desconsiderando_proprio_uuid(self) -> None:
+        """Verifica duplicidade sem comparar o registro em edição."""
+        self.repositorio.existe_com_nome.return_value = True
+
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.atualizar(UUID_TIPO, self.dados)
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_NOME_DUPLICADO",
+        )
+        self.repositorio.existe_com_nome.assert_called_once_with(
+            "Calendário atualizado",
+            UUID_TIPO,
+        )
+        self.repositorio.atualizar_por_uuid.assert_not_called()
+
+    def test_rejeita_put_incompleto(self) -> None:
+        """Aplica as validações obrigatórias ao corpo completo."""
+        dados = dict(self.dados)
+        dados.pop("ano_letivo")
+
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.atualizar(UUID_TIPO, dados)
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_CAMPO_OBRIGATORIO",
+        )
+
+
+class TestServicoTipoCalendarioExcluir(SimpleTestCase):
+    """Valida as regras de exclusão de tipo de calendário."""
+
+    def setUp(self) -> None:
+        """Configura os repositories isolados usados na exclusão."""
+        self.repositorio = create_autospec(
+            RepositorioTipoCalendario,
+            instance=True,
+        )
+        self.servico = ServicoTipoCalendario(repositorio=self.repositorio)
+        self.repositorio.obter_por_uuid.return_value = {
+            "codigo_uuid": UUID_TIPO
+        }
+        self.repositorio.excluir_por_uuid.return_value = 1
+
+    def test_exclui_logicamente_um_registro_sem_eventos(self) -> None:
+        """Delega a exclusão de somente um identificador ao repository."""
+        usuario = UsuarioAuditoria(nome="Maria", rf="1234567")
+        self.repositorio.possui_eventos.return_value = False
+
+        resultado = self.servico.excluir(UUID_TIPO, usuario)
+
+        self.assertEqual(resultado, 1)
+        self.repositorio.excluir_por_uuid.assert_called_once_with(
+            UUID_TIPO,
+            usuario,
+        )
+
+    def test_bloqueia_exclusao_quando_possui_eventos(self) -> None:
+        """Recusa exclusão diante de qualquer evento vinculado."""
+        self.repositorio.possui_eventos.return_value = True
+
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.excluir(UUID_TIPO)
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_EXCLUSAO_BLOQUEADA_POR_EVENTOS",
+        )
+        self.repositorio.excluir_por_uuid.assert_not_called()
+
+    def test_rejeita_exclusao_de_registro_inexistente(self) -> None:
+        """Informa erro de domínio antes de consultar eventos."""
+        self.repositorio.obter_por_uuid.side_effect = ObjectDoesNotExist
+
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.excluir(UUID_TIPO)
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_NAO_ENCONTRADO",
+        )
+        self.repositorio.possui_eventos.assert_not_called()
+
+
+class TestServicoModalidade(SimpleTestCase):
+    """Valida a listagem de modalidades de ensino."""
+
+    def test_listar_delega_paginacao_ao_repository(self) -> None:
+        """Retorna a página produzida pelo repository de modalidades."""
+        repositorio = create_autospec(RepositorioModalidade, instance=True)
+        pagina = {
+            "itens": [
+                {
+                    "codigo_uuid": UUID_MODALIDADE,
+                    "descricao": "Fundamental",
+                }
+            ],
+            "tamanho_pagina": 10,
+            "total_itens": 1,
+            "pagina_atual": 0,
+        }
+        repositorio.listar.return_value = pagina
+
+        resultado = ServicoModalidade(repositorio).listar(0, 10)
+
+        self.assertEqual(resultado, pagina)
+        repositorio.listar.assert_called_once_with(0, 10)

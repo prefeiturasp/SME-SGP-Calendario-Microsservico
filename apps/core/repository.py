@@ -1,15 +1,13 @@
 """Operações de persistência compartilhadas entre os apps."""
 
 from collections.abc import Mapping, Sequence
-from typing import Generic, TypedDict, TypeVar, cast
+from typing import TypedDict, cast
 
 from django.db import models
 from django.utils import timezone
 
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.models import ModeloBase
-
-ModeloT = TypeVar("ModeloT", bound=ModeloBase)
 
 
 class RespostaPaginada(TypedDict):
@@ -21,7 +19,7 @@ class RespostaPaginada(TypedDict):
     pagina_atual: int
 
 
-class RepositorioBase(Generic[ModeloT]):
+class RepositorioBase[ModeloT: ModeloBase]:
     """Oferece persistência comum para models baseados em ``ModeloBase``."""
 
     def __init__(self, modelo: type[ModeloT]) -> None:

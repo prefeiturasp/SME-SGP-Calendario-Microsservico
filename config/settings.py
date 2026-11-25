@@ -42,19 +42,19 @@ API_KEY = os.environ.get("API_KEY", "")
 API_KEY_HEADER = os.environ.get("API_KEY_HEADER", "X-API-Key")
 
 INSTALLED_APPS = [
-    "django.contrib.contenttypes",
-    "django.contrib.auth",
     "django.contrib.staticfiles",
     "rest_framework",
     "drf_spectacular",
     "apps.core",
     "apps.calendario",
     "apps.eventos",
+    "apps.motor_dias_letivos",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -107,6 +107,7 @@ def _url_para_bd(url: str) -> dict[str, Any]:
         "PASSWORD": urllib.parse.unquote(partes.password or ""),
         "HOST": partes.hostname or "",
         "PORT": str(partes.port or ""),
+        "OPTIONS": {"options": "-c search_path=calendario,public"},
         "POOL_OPTIONS": _POOL_OPTIONS,
     }
 
@@ -141,6 +142,9 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "EXCEPTION_HANDLER": "apps.core.api.excecoes.tratar_excecao",
+    "UNAUTHENTICATED_USER": None,
+    "UNAUTHENTICATED_TOKEN": None,
 }
 
 SPECTACULAR_SETTINGS = {

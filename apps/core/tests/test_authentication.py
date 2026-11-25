@@ -1,13 +1,29 @@
 """Testes da autenticação por API Key."""
 
+from django.apps import apps
 from django.test import SimpleTestCase, override_settings
 from django.urls import path, reverse
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.settings import api_settings
 from rest_framework.test import APIClient
 from rest_framework.views import APIView
 
 from apps.core.authentication import UsuarioServico
+
+
+class ConfiguracaoAutenticacaoTest(SimpleTestCase):
+    """Valida a configuração da autenticação sem usuários do Django."""
+
+    def test_nao_instala_apps_de_autenticacao_do_django(self) -> None:
+        """Mantém auth e contenttypes fora do grafo de migrations."""
+        self.assertFalse(apps.is_installed("django.contrib.auth"))
+        self.assertFalse(apps.is_installed("django.contrib.contenttypes"))
+
+    def test_requisicao_nao_autenticada_nao_cria_usuario_django(self) -> None:
+        """Representa a ausência de autenticação sem AnonymousUser."""
+        self.assertIsNone(api_settings.UNAUTHENTICATED_USER)
+        self.assertIsNone(api_settings.UNAUTHENTICATED_TOKEN)
 
 
 class ViewProtegida(APIView):
