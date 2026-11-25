@@ -3,6 +3,23 @@
 from rest_framework import serializers
 
 
+class FiltroPaginacaoSerializer(serializers.Serializer):
+    """Formato genérico de um filtro de paginação."""
+
+    tamanho_pagina = serializers.IntegerField(
+        required=False,
+        min_value=1,
+        default=10,
+        help_text="Quantidade máxima de itens da página.",
+    )
+    pagina_atual = serializers.IntegerField(
+        required=False,
+        min_value=0,
+        default=0,
+        help_text="Número da página atual.",
+    )
+
+
 class RespostaPaginadaSerializer(serializers.Serializer):
     """Formato genérico de uma resposta paginada."""
 
