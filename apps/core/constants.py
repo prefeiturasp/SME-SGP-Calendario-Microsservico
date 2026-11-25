@@ -2,6 +2,9 @@
 
 from enum import IntEnum
 
+PAGINA_PADRAO_PAGINACAO = 0
+QUANTIDADE_REGISTROS_PADRAO = 10
+
 
 class Periodo(IntEnum):
     """Duração do tipo de calendário."""
@@ -16,14 +19,6 @@ class EventoLetivo(IntEnum):
     SIM = 1
     NAO = 2
     OPCIONAL = 3
-
-    @classmethod
-    def get_letivo(cls, value: int) -> "EventoLetivo | None":
-        """Retorna o evento letivo."""
-        try:
-            return cls(value)
-        except ValueError:
-            return None
 
 
 LETIVO_INFORMATIVOS = frozenset({0, 4})
