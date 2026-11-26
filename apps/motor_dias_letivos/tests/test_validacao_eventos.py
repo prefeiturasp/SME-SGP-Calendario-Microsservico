@@ -10,7 +10,6 @@ from apps.motor_dias_letivos.dominio.dados_calendario import Evento
 from apps.motor_dias_letivos.dominio.validacao_eventos import (
     exige_aprovacao,
     exige_datas_em_bimestres,
-    feriado_aceita_liberacao,
     letivo_coerente_com_tipo,
     validar_evento,
 )
@@ -151,7 +150,7 @@ class ValidarEventoDatasTest(SimpleTestCase):
         )
         self.assertEqual(validar_evento(reposicao, calendario()), [])
 
-    def test_dv01_tipo_nao_permitido_fora_do_bimestre(self) -> None:
+    def test_tipo_nao_permitido_fora_do_bimestre(self) -> None:
         """Recusa Outros não letivo no recesso."""
         outros = evento(OUTROS, date(2026, 7, 3), date(2026, 7, 6), letivo=NAO)
         self.assertTrue(exige_datas_em_bimestres(outros))
@@ -168,7 +167,7 @@ class ValidarEventoDatasTest(SimpleTestCase):
             "Recreio nas Férias, Recesso e Organização.",
         )
 
-    def test_dv01_tipos_permitidos_fora_do_bimestre(self) -> None:
+    def test_tipos_permitidos_fora_do_bimestre(self) -> None:
         """Aceita fora do bimestre os tipos da reunião, mais Feriado."""
         for tipo in (
             TipoEvento.FERIAS_DOCENTES,
@@ -183,14 +182,14 @@ class ValidarEventoDatasTest(SimpleTestCase):
                 self.assertFalse(exige_datas_em_bimestres(sme))
                 self.assertEqual(validar_evento(sme, calendario()), [])
 
-    def test_dv01_fechamento_segue_a_janela_da_sme(self) -> None:
+    def test_fechamento_segue_a_janela_da_sme(self) -> None:
         """Não exige bimestre do Fechamento, que segue a SME."""
         fechamento = evento(
             TipoEvento.FECHAMENTO_BIMESTRE, date(2026, 7, 3), date(2026, 7, 6)
         )
         self.assertFalse(exige_datas_em_bimestres(fechamento))
 
-    def test_dv01_tipo_permitido_letivo_fora_do_bimestre(self) -> None:
+    def test_tipo_permitido_letivo_fora_do_bimestre(self) -> None:
         """Recusa evento letivo fora do bimestre mesmo de tipo permitido."""
         organizacao = evento(
             TipoEvento.ORGANIZACAO_ESCOLAR,
@@ -358,7 +357,7 @@ class ValidarEventoFeriadoEDomingoTest(SimpleTestCase):
             [CodigoViolacao.DATA_TRAVADA_PELA_SME],
         )
 
-    def test_dv03_liberacao_da_sme_supera_bloqueio(self) -> None:
+    def test_liberacao_da_sme_supera_bloqueio(self) -> None:
         """Aceita a reposição com autorização excepcional da SME."""
         data = date(2026, 3, 10)
         suspensao = evento(SUSPENSAO_DE_ATIVIDADES, data, escopo="SME")
@@ -370,7 +369,7 @@ class ValidarEventoFeriadoEDomingoTest(SimpleTestCase):
         self.assertEqual(validar_evento(reposicao, cal), [])
         self.assertTrue(exige_aprovacao(reposicao, cal))
 
-    def test_dv03_autorizacao_nao_dispensa_bimestre(self) -> None:
+    def test_autorizacao_nao_dispensa_bimestre(self) -> None:
         """Recusa o evento letivo autorizado fora do período escolar."""
         data = date(2026, 1, 25)
         autorizacao = evento(
@@ -382,11 +381,10 @@ class ValidarEventoFeriadoEDomingoTest(SimpleTestCase):
             codigos(validar_evento(reposicao, calendario(autorizacao))),
         )
 
-    def test_dv03_feriado_com_liberacao_letivo(self) -> None:
+    def test_feriado_com_liberacao_letivo(self) -> None:
         """Aceita feriado com Liberação e exige aprovação."""
         reposicao = evento(REPOSICAO_DO_DIA, date(2026, 4, 21))
         cal = calendario(FERIADO_TIRADENTES, liberacao(date(2026, 4, 21)))
-        self.assertTrue(feriado_aceita_liberacao())
         self.assertEqual(validar_evento(reposicao, cal), [])
         self.assertTrue(exige_aprovacao(reposicao, cal))
 
@@ -542,7 +540,7 @@ class ValidarEventoGeralTest(SimpleTestCase):
     """Confere a ordem das violações e a concomitância."""
 
     def test_violacoes_na_ordem_da_tabela(self) -> None:
-        """Devolve uma violação por código, na ordem da spec."""
+        """Devolve uma violação por código, na ordem."""
         suspensao = evento(
             SUSPENSAO_DE_ATIVIDADES, date(2026, 4, 30), escopo="SME"
         )
@@ -570,7 +568,7 @@ class ValidarEventoGeralTest(SimpleTestCase):
             ],
         )
 
-    def test_dv07_concomitancia_nao_validada(self) -> None:
+    def test_concomitancia_nao_validada(self) -> None:
         """Aceita evento no mesmo dia de um Feriado."""
         outros = evento(OUTROS, date(2026, 4, 21), letivo=NAO)
         mesmo_tipo = evento(

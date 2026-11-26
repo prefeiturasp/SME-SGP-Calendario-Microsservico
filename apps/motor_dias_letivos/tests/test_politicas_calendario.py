@@ -64,6 +64,33 @@ class ObterPoliticaTest(SimpleTestCase):
         )
 
 
+class SemestreDoBimestreTest(SimpleTestCase):
+    """Confere o semestre de cada bimestre nos totais."""
+
+    def test_anual(self) -> None:
+        """Põe os bimestres 1 e 2 no 1º semestre e 3 e 4 no 2º."""
+        politica = PoliticaCalendarioAnual()
+        self.assertEqual(
+            [politica.semestre_do_bimestre(numero, None) for numero in (1, 2)],
+            [1, 1],
+        )
+        self.assertEqual(
+            [politica.semestre_do_bimestre(numero, None) for numero in (3, 4)],
+            [2, 2],
+        )
+
+    def test_semestral(self) -> None:
+        """Usa o semestre do tipo de calendário."""
+        politica = PoliticaCalendarioSemestral()
+        self.assertEqual(politica.semestre_do_bimestre(1, 2), 2)
+        self.assertEqual(politica.semestre_do_bimestre(2, 2), 2)
+
+    def test_semestral_sem_semestre(self) -> None:
+        """Não define semestre quando o tipo não tem."""
+        politica = PoliticaCalendarioSemestral()
+        self.assertIsNone(politica.semestre_do_bimestre(1, None))
+
+
 class ValidarBimestreTest(SimpleTestCase):
     """Valida um bimestre salvo de cada vez."""
 
@@ -136,7 +163,7 @@ class ValidarBimestreTest(SimpleTestCase):
         self.assertEqual(violacoes, [])
 
     def test_ano_seguinte_recusado(self) -> None:
-        """Recusa bimestre de 02/11/2026 a 20/02/2027 (ano civil, 18/11)."""
+        """Recusa bimestre de 02/11/2026 a 20/02/2027."""
         violacoes = self.anual.validar_bimestre(
             bimestre(4, date(2026, 11, 2), date(2027, 2, 20)), [], ANO
         )
@@ -233,7 +260,7 @@ class ValidarBimestreTest(SimpleTestCase):
         self.assertEqual(codigos(violacoes), [CodigoViolacao.SOBREPOSICAO])
 
     def test_violacoes_na_ordem_da_tabela(self) -> None:
-        """Devolve as violações na ordem dos códigos da spec."""
+        """Devolve as violações na ordem dos códigos."""
         violacoes = self.anual.validar_bimestre(
             bimestre(5, date(2029, 3, 1), date(2029, 2, 1)), [], ANO
         )
@@ -332,7 +359,7 @@ class ValidarBimestresTest(SimpleTestCase):
         )
 
     def test_violacoes_na_ordem_da_tabela(self) -> None:
-        """Devolve as violações na ordem dos códigos da spec."""
+        """Devolve as violações na ordem dos códigos."""
         bimestres = (
             bimestre(1, date(2026, 2, 4), date(2026, 4, 30)),
             bimestre(1, date(2026, 4, 1), date(2026, 3, 1)),
