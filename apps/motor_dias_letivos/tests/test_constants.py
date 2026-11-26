@@ -2,7 +2,7 @@
 
 from django.test import SimpleTestCase
 
-from apps.core.constants import TipoEvento
+from apps.core.constants import CodigoTipoEvento
 from apps.motor_dias_letivos.constants import (
     MENSAGENS_ERRO,
     MENSAGENS_VIOLACAO,
@@ -35,7 +35,7 @@ class ConstantesMotorTest(SimpleTestCase):
         """Isenta só Recesso e Reposição no Recesso."""
         self.assertEqual(
             TIPOS_ISENTOS_VALIDACAO_DATA,
-            {TipoEvento.RECESSO, TipoEvento.REPOSICAO_NO_RECESSO},
+            {CodigoTipoEvento.RECESSO, CodigoTipoEvento.REPOSICAO_NO_RECESSO},
         )
 
     def test_motivos_aceitos_pelo_banco(self) -> None:

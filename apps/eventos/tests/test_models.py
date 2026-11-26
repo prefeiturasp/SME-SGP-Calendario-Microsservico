@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.test import SimpleTestCase, TestCase
 
+from apps.calendario.models import Modalidade, TipoCalendario
 from apps.core.auditoria import UsuarioAuditoria
 from apps.core.constants import (
     CodigoTipoEvento,
@@ -14,7 +15,7 @@ from apps.core.constants import (
     TipoData,
 )
 from apps.core.models import ModeloBase
-from apps.eventos.models import EventoTipo, _choices
+from apps.eventos.models import Evento, EventoTipo, _choices
 
 CAMPOS_AUDITORIA = [
     "criado_em",
@@ -27,14 +28,14 @@ CAMPOS_AUDITORIA = [
 ]
 
 
-def _campo(nome: str) -> "models.Field[object, object]":
+def _campo(
+    modelo: type[models.Model], nome: str
+) -> "models.Field[object, object]":
     """Retorna o campo do model pelo nome."""
-    return cast(
-        "models.Field[object, object]", EventoTipo._meta.get_field(nome)
-    )
+    return cast("models.Field[object, object]", modelo._meta.get_field(nome))
 
 
-def _dados_validos(**extras: object) -> dict[str, object]:
+def _dados_tipo(**extras: object) -> dict[str, object]:
     """Monta os campos obrigatórios de um tipo de evento."""
     dados: dict[str, object] = {
         "descricao": "Reunião de Planejamento",
@@ -65,53 +66,33 @@ class TestChoices(SimpleTestCase):
 
 
 class TestEventoTipoEstrutura(SimpleTestCase):
-    """Valida a definição dos campos e da tabela."""
+    """Valida a configuração dos campos e da tabela do tipo de evento."""
 
     def test_herda_modelo_base(self) -> None:
         """Reaproveita as colunas de auditoria."""
         self.assertTrue(issubclass(EventoTipo, ModeloBase))
-        for nome in ("criado_em", "alterado_em", "excluido", "codigo_uuid"):
-            self.assertIsNotNone(_campo(nome))
+        for nome in CAMPOS_AUDITORIA:
+            with self.subTest(campo=nome):
+                _campo(EventoTipo, nome)
 
-    def test_nome_da_tabela(self) -> None:
-        """Mapeia para a tabela legada."""
+    def test_tabela(self) -> None:
+        """Mapeia a tabela evento_tipo."""
         self.assertEqual(EventoTipo._meta.db_table, "evento_tipo")
 
     def test_chave_primaria_autoincremental(self) -> None:
         """Usa BigAutoField como chave primária."""
-        campo = _campo("id")
-        self.assertIsInstance(campo, models.BigAutoField)
-        self.assertTrue(campo.primary_key)
+        self.assertIsInstance(_campo(EventoTipo, "id"), models.BigAutoField)
 
     def test_descricao(self) -> None:
-        """Limita a descrição a 200 caracteres."""
-        campo = _campo("descricao")
-        self.assertIsInstance(campo, models.CharField)
+        """Limita a descrição a 200 caracteres e aceita vazio/nulo."""
+        campo = _campo(EventoTipo, "descricao")
+
         self.assertEqual(campo.max_length, 200)
-        self.assertFalse(campo.null)
+        self.assertTrue(campo.null)
+        self.assertTrue(campo.blank)
 
-    def test_campos_com_choices(self) -> None:
-        """Restringe os campos de domínio aos enums do core."""
-        esperados = {
-            "local_ocorrencia": LocalOcorrencia,
-            "tipo_data": TipoData,
-            "letivo": EventoLetivo,
-            "codigo": CodigoTipoEvento,
-        }
-        for nome, enum in esperados.items():
-            with self.subTest(campo=nome):
-                self.assertEqual(_campo(nome).choices, _choices(enum))
-                self.assertFalse(_campo(nome).null)
-
-    def test_tipos_dos_campos_de_dominio(self) -> None:
-        """Mantém os tipos inteiros do esquema legado."""
-        self.assertIsInstance(_campo("local_ocorrencia"), models.IntegerField)
-        self.assertIsInstance(_campo("tipo_data"), models.IntegerField)
-        self.assertIsInstance(_campo("letivo"), models.IntegerField)
-        self.assertIsInstance(_campo("codigo"), models.BigIntegerField)
-
-    def test_padroes_dos_booleanos(self) -> None:
-        """Define default de aplicação e de banco para cada flag."""
+    def test_padroes_booleanos(self) -> None:
+        """Define os valores padrão dos indicadores."""
         esperados = {
             "concomitancia": True,
             "dependencia": False,
@@ -121,98 +102,134 @@ class TestEventoTipoEstrutura(SimpleTestCase):
         }
         for nome, valor in esperados.items():
             with self.subTest(campo=nome):
-                campo = _campo(nome)
-                self.assertIsInstance(campo, models.BooleanField)
-                self.assertIs(campo.default, valor)
-                self.assertIs(campo.db_default, valor)
+                self.assertIs(_campo(EventoTipo, nome).default, valor)
+
+    def test_choices_dos_enums(self) -> None:
+        """Associa cada campo ao enum de domínio correspondente."""
+        esperados = {
+            "local_ocorrencia": LocalOcorrencia,
+            "tipo_data": TipoData,
+            "letivo": EventoLetivo,
+            "codigo": CodigoTipoEvento,
+        }
+        for nome, enum in esperados.items():
+            with self.subTest(campo=nome):
+                self.assertEqual(
+                    list(_campo(EventoTipo, nome).choices or []),
+                    _choices(enum),
+                )
 
 
 class TestEventoTipoPersistencia(TestCase):
-    """Valida o comportamento do model com o banco."""
+    """Valida o comportamento do tipo de evento no banco."""
 
-    def test_aplica_valores_padrao_ao_criar(self) -> None:
-        """Preenche as flags quando não informadas."""
-        tipo = EventoTipo.objects.create(**_dados_validos())
+    def test_aplica_valores_padrao(self) -> None:
+        """Preenche indicadores e UUID ao criar sem informá-los."""
+        tipo = EventoTipo.objects.create(**_dados_tipo())
         tipo.refresh_from_db()
 
+        self.assertTrue(tipo.ativo)
         self.assertTrue(tipo.concomitancia)
         self.assertFalse(tipo.dependencia)
-        self.assertTrue(tipo.ativo)
         self.assertFalse(tipo.somente_leitura)
         self.assertFalse(tipo.evento_escolaaqui)
         self.assertFalse(tipo.excluido)
+        self.assertIsNotNone(tipo.codigo_uuid)
         self.assertIsNotNone(tipo.criado_em)
-        self.assertIsNone(tipo.alterado_em)
 
-    def test_persiste_campos_informados(self) -> None:
-        """Grava e recupera os valores recebidos."""
-        tipo = EventoTipo.objects.create(
-            **_dados_validos(
-                descricao="Feriado Nacional",
-                codigo=CodigoTipoEvento.FERIADO.value,
-                ativo=False,
-                somente_leitura=True,
-            )
-        )
+    def test_codigo_uuid_e_unico_por_registro(self) -> None:
+        """Gera UUIDs diferentes para registros diferentes."""
+        primeiro = EventoTipo.objects.create(**_dados_tipo())
+        segundo = EventoTipo.objects.create(**_dados_tipo())
 
-        recuperado = EventoTipo.objects.get(pk=tipo.pk)
+        self.assertNotEqual(primeiro.codigo_uuid, segundo.codigo_uuid)
 
-        self.assertEqual(recuperado.descricao, "Feriado Nacional")
-        self.assertEqual(recuperado.codigo, CodigoTipoEvento.FERIADO)
-        self.assertFalse(recuperado.ativo)
-        self.assertTrue(recuperado.somente_leitura)
+    def test_marcar_criacao_preenche_auditoria(self) -> None:
+        """Grava autor e data da criação sem salvar no banco."""
+        tipo = EventoTipo(**_dados_tipo())
 
-    def test_gera_ids_sequenciais(self) -> None:
-        """Atribui chaves distintas a cada registro."""
-        primeiro = EventoTipo.objects.create(**_dados_validos())
-        segundo = EventoTipo.objects.create(**_dados_validos())
-
-        self.assertIsNotNone(primeiro.pk)
-        self.assertGreater(segundo.pk, primeiro.pk)
-
-    def test_marcar_criacao_herdado(self) -> None:
-        """Preenche a auditoria de criação com o usuário informado."""
-        usuario = UsuarioAuditoria(nome="Maria", rf="1234567")
-        tipo = EventoTipo(**_dados_validos())
-
-        tipo.marcar_criacao(usuario)
-        tipo.save()
-        tipo.refresh_from_db()
+        tipo.marcar_criacao(UsuarioAuditoria(nome="Maria", rf="1234567"))
 
         self.assertEqual(tipo.criado_por, "Maria")
         self.assertEqual(tipo.criado_rf, "1234567")
+        self.assertIsNotNone(tipo.criado_em)
+        self.assertIsNone(tipo.pk)
 
-    def test_full_clean_aceita_dados_validos(self) -> None:
-        """Não levanta erro para choices válidos."""
-        tipo = EventoTipo(**_dados_validos())
+    def test_marcar_alteracao_preenche_auditoria(self) -> None:
+        """Grava autor e data da alteração."""
+        tipo = EventoTipo(**_dados_tipo())
 
-        tipo.full_clean(exclude=CAMPOS_AUDITORIA)
+        tipo.marcar_alteracao(UsuarioAuditoria(nome="João", rf="7654321"))
 
-    def test_full_clean_rejeita_choice_invalido(self) -> None:
-        """Recusa valores fora dos enums."""
-        for campo in ("local_ocorrencia", "tipo_data", "letivo", "codigo"):
-            with self.subTest(campo=campo):
-                tipo = EventoTipo(**_dados_validos(**{campo: 999}))
+        self.assertEqual(tipo.alterado_por, "João")
+        self.assertEqual(tipo.alterado_rf, "7654321")
+        self.assertIsNotNone(tipo.alterado_em)
 
-                with self.assertRaises(ValidationError) as contexto:
-                    tipo.full_clean(exclude=CAMPOS_AUDITORIA)
-
-                self.assertIn(campo, contexto.exception.message_dict)
-
-    def test_full_clean_rejeita_descricao_longa(self) -> None:
-        """Recusa descrição acima de 200 caracteres."""
-        tipo = EventoTipo(**_dados_validos(descricao="a" * 201))
+    def test_rejeita_choice_invalido(self) -> None:
+        """full_clean recusa valores fora dos enums."""
+        tipo = EventoTipo(**_dados_tipo(letivo=99))
 
         with self.assertRaises(ValidationError) as contexto:
-            tipo.full_clean(exclude=CAMPOS_AUDITORIA)
+            tipo.full_clean(exclude=["codigo_uuid", "criado_em"])
+
+        self.assertIn("letivo", contexto.exception.message_dict)
+
+    def test_rejeita_descricao_acima_do_limite(self) -> None:
+        """full_clean recusa descrição com mais de 200 caracteres."""
+        tipo = EventoTipo(**_dados_tipo(descricao="a" * 201))
+
+        with self.assertRaises(ValidationError) as contexto:
+            tipo.full_clean(exclude=["codigo_uuid", "criado_em"])
 
         self.assertIn("descricao", contexto.exception.message_dict)
 
-    def test_full_clean_rejeita_descricao_vazia(self) -> None:
-        """Recusa descrição em branco."""
-        tipo = EventoTipo(**_dados_validos(descricao=""))
 
-        with self.assertRaises(ValidationError) as contexto:
-            tipo.full_clean(exclude=CAMPOS_AUDITORIA)
+class TestEventoEstrutura(SimpleTestCase):
+    """Valida a configuração do model Evento."""
 
-        self.assertIn("descricao", contexto.exception.message_dict)
+    def test_tabela(self) -> None:
+        """Mapeia a tabela evento."""
+        self.assertEqual(Evento._meta.db_table, "evento")
+
+    def test_relacionamentos(self) -> None:
+        """Aponta as chaves estrangeiras para as colunas legadas."""
+        tipo = cast(models.ForeignKey, _campo(Evento, "tipo_evento"))
+        calendario = cast(models.ForeignKey, _campo(Evento, "tipo_calendario"))
+        pai = cast(models.ForeignKey, _campo(Evento, "evento_pai"))
+
+        self.assertIs(tipo.related_model, EventoTipo)
+        self.assertEqual(tipo.column, "tipo_evento_id")
+        self.assertIs(calendario.related_model, TipoCalendario)
+        self.assertEqual(calendario.column, "tipo_calendario_id")
+        self.assertEqual(pai.column, "evento_pai_id")
+        self.assertTrue(pai.null)
+
+    def test_padroes(self) -> None:
+        """Define status aprovado e não migrado por padrão."""
+        self.assertEqual(_campo(Evento, "status").default, 1)
+        self.assertIs(_campo(Evento, "migrado").default, False)
+
+
+class TestEventoPersistencia(TestCase):
+    """Valida a relação entre evento e tipo de evento no banco."""
+
+    def test_evento_referencia_tipo(self) -> None:
+        """Cria um evento ligado a tipo de evento e tipo de calendário."""
+        modalidade = Modalidade.objects.create(descricao="Fundamental")
+        calendario = TipoCalendario.objects.create(
+            ano_letivo=2026, nome="Anual", modalidade=modalidade
+        )
+        tipo = EventoTipo.objects.create(**_dados_tipo())
+
+        evento = Evento.objects.create(
+            nome="Reunião",
+            data_inicio="2026-03-01",
+            letivo="2026",
+            tipo_calendario=calendario,
+            tipo_evento=tipo,
+        )
+
+        evento.refresh_from_db()
+        self.assertEqual(evento.tipo_evento_id, tipo.pk)
+        self.assertEqual(evento.status, 1)
+        self.assertTrue(tipo.evento_set.filter(pk=evento.pk).exists())

@@ -4,7 +4,7 @@ from datetime import date
 
 from django.test import SimpleTestCase
 
-from apps.core.constants import TipoEvento
+from apps.core.constants import CodigoTipoEvento
 from apps.motor_dias_letivos.dominio.dados_calendario import FeriadoFixo
 from apps.motor_dias_letivos.dominio.feriados import (
     feriados_do_ano,
@@ -80,7 +80,9 @@ class FeriadosDoAnoTest(SimpleTestCase):
 
     def test_soma_eventos_catalogo_e_moveis(self) -> None:
         """Junta Feriado da SME e móveis."""
-        recesso = evento(TipoEvento.FERIADO, date(2026, 7, 10), escopo="SME")
+        recesso = evento(
+            CodigoTipoEvento.FERIADO, date(2026, 7, 10), escopo="SME"
+        )
         feriados = feriados_do_ano(
             2026, [FERIADO_TIRADENTES, recesso], FERIADOS_FIXOS
         )
@@ -98,12 +100,14 @@ class FeriadosDoAnoTest(SimpleTestCase):
 
     def test_ignora_feriado_cadastrado_pela_ue(self) -> None:
         """Conta só eventos de Feriado da SME."""
-        da_ue = evento(TipoEvento.FERIADO, date(2026, 8, 3))
+        da_ue = evento(CodigoTipoEvento.FERIADO, date(2026, 8, 3))
         self.assertNotIn(date(2026, 8, 3), feriados_do_ano(2026, [da_ue], ()))
 
     def test_ignora_outros_tipos_de_evento(self) -> None:
         """Não trata outros eventos da SME como feriado."""
-        recesso = evento(TipoEvento.RECESSO, date(2026, 7, 6), escopo="SME")
+        recesso = evento(
+            CodigoTipoEvento.RECESSO, date(2026, 7, 6), escopo="SME"
+        )
         self.assertNotIn(
             date(2026, 7, 6), feriados_do_ano(2026, [recesso], ())
         )
@@ -111,7 +115,7 @@ class FeriadosDoAnoTest(SimpleTestCase):
     def test_evento_de_feriado_de_varios_dias(self) -> None:
         """Conta cada dia do evento de Feriado dentro do ano."""
         virada = evento(
-            TipoEvento.FERIADO,
+            CodigoTipoEvento.FERIADO,
             date(2026, 12, 31),
             date(2027, 1, 2),
             escopo="SME",

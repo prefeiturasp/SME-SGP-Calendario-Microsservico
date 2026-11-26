@@ -4,7 +4,7 @@ from datetime import date
 
 from django.test import SimpleTestCase
 
-from apps.core.constants import EventoLetivo, TipoEvento
+from apps.core.constants import CodigoTipoEvento, EventoLetivo
 from apps.motor_dias_letivos.constants import CodigoViolacao
 from apps.motor_dias_letivos.dominio.dados_calendario import Evento
 from apps.motor_dias_letivos.dominio.validacao_eventos import (
@@ -38,7 +38,7 @@ def liberacao(
     inicio: date, fim: date | None = None, ue: str = "094765"
 ) -> Evento:
     """Cria uma Liberação Excepcional aprovada da UE."""
-    return evento(TipoEvento.LIBERACAO_EXCEPCIONAL, inicio, fim, ue=ue)
+    return evento(CodigoTipoEvento.LIBERACAO_EXCEPCIONAL, inicio, fim, ue=ue)
 
 
 class LetivoCoerenteComTipoTest(SimpleTestCase):
@@ -77,7 +77,7 @@ class ValidarEventoLetivoDoTipoTest(SimpleTestCase):
     def test_evento_nao_deve_ser_letivo(self) -> None:
         """Recusa Reposição de Aula letiva, tipo não letivo."""
         reposicao = evento(
-            TipoEvento.REPOSICAO_DE_AULA, date(2026, 3, 9), letivo=SIM
+            CodigoTipoEvento.REPOSICAO_DE_AULA, date(2026, 3, 9), letivo=SIM
         )
         violacoes = validar_evento(reposicao, calendario())
         self.assertEqual(
@@ -87,7 +87,7 @@ class ValidarEventoLetivoDoTipoTest(SimpleTestCase):
     def test_reuniao_pedagogica_exige_nao_letivo(self) -> None:
         """Recusa Reunião Pedagógica que não seja não letiva."""
         reuniao = evento(
-            TipoEvento.REUNIAO_PEDAGOGICA,
+            CodigoTipoEvento.REUNIAO_PEDAGOGICA,
             date(2026, 3, 9),
             letivo=EventoLetivo.OPCIONAL,
         )
@@ -99,7 +99,7 @@ class ValidarEventoLetivoDoTipoTest(SimpleTestCase):
     def test_reuniao_pedagogica_nao_letiva_aceita(self) -> None:
         """Aceita Reunião Pedagógica não letiva."""
         reuniao = evento(
-            TipoEvento.REUNIAO_PEDAGOGICA, date(2026, 3, 9), letivo=NAO
+            CodigoTipoEvento.REUNIAO_PEDAGOGICA, date(2026, 3, 9), letivo=NAO
         )
         self.assertEqual(validar_evento(reuniao, calendario()), [])
 
@@ -171,10 +171,10 @@ class ValidarEventoDatasTest(SimpleTestCase):
     def test_dv01_tipos_permitidos_fora_do_bimestre(self) -> None:
         """Aceita fora do bimestre os tipos da reunião, mais Feriado."""
         for tipo in (
-            TipoEvento.FERIAS_DOCENTES,
-            TipoEvento.ORGANIZACAO_ESCOLAR,
-            TipoEvento.RECREIO_NAS_FERIAS,
-            TipoEvento.FERIADO,
+            CodigoTipoEvento.FERIAS_DOCENTES,
+            CodigoTipoEvento.ORGANIZACAO_ESCOLAR,
+            CodigoTipoEvento.RECREIO_NAS_FERIAS,
+            CodigoTipoEvento.FERIADO,
         ):
             with self.subTest(tipo=tipo):
                 sme = evento(
@@ -186,14 +186,16 @@ class ValidarEventoDatasTest(SimpleTestCase):
     def test_dv01_fechamento_segue_a_janela_da_sme(self) -> None:
         """Não exige bimestre do Fechamento, que segue a SME."""
         fechamento = evento(
-            TipoEvento.FECHAMENTO_BIMESTRE, date(2026, 7, 3), date(2026, 7, 6)
+            CodigoTipoEvento.FECHAMENTO_BIMESTRE,
+            date(2026, 7, 3),
+            date(2026, 7, 6),
         )
         self.assertFalse(exige_datas_em_bimestres(fechamento))
 
     def test_dv01_tipo_permitido_letivo_fora_do_bimestre(self) -> None:
         """Recusa evento letivo fora do bimestre mesmo de tipo permitido."""
         organizacao = evento(
-            TipoEvento.ORGANIZACAO_ESCOLAR,
+            CodigoTipoEvento.ORGANIZACAO_ESCOLAR,
             date(2026, 1, 26),
             letivo=SIM,
             escopo="SME",
@@ -211,7 +213,7 @@ class ValidarEventoIsentosTest(SimpleTestCase):
     def test_recesso_isento(self) -> None:
         """Aceita Recesso fora de bimestre e em domingo."""
         recesso = evento(
-            TipoEvento.RECESSO,
+            CodigoTipoEvento.RECESSO,
             date(2026, 7, 5),
             date(2026, 7, 17),
             escopo="SME",
@@ -221,7 +223,7 @@ class ValidarEventoIsentosTest(SimpleTestCase):
     def test_reposicao_no_recesso_isenta(self) -> None:
         """Não confere bimestre nem domingo na Reposição no Recesso."""
         reposicao = evento(
-            TipoEvento.REPOSICAO_NO_RECESSO,
+            CodigoTipoEvento.REPOSICAO_NO_RECESSO,
             date(2026, 7, 5),
             date(2026, 7, 6),
             letivo=SIM,
@@ -234,7 +236,7 @@ class ValidarEventoIsentosTest(SimpleTestCase):
     def test_fechamento_da_sme_isento(self) -> None:
         """Aceita Fechamento da SME fora de bimestre."""
         fechamento = evento(
-            TipoEvento.FECHAMENTO_BIMESTRE,
+            CodigoTipoEvento.FECHAMENTO_BIMESTRE,
             date(2026, 7, 5),
             date(2026, 7, 10),
             letivo=SIM,
@@ -297,7 +299,7 @@ class ValidarEventoTravadoPelaSmeTest(SimpleTestCase):
     def test_reuniao_pedagogica_da_sme_trava(self) -> None:
         """Trata Reunião Pedagógica da SME como dia tirado."""
         reuniao = evento(
-            TipoEvento.REUNIAO_PEDAGOGICA,
+            CodigoTipoEvento.REUNIAO_PEDAGOGICA,
             date(2026, 3, 10),
             letivo=NAO,
             escopo="SME",
@@ -319,7 +321,9 @@ class ValidarEventoTravadoPelaSmeTest(SimpleTestCase):
     def test_recreio_da_sme_nao_trava(self) -> None:
         """Ignora Recreio nas Férias da SME, que não altera o dia."""
         recreio = evento(
-            TipoEvento.RECREIO_NAS_FERIAS, date(2026, 3, 10), escopo="SME"
+            CodigoTipoEvento.RECREIO_NAS_FERIAS,
+            date(2026, 3, 10),
+            escopo="SME",
         )
         reposicao = evento(REPOSICAO_DO_DIA, date(2026, 3, 10))
         self.assertEqual(validar_evento(reposicao, calendario(recreio)), [])
@@ -363,7 +367,7 @@ class ValidarEventoFeriadoEDomingoTest(SimpleTestCase):
         data = date(2026, 3, 10)
         suspensao = evento(SUSPENSAO_DE_ATIVIDADES, data, escopo="SME")
         autorizacao = evento(
-            TipoEvento.LIBERACAO_EXCEPCIONAL, data, escopo="SME"
+            CodigoTipoEvento.LIBERACAO_EXCEPCIONAL, data, escopo="SME"
         )
         reposicao = evento(REPOSICAO_DO_DIA, data)
         cal = calendario(suspensao, autorizacao)
@@ -374,7 +378,7 @@ class ValidarEventoFeriadoEDomingoTest(SimpleTestCase):
         """Recusa o evento letivo autorizado fora do período escolar."""
         data = date(2026, 1, 25)
         autorizacao = evento(
-            TipoEvento.LIBERACAO_EXCEPCIONAL, data, escopo="SME"
+            CodigoTipoEvento.LIBERACAO_EXCEPCIONAL, data, escopo="SME"
         )
         reposicao = evento(REPOSICAO_DO_DIA, data)
         self.assertIn(
@@ -481,7 +485,7 @@ class ValidarEventoFechamentoTest(SimpleTestCase):
     def test_fechamento_da_ue_dentro_do_da_sme(self) -> None:
         """Aceita o Fechamento da UE contido no da SME."""
         fechamento = evento(
-            TipoEvento.FECHAMENTO_BIMESTRE,
+            CodigoTipoEvento.FECHAMENTO_BIMESTRE,
             date(2026, 4, 20),
             date(2026, 4, 30),
             letivo=0,
@@ -493,7 +497,7 @@ class ValidarEventoFechamentoTest(SimpleTestCase):
     def test_fechamento_da_ue_fora_do_da_sme(self) -> None:
         """Recusa os dias do Fechamento da UE fora do da SME."""
         fechamento = evento(
-            TipoEvento.FECHAMENTO_BIMESTRE,
+            CodigoTipoEvento.FECHAMENTO_BIMESTRE,
             date(2026, 6, 11),
             date(2026, 6, 15),
             letivo=0,
@@ -510,7 +514,7 @@ class ValidarEventoFechamentoTest(SimpleTestCase):
     def test_fechamento_da_ue_sem_fechamento_da_sme(self) -> None:
         """Recusa o Fechamento da UE quando a SME não definiu nenhum."""
         fechamento = evento(
-            TipoEvento.FECHAMENTO_BIMESTRE, date(2026, 4, 20), letivo=0
+            CodigoTipoEvento.FECHAMENTO_BIMESTRE, date(2026, 4, 20), letivo=0
         )
         self.assertEqual(
             codigos(validar_evento(fechamento, calendario())),
@@ -520,14 +524,14 @@ class ValidarEventoFechamentoTest(SimpleTestCase):
     def test_fechamento_da_ue_em_dois_fechamentos_da_sme(self) -> None:
         """Aceita o Fechamento da UE coberto por dois da SME seguidos."""
         segundo = evento(
-            TipoEvento.FECHAMENTO_BIMESTRE,
+            CodigoTipoEvento.FECHAMENTO_BIMESTRE,
             date(2026, 6, 13),
             date(2026, 9, 14),
             letivo=0,
             escopo="SME",
         )
         fechamento = evento(
-            TipoEvento.FECHAMENTO_BIMESTRE,
+            CodigoTipoEvento.FECHAMENTO_BIMESTRE,
             date(2026, 6, 11),
             date(2026, 6, 15),
             letivo=0,
@@ -574,7 +578,7 @@ class ValidarEventoGeralTest(SimpleTestCase):
         """Aceita evento no mesmo dia de um Feriado."""
         outros = evento(OUTROS, date(2026, 4, 21), letivo=NAO)
         mesmo_tipo = evento(
-            TipoEvento.FERIADO, date(2026, 4, 21), escopo="SME"
+            CodigoTipoEvento.FERIADO, date(2026, 4, 21), escopo="SME"
         )
         cal = calendario(FERIADO_TIRADENTES)
         self.assertEqual(validar_evento(outros, cal), [])
@@ -598,7 +602,7 @@ class ExigeAprovacaoTest(SimpleTestCase):
     def test_isento_nao_exige(self) -> None:
         """Não exige aprovação de Reposição no Recesso em domingo."""
         reposicao = evento(
-            TipoEvento.REPOSICAO_NO_RECESSO, date(2026, 3, 8), letivo=SIM
+            CodigoTipoEvento.REPOSICAO_NO_RECESSO, date(2026, 3, 8), letivo=SIM
         )
         cal = calendario(liberacao(date(2026, 3, 8)))
         self.assertFalse(exige_aprovacao(reposicao, cal))

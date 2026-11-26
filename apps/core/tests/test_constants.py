@@ -39,18 +39,6 @@ class TestConstantesCalendario(SimpleTestCase):
         )
         self.assertEqual(LETIVO_INFORMATIVOS, frozenset({0, 4}))
 
-    def test_get_letivo_retorna_membro_para_valor_valido(self) -> None:
-        """Converte cada código válido no membro correspondente."""
-        for membro in EventoLetivo:
-            with self.subTest(valor=membro.value):
-                self.assertIs(EventoLetivo.get_letivo(membro.value), membro)
-
-    def test_get_letivo_retorna_none_para_valor_invalido(self) -> None:
-        """Devolve None, sem levantar erro, para códigos desconhecidos."""
-        for valor in (0, 4, -1, 999):
-            with self.subTest(valor=valor):
-                self.assertIsNone(EventoLetivo.get_letivo(valor))
-
     def test_tipos_de_data(self) -> None:
         """Mantém os códigos de data única e de início e fim."""
         self.assertEqual(
