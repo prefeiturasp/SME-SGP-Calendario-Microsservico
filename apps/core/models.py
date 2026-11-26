@@ -2,6 +2,7 @@
 
 from uuid import uuid4
 
+from django.contrib.postgres.functions import RandomUUID
 from django.db import models
 from django.db.models.functions import Now
 from django.utils import timezone
@@ -27,7 +28,11 @@ class ModeloBase(models.Model):
         max_length=100, blank=True, null=True  # NOSONAR
     )
     excluido = models.BooleanField(default=False, db_default=False)
-    codigo_uuid = models.UUIDField(default=uuid4, unique=True)
+    codigo_uuid = models.UUIDField(
+        default=uuid4,
+        db_default=RandomUUID(),
+        unique=True,
+    )
 
     class Meta:
         """Não cria tabela para a base."""

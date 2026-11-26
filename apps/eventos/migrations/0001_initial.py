@@ -2,6 +2,7 @@
 
 from uuid import uuid4
 
+import django.contrib.postgres.functions
 import django.db.models.deletion
 import django.db.models.functions.datetime
 from django.db import migrations, models
@@ -64,7 +65,11 @@ class Migration(migrations.Migration):
                 ("evento_escolaaqui", models.BooleanField(default=False)),
                 (
                     "codigo_uuid",
-                    models.UUIDField(default=uuid4, unique=True),
+                    models.UUIDField(
+                        db_default=django.contrib.postgres.functions.RandomUUID(),
+                        default=uuid4,
+                        unique=True,
+                    ),
                 ),
             ],
             options={"db_table": "evento_tipo"},

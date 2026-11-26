@@ -2,6 +2,7 @@
 
 from typing import cast
 
+from django.contrib.postgres.functions import RandomUUID
 from django.db import models
 from django.db.models.functions import Now
 from django.test import SimpleTestCase
@@ -33,6 +34,7 @@ class TestModalidade(SimpleTestCase):
         self.assertIsInstance(codigo_uuid, models.UUIDField)
         self.assertTrue(codigo_uuid.null)
         self.assertTrue(codigo_uuid.unique)
+        self.assertIsInstance(codigo_uuid.db_default, RandomUUID)
 
 
 class TestTipoCalendario(SimpleTestCase):
@@ -156,3 +158,4 @@ class TestTipoCalendario(SimpleTestCase):
         self.assertFalse(campo.null)
         self.assertTrue(campo.unique)
         self.assertTrue(callable(campo.default))
+        self.assertIsInstance(campo.db_default, RandomUUID)
