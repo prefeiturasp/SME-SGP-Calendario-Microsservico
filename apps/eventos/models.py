@@ -25,7 +25,11 @@ class EventoTipo(ModeloBase):
     """Representa um tipo de evento."""
 
     id = models.BigAutoField(primary_key=True)
-    descricao = models.CharField(max_length=200)
+    descricao = models.CharField(
+        max_length=200,
+        blank=True,
+        null=True,  # NOSONAR
+    )
     local_ocorrencia = models.IntegerField(choices=_choices(LocalOcorrencia))
     concomitancia = models.BooleanField(db_default=True, default=True)
     tipo_data = models.IntegerField(choices=_choices(TipoData))
@@ -54,7 +58,9 @@ class Evento(ModeloBase):
         ),
     )
     nome = models.CharField(max_length=200)
-    descricao = models.CharField(max_length=500, blank=True)
+    descricao = models.CharField(
+        max_length=500, blank=True, null=True  # NOSONAR
+    )
     data_inicio = models.DateField()
     data_fim = models.DateField(null=True)
     letivo = models.CharField(max_length=4)

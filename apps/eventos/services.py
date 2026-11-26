@@ -6,6 +6,8 @@ Orquestra os repositórios. Não importa do DRF nem do HTTP do Django.
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from django.core.exceptions import ObjectDoesNotExist
+
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
     PAGINA_PADRAO_PAGINACAO,
@@ -80,7 +82,7 @@ class ServicoTipoEvento:
         pagina_atual: int = PAGINA_PADRAO_PAGINACAO,
         tamanho_pagina: int = QUANTIDADE_REGISTROS_PADRAO,
         filtros: Mapping[str, Any] = {},
-    ) -> RespostaPaginada | None:
+    ) -> RespostaPaginada:
         """Lista uma página de tipos de evento.
 
         Args:
@@ -89,7 +91,7 @@ class ServicoTipoEvento:
             filtros: Filtros a serem aplicados na consulta.
         """
         descricao: str = self._limpa_espacos_em_branco_descricao(
-            filtros.get("descricao", "")
+            filtros.get("descricao__icontains", "")
         )
         local_ocorrencia: int | None = filtros.get("local_ocorrencia", None)
         letivo: int | None = filtros.get("letivo", None)
@@ -150,14 +152,13 @@ class ServicoTipoEvento:
             [codigo_uuid]
         )
 
-        tipo_evento = self.repositorio.obter_por_uuid(
-            codigo_uuid=codigo_uuid_validado[0]
-        )
-
-        if tipo_evento is None:
-            self.validador.mensagem_evento_nao_encontrado(bool(tipo_evento))
-
-        return tipo_evento
+        try:
+            return self.repositorio.obter_por_uuid(
+                codigo_uuid=codigo_uuid_validado[0]
+            )
+        except ObjectDoesNotExist:
+            self.validador.mensagem_evento_nao_encontrado(existente=False)
+            raise
 
     def atualizar(
         self,

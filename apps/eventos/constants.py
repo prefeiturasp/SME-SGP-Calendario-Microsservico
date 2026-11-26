@@ -3,6 +3,7 @@
 from apps.core.constants import EventoLetivo, LocalOcorrencia, TipoData
 
 TAMANHO_MAXIMO_TIPO_EVENTO_DESCRICAO = 200
+TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE = 100
 
 TIPO_EVENTO_LETIVO = (
     (EventoLetivo.SIM.value, "Sim"),
