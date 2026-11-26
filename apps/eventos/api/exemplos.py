@@ -1,25 +1,6 @@
 """Parâmetros e exemplos da documentação dos endpoints de eventos."""
 
-from drf_spectacular.utils import OpenApiExample, OpenApiParameter
-
-HEADERS_USUARIO = [
-    OpenApiParameter(
-        name="X-Usuario-Rf",
-        type=str,
-        location=OpenApiParameter.HEADER,
-        required=True,
-        description="RF do usuário que executa a ação.",
-        examples=[OpenApiExample("RF", value="0000001")],
-    ),
-    OpenApiParameter(
-        name="X-Usuario-Nome",
-        type=str,
-        location=OpenApiParameter.HEADER,
-        required=False,
-        description="Nome do usuário que executa a ação.",
-        examples=[OpenApiExample("Nome", value="Fulano de Tal")],
-    ),
-]
+from drf_spectacular.utils import OpenApiExample
 
 _EVENTO_SIMPLES = {
     "tipo_calendario_id": 1,

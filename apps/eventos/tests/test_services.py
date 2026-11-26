@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, call, patch
 from django.core.exceptions import ObjectDoesNotExist
 from django.test import TestCase
 
-from apps.core.auditoria import UsuarioAuditoria
+from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
     LocalOcorrencia,
     StatusEvento,
@@ -145,11 +145,55 @@ class ListarObterTest(ServicoEventoTestCase):
             ],
         )
 
-    def test_obter_devolve_o_detalhe(self) -> None:
-        """Devolve o que o repositório traz."""
-        self.repositorio.obter_detalhe.return_value = {"id": 5}
+    def test_obter_devolve_o_detalhe_com_os_campos_de_apoio(self) -> None:
+        """Soma ao que o repositório traz o letivo numérico e as permissões."""
+        self.repositorio.obter_detalhe.return_value = {
+            "id": 5,
+            "letivo": "2",
+            "status": StatusEvento.APROVADO,
+            "tipo_evento_id": 20,
+        }
 
-        self.assertEqual(self.servico.obter(5), {"id": 5})
+        detalhe = self.servico.obter(5)
+
+        self.assertEqual(detalhe["id"], 5)
+        self.assertEqual(detalhe["letivo"], 2)
+        self.assertIs(detalhe["pode_alterar"], True)
+        self.assertIs(
+            detalhe["pode_alterar_excluir_por_perfil_abrangencia"], True
+        )
+        self.assertIsNone(detalhe["recorrencia_eventos"])
+
+    def test_obter_letivo_nao_numerico_vira_nulo(self) -> None:
+        """Letivo ausente ou fora do padrão não vira número."""
+        for letivo in (None, "", "x"):
+            with self.subTest(letivo=letivo):
+                self.repositorio.obter_detalhe.return_value = {
+                    "id": 5,
+                    "letivo": letivo,
+                }
+
+                self.assertIsNone(self.servico.obter(5)["letivo"])
+
+    def test_obter_marca_que_nao_pode_alterar(self) -> None:
+        """Em aprovação ou de tipo somente leitura, não pode alterar."""
+        casos = (
+            (StatusEvento.AGUARDANDO_APROVACAO, False),
+            (StatusEvento.APROVADO, True),
+        )
+        for status, somente_leitura in casos:
+            with self.subTest(status=status, somente_leitura=somente_leitura):
+                self.repositorio.obter_detalhe.return_value = {
+                    "id": 5,
+                    "letivo": "1",
+                    "status": status,
+                    "tipo_evento_id": 20,
+                }
+                self.repositorio_tipo.obter_por_id.return_value = _tipo(
+                    somente_leitura=somente_leitura
+                )
+
+                self.assertIs(self.servico.obter(5)["pode_alterar"], False)
 
     def test_obter_inexistente(self) -> None:
         """Evento que não existe vira erro de domínio."""
@@ -165,6 +209,13 @@ class ListarObterTest(ServicoEventoTestCase):
 
 class CriarTest(ServicoEventoTestCase):
     """Confere o cadastro de eventos."""
+
+    def test_sem_usuario_grava_o_sistema(self) -> None:
+        """Sem usuário informado, a auditoria registra o sistema."""
+        self.servico.criar(_dados())
+
+        usuario = self.repositorio.inserir.call_args.args[1]
+        self.assertEqual(usuario, SISTEMA)
 
     def test_cria_evento_valido(self) -> None:
         """Grava com os campos normalizados e avisa o calendário."""
@@ -649,6 +700,13 @@ class AlterarTest(ServicoEventoTestCase):
             "ue_id": "900001",
         }
 
+    def test_sem_usuario_grava_o_sistema(self) -> None:
+        """Sem usuário informado, a auditoria registra o sistema."""
+        self.servico.alterar(7, _dados())
+
+        usuario = self.repositorio.atualizar.call_args.args[2]
+        self.assertEqual(usuario, SISTEMA)
+
     def test_altera_e_avisa_os_dois_escopos(self) -> None:
         """Grava as mudanças e informa o calendário de antes e o de depois."""
         resultado = self.servico.alterar(
@@ -833,6 +891,17 @@ class AlterarSerieTest(ServicoEventoTestCase):
 
 class ExcluirTest(ServicoEventoTestCase):
     """Confere a exclusão de eventos."""
+
+    def test_sem_usuario_exclui_como_sistema(self) -> None:
+        """Sem usuário informado, a auditoria registra o sistema."""
+        self.repositorio.listar_por_ids.return_value = [
+            {"id": 1, "tipo_calendario_id": 1, "ue_id": None}
+        ]
+        self.repositorio.excluir.return_value = 1
+
+        self.servico.excluir([1])
+
+        self.repositorio.excluir.assert_called_once_with([1], SISTEMA)
 
     def test_exclui_e_avisa_cada_calendario_uma_vez(self) -> None:
         """Avisa um calendário afetado por vez, mesmo com vários eventos."""

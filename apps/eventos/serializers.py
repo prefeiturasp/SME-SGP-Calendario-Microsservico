@@ -154,8 +154,9 @@ class EventoDetalheSerializer(serializers.Serializer):
     data_fim = serializers.DateField(
         allow_null=True, help_text="Último dia do evento."
     )
-    letivo = serializers.CharField(
-        help_text="Se o evento é letivo: 1 sim, 2 não, 3 opcional."
+    letivo = serializers.IntegerField(
+        allow_null=True,
+        help_text="Se o evento é letivo: 1 sim, 2 não, 3 opcional.",
     )
     feriado_id = serializers.IntegerField(
         allow_null=True, help_text="Feriado do evento, quando há."
@@ -167,6 +168,19 @@ class EventoDetalheSerializer(serializers.Serializer):
     )
     ue_id = serializers.CharField(
         allow_null=True, help_text="Código da UE; nulo quando não é de UE."
+    )
+    pode_alterar = serializers.BooleanField(
+        help_text=(
+            "Falso quando o evento está em aprovação ou o tipo dele é "
+            "somente leitura."
+        )
+    )
+    pode_alterar_excluir_por_perfil_abrangencia = serializers.BooleanField(
+        help_text="Se o perfil e a abrangência do usuário permitem alterar."
+    )
+    recorrencia_eventos = serializers.JSONField(
+        allow_null=True,
+        help_text="Regra de repetição; a regra não é gravada, vem nula.",
     )
     evento_pai_id = serializers.IntegerField(
         allow_null=True, help_text="Evento que originou este, em recorrência."

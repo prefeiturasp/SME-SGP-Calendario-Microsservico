@@ -283,7 +283,10 @@ class SaidaTest(SimpleTestCase):
             "descricao": None,
             "data_inicio": date(2026, 3, 10),
             "data_fim": date(2026, 3, 10),
-            "letivo": "2",
+            "letivo": 2,
+            "pode_alterar": True,
+            "pode_alterar_excluir_por_perfil_abrangencia": True,
+            "recorrencia_eventos": None,
             "feriado_id": None,
             "tipo_calendario_id": 1,
             "tipo_evento_id": 2,
@@ -305,5 +308,8 @@ class SaidaTest(SimpleTestCase):
         dados = EventoDetalheSerializer(evento).data
 
         self.assertEqual(dados["bimestre"], [1, 2])
+        self.assertEqual(dados["letivo"], 2)
+        self.assertTrue(dados["pode_alterar"])
+        self.assertIsNone(dados["recorrencia_eventos"])
         self.assertNotIn("migrado", dados)
         self.assertNotIn("codigo_uuid", dados)

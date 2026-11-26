@@ -12,7 +12,7 @@ from uuid import uuid4
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 
-from apps.core.auditoria import UsuarioAuditoria
+from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import LETIVO_INFORMATIVOS, StatusEvento, TipoData
 from apps.core.excecoes import ErroDominio
 from apps.core.repository import RespostaPaginada
@@ -162,18 +162,28 @@ class ServicoEvento:
             ErroDominio: Quando o evento não existe.
         """
         try:
-            return self._repositorio.obter_detalhe(evento_id)
+            evento = self._repositorio.obter_detalhe(evento_id)
         except ObjectDoesNotExist:
             raise _erro(CodigoErroEvento.EVENTO_NAO_ENCONTRADO) from None
+        letivo = str(evento.get("letivo") or "")
+        return {
+            **evento,
+            "letivo": int(letivo) if letivo.isdigit() else None,
+            "pode_alterar": self._pode_alterar(evento),
+            "pode_alterar_excluir_por_perfil_abrangencia": True,
+            "recorrencia_eventos": None,
+        }
 
     def criar(
-        self, dados: Mapping[str, Any], usuario: UsuarioAuditoria
+        self,
+        dados: Mapping[str, Any],
+        usuario: UsuarioAuditoria = SISTEMA,
     ) -> list[dict[str, object]]:
         """Cadastra um evento depois de validá-lo.
 
         Args:
             dados: Dados do evento recebidos na requisição.
-            usuario: Usuário que está cadastrando.
+            usuario: Usuário responsável; sem usuário, vale o sistema.
 
         Returns:
             Resultado da operação. Com repetição, traz ainda o total de
@@ -202,14 +212,14 @@ class ServicoEvento:
         self,
         evento_id: int,
         dados: Mapping[str, Any],
-        usuario: UsuarioAuditoria,
+        usuario: UsuarioAuditoria = SISTEMA,
     ) -> list[dict[str, object]]:
         """Altera um evento depois de validá-lo.
 
         Args:
             evento_id: Identificador do evento.
             dados: Novos dados do evento.
-            usuario: Usuário que está alterando.
+            usuario: Usuário responsável; sem usuário, vale o sistema.
 
         Returns:
             Resultado da operação; com a série completa, traz ainda o total
@@ -242,7 +252,9 @@ class ServicoEvento:
         return resultado
 
     def excluir(
-        self, identificadores: Sequence[int], usuario: UsuarioAuditoria
+        self,
+        identificadores: Sequence[int],
+        usuario: UsuarioAuditoria = SISTEMA,
     ) -> int:
         """Exclui logicamente eventos e avisa que o calendário mudou.
 
@@ -250,7 +262,7 @@ class ServicoEvento:
 
         Args:
             identificadores: Identificadores dos eventos.
-            usuario: Usuário que está excluindo.
+            usuario: Usuário responsável; sem usuário, vale o sistema.
 
         Returns:
             Quantidade de eventos excluídos.
@@ -280,11 +292,23 @@ class ServicoEvento:
             ErroDominio: Quando o evento está em aprovação ou o tipo dele é
                 somente leitura.
         """
+        if not self._pode_alterar(atual):
+            raise _erro(CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO)
+
+    def _pode_alterar(self, atual: Mapping[str, Any]) -> bool:
+        """Indica se o evento pode ser alterado.
+
+        Args:
+            atual: Evento como está gravado.
+
+        Returns:
+            Falso quando o evento está em aprovação ou o tipo dele é
+            somente leitura.
+        """
         tipo = self._buscar_tipo(atual.get("tipo_evento_id"))
         somente_leitura = bool(tipo and tipo.get("somente_leitura"))
         em_aprovacao = atual.get("status") == StatusEvento.AGUARDANDO_APROVACAO
-        if somente_leitura or em_aprovacao:
-            raise _erro(CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO)
+        return not (somente_leitura or em_aprovacao)
 
     def _alterar_serie(
         self,

@@ -8,12 +8,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.serializers import RespostaErroSerializer
-from apps.core.usuario_requisicao import exigir_usuario
 from apps.eventos.api.exemplos import (
     EXEMPLOS_ALTERACAO,
     EXEMPLOS_CADASTRO,
     EXEMPLOS_EXCLUSAO,
-    HEADERS_USUARIO,
 )
 from apps.eventos.constants import MENSAGEM_EVENTOS_EXCLUIDOS
 from apps.eventos.serializers import (
@@ -79,7 +77,6 @@ class EventoListaView(APIView):
         ),
         operation_id="eventos_criar",
         request=EventoEntradaSerializer,
-        parameters=HEADERS_USUARIO,
         examples=EXEMPLOS_CADASTRO,
         responses={200: ResultadoSerializer(many=True), **ERROS_DE_ESCRITA},
     )
@@ -92,10 +89,9 @@ class EventoListaView(APIView):
         Returns:
             Resposta 200 com o resultado da operação.
         """
-        usuario = exigir_usuario(request)
         entrada = EventoEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
-        resultado = ServicoEvento().criar(entrada.validated_data, usuario)
+        resultado = ServicoEvento().criar(entrada.validated_data)
         return Response(ResultadoSerializer(resultado, many=True).data)
 
     @extend_schema(
@@ -109,7 +105,6 @@ class EventoListaView(APIView):
         ),
         operation_id="eventos_excluir",
         request=ExclusaoEventosSerializer,
-        parameters=HEADERS_USUARIO,
         examples=EXEMPLOS_EXCLUSAO,
         responses={
             200: ResultadoSerializer(many=True),
@@ -126,13 +121,12 @@ class EventoListaView(APIView):
         Returns:
             Resposta 200 com o resultado da operação.
         """
-        usuario = exigir_usuario(request)
         corpo: Any = request.data
         if isinstance(corpo, list):
             corpo = {"ids": corpo}
         entrada = ExclusaoEventosSerializer(data=corpo)
         entrada.is_valid(raise_exception=True)
-        ServicoEvento().excluir(entrada.validated_data["ids"], usuario)
+        ServicoEvento().excluir(entrada.validated_data["ids"])
         resultado = [{"mensagem": MENSAGEM_EVENTOS_EXCLUIDOS, "sucesso": True}]
         return Response(ResultadoSerializer(resultado, many=True).data)
 
@@ -174,7 +168,6 @@ class EventoDetalheView(APIView):
         ),
         operation_id="eventos_alterar",
         request=EventoEntradaSerializer,
-        parameters=HEADERS_USUARIO,
         examples=EXEMPLOS_ALTERACAO,
         responses={
             200: ResultadoSerializer(many=True),
@@ -192,10 +185,7 @@ class EventoDetalheView(APIView):
         Returns:
             Resposta 200 com o resultado da operação.
         """
-        usuario = exigir_usuario(request)
         entrada = EventoEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
-        resultado = ServicoEvento().alterar(
-            evento_id, entrada.validated_data, usuario
-        )
+        resultado = ServicoEvento().alterar(evento_id, entrada.validated_data)
         return Response(ResultadoSerializer(resultado, many=True).data)

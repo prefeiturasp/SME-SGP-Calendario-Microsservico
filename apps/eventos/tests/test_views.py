@@ -17,7 +17,6 @@ from apps.eventos.erros import CodigoErroEvento
 from apps.motor_dias_letivos.dominio.resultados import Violacao
 
 SERVICO = "apps.eventos.api.views.ServicoEvento"
-USUARIO = {"HTTP_X_USUARIO_RF": "0000001", "HTTP_X_USUARIO_NOME": "Fulano"}
 CORPO = {
     "tipo_calendario_id": 1,
     "tipo_evento_id": 2,
@@ -93,13 +92,13 @@ class CriarTest(ViewsEventoBase):
     """Confere o cadastro."""
 
     def test_cria_e_responde_200(self) -> None:
-        """Cadastra com o usuário dos headers e devolve o resultado."""
+        """Cadastra e devolve o resultado."""
         self.servico.criar.return_value = [
             {"mensagem": MENSAGEM_EVENTO_CADASTRADO, "sucesso": True}
         ]
 
         resposta = self.cliente.post(
-            reverse("eventos-lista"), CORPO, format="json", **USUARIO
+            reverse("eventos-lista"), CORPO, format="json"
         )
 
         self.assertEqual(resposta.status_code, 200)
@@ -107,25 +106,13 @@ class CriarTest(ViewsEventoBase):
             resposta.json(),
             [{"mensagem": MENSAGEM_EVENTO_CADASTRADO, "sucesso": True}],
         )
-        dados, usuario = self.servico.criar.call_args.args
+        dados = self.servico.criar.call_args.args[0]
         self.assertEqual(dados["data_inicio"], date(2026, 3, 10))
-        self.assertEqual(usuario.rf, "0000001")
-        self.assertEqual(usuario.nome, "Fulano")
-
-    def test_sem_usuario_responde_400(self) -> None:
-        """Escrita sem usuário é recusada."""
-        resposta = self.cliente.post(
-            reverse("eventos-lista"), CORPO, format="json"
-        )
-
-        self.assertEqual(resposta.status_code, 400)
-        self.assertEqual(resposta.json()["codigo"], "USUARIO_NAO_INFORMADO")
-        self.servico.criar.assert_not_called()
 
     def test_corpo_invalido_responde_400(self) -> None:
         """Corpo incompleto lista os campos com erro."""
         resposta = self.cliente.post(
-            reverse("eventos-lista"), {}, format="json", **USUARIO
+            reverse("eventos-lista"), {}, format="json"
         )
 
         self.assertEqual(resposta.status_code, 400)
@@ -148,7 +135,7 @@ class CriarTest(ViewsEventoBase):
         )
 
         resposta = self.cliente.post(
-            reverse("eventos-lista"), CORPO, format="json", **USUARIO
+            reverse("eventos-lista"), CORPO, format="json"
         )
 
         self.assertEqual(resposta.status_code, 400)
@@ -170,7 +157,7 @@ class CriarTest(ViewsEventoBase):
         )
 
         resposta = self.cliente.post(
-            reverse("eventos-lista"), CORPO, format="json", **USUARIO
+            reverse("eventos-lista"), CORPO, format="json"
         )
 
         self.assertEqual(resposta.status_code, 602)
@@ -187,7 +174,7 @@ class ExcluirTest(ViewsEventoBase):
         self.servico.excluir.return_value = 2
 
         resposta = self.cliente.delete(
-            reverse("eventos-lista"), {"ids": [1, 2]}, format="json", **USUARIO
+            reverse("eventos-lista"), {"ids": [1, 2]}, format="json"
         )
 
         self.assertEqual(resposta.status_code, 200)
@@ -199,28 +186,18 @@ class ExcluirTest(ViewsEventoBase):
 
     def test_aceita_lista_pura(self) -> None:
         """O corpo como lista de identificadores também vale."""
-        self.cliente.delete(
-            reverse("eventos-lista"), [3, 4], format="json", **USUARIO
-        )
+        self.cliente.delete(reverse("eventos-lista"), [3, 4], format="json")
 
         self.assertEqual(self.servico.excluir.call_args.args[0], [3, 4])
 
     def test_lista_vazia_responde_400(self) -> None:
         """Sem identificadores, a exclusão é recusada."""
         resposta = self.cliente.delete(
-            reverse("eventos-lista"), {"ids": []}, format="json", **USUARIO
+            reverse("eventos-lista"), {"ids": []}, format="json"
         )
 
         self.assertEqual(resposta.status_code, 400)
         self.servico.excluir.assert_not_called()
-
-    def test_sem_usuario_responde_400(self) -> None:
-        """Exclusão sem usuário é recusada."""
-        resposta = self.cliente.delete(
-            reverse("eventos-lista"), {"ids": [1]}, format="json"
-        )
-
-        self.assertEqual(resposta.status_code, 400)
 
     def test_evento_inexistente_responde_404(self) -> None:
         """Nenhum evento encontrado responde 404."""
@@ -229,7 +206,7 @@ class ExcluirTest(ViewsEventoBase):
         )
 
         resposta = self.cliente.delete(
-            reverse("eventos-lista"), {"ids": [9]}, format="json", **USUARIO
+            reverse("eventos-lista"), {"ids": [9]}, format="json"
         )
 
         self.assertEqual(resposta.status_code, 404)
@@ -246,7 +223,10 @@ class DetalheTest(ViewsEventoBase):
             "descricao": None,
             "data_inicio": date(2026, 3, 10),
             "data_fim": date(2026, 3, 10),
-            "letivo": "2",
+            "letivo": 2,
+            "pode_alterar": True,
+            "pode_alterar_excluir_por_perfil_abrangencia": True,
+            "recorrencia_eventos": None,
             "feriado_id": None,
             "tipo_calendario_id": 1,
             "tipo_evento_id": 2,
@@ -266,7 +246,11 @@ class DetalheTest(ViewsEventoBase):
         resposta = self.cliente.get(reverse("eventos-detalhe", args=[5]))
 
         self.assertEqual(resposta.status_code, 200)
-        self.assertEqual(resposta.json()["id"], 5)
+        corpo = resposta.json()
+        self.assertEqual(corpo["id"], 5)
+        self.assertEqual(corpo["letivo"], 2)
+        self.assertIs(corpo["pode_alterar"], True)
+        self.assertIsNone(corpo["recorrencia_eventos"])
         self.servico.obter.assert_called_once_with(5)
 
     def test_consulta_inexistente_responde_404(self) -> None:
@@ -283,7 +267,7 @@ class DetalheTest(ViewsEventoBase):
         )
 
     def test_altera(self) -> None:
-        """Altera o evento com o usuário dos headers."""
+        """Altera o evento e devolve o resultado."""
         self.servico.alterar.return_value = [
             {"mensagem": MENSAGEM_EVENTO_ALTERADO, "sucesso": True}
         ]
@@ -292,22 +276,12 @@ class DetalheTest(ViewsEventoBase):
             reverse("eventos-detalhe", args=[5]),
             CORPO,
             format="json",
-            **USUARIO,
         )
 
         self.assertEqual(resposta.status_code, 200)
-        identificador, dados, usuario = self.servico.alterar.call_args.args
+        identificador, dados = self.servico.alterar.call_args.args
         self.assertEqual(identificador, 5)
         self.assertEqual(dados["nome"], "Evento de teste")
-        self.assertEqual(usuario.rf, "0000001")
-
-    def test_altera_sem_usuario_responde_400(self) -> None:
-        """Alteração sem usuário é recusada."""
-        resposta = self.cliente.put(
-            reverse("eventos-detalhe", args=[5]), CORPO, format="json"
-        )
-
-        self.assertEqual(resposta.status_code, 400)
 
     def test_altera_com_corpo_invalido_responde_400(self) -> None:
         """Corpo inválido é recusado antes do serviço."""
@@ -315,7 +289,6 @@ class DetalheTest(ViewsEventoBase):
             reverse("eventos-detalhe", args=[5]),
             {},
             format="json",
-            **USUARIO,
         )
 
         self.assertEqual(resposta.status_code, 400)
@@ -331,7 +304,6 @@ class DetalheTest(ViewsEventoBase):
             reverse("eventos-detalhe", args=[5]),
             CORPO,
             format="json",
-            **USUARIO,
         )
 
         self.assertEqual(resposta.status_code, 404)
