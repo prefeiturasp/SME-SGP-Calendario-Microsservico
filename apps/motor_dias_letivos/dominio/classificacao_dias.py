@@ -2,7 +2,7 @@
 
 from enum import Enum
 
-from apps.core.constants import EventoLetivo, TipoEvento
+from apps.core.constants import CodigoTipoEvento, EventoLetivo
 from apps.motor_dias_letivos.dominio.dados_calendario import Calendario, Evento
 from apps.motor_dias_letivos.dominio.resultados import ResultadoCalendario
 
@@ -27,19 +27,19 @@ def efeito_do_evento(evento: Evento) -> Efeito:
     if not evento.eh_da_sme and not evento.eh_da_ue:
         return Efeito.NAO_ALTERA
     if evento.tipo_codigo in (
-        TipoEvento.REUNIAO_PEDAGOGICA,
-        TipoEvento.CONSELHO_DE_CLASSE,
+        CodigoTipoEvento.REUNIAO_PEDAGOGICA,
+        CodigoTipoEvento.CONSELHO_DE_CLASSE,
     ):
         return Efeito.TIRA_O_DIA
     if evento.tipo_codigo in (
-        TipoEvento.RECREIO_NAS_FERIAS,
-        TipoEvento.FECHAMENTO_BIMESTRE,
-        TipoEvento.SONDAGEM,
-        TipoEvento.LIBERACAO_EXCEPCIONAL,
+        CodigoTipoEvento.RECREIO_NAS_FERIAS,
+        CodigoTipoEvento.FECHAMENTO_BIMESTRE,
+        CodigoTipoEvento.SONDAGEM,
+        CodigoTipoEvento.LIBERACAO_EXCEPCIONAL,
     ):
         return Efeito.NAO_ALTERA
     if evento.letivo == EventoLetivo.SIM:
-        if evento.tipo_codigo == TipoEvento.REPOSICAO_DE_AULA:
+        if evento.tipo_codigo == CodigoTipoEvento.REPOSICAO_DE_AULA:
             return Efeito.NAO_ALTERA
         return Efeito.TORNA_LETIVO
     if evento.letivo == EventoLetivo.NAO:
