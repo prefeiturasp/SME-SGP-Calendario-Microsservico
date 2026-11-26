@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import date
+from typing import cast
 
 from django.test import SimpleTestCase
 
@@ -167,7 +168,8 @@ class JanelaTest(SimpleTestCase):
             *cal.bimestres[:3],
             replace(cal.bimestres[3], fim=date(2027, 1, 15)),
         )
-        dias = resultado(replace(cal, bimestres=alem_do_ano)).dias
+        cal = cast(Calendario, replace(cal, bimestres=alem_do_ano))
+        dias = resultado(cal).dias
         self.assertEqual(dias[0].data, date(2026, 1, 1))
         self.assertEqual(dias[-1].data, date(2026, 12, 31))
 
@@ -564,7 +566,8 @@ class TotaisTest(SimpleTestCase):
 
     def test_dias_faltantes_abaixo_do_minimo(self) -> None:
         """Calcula os dias que faltam quando o total fica abaixo."""
-        sem_o_4o = replace(calendario(), bimestres=calendario().bimestres[:3])
+        cal = calendario()
+        sem_o_4o = cast(Calendario, replace(cal, bimestres=cal.bimestres[:3]))
         resultado_sem_o_4o = resultado(sem_o_4o)
         self.assertEqual(resultado_sem_o_4o.total, 156)
         self.assertEqual(resultado_sem_o_4o.dias_faltantes, 44)
@@ -598,7 +601,7 @@ class TotaisTest(SimpleTestCase):
         tipo = replace(
             calendario().tipo, periodo=Periodo.SEMESTRAL, semestre=None
         )
-        cal = replace(calendario(), tipo=tipo)
+        cal = cast(Calendario, replace(calendario(), tipo=tipo))
         self.assertEqual(resultado(cal).por_semestre, {})
 
 

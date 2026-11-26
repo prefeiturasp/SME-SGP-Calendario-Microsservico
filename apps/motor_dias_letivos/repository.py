@@ -34,6 +34,7 @@ _LETIVO_AUSENTE = 0
 def _consultar(
     sql: str, parametros: Sequence[int | str | None]
 ) -> list[tuple[Any, ...]]:
+    """Executa uma consulta SQL parametrizada e retorna as linhas obtidas."""
     with connection.cursor() as cursor:
         cursor.execute(sql, parametros)
         linhas: list[tuple[Any, ...]] = cursor.fetchall()
@@ -41,6 +42,7 @@ def _consultar(
 
 
 def _para_data(valor: date) -> date:
+    """Retorna apenas a data quando o valor inclui horário."""
     return valor.date() if isinstance(valor, datetime) else valor
 
 
@@ -51,7 +53,7 @@ def obter_tipo_calendario(tipo_calendario_id: int) -> TipoCalendario:
         tipo_calendario_id: Id do tipo de calendário.
 
     Returns:
-        Ano, período, modalidade e semestre do tipo.
+        Identificador, ano letivo, período, modalidade e semestre do tipo.
 
     Raises:
         ErroDominio: ``CALENDARIO_NAO_ENCONTRADO`` se o tipo não existe ou
@@ -61,11 +63,12 @@ def obter_tipo_calendario(tipo_calendario_id: int) -> TipoCalendario:
     if not linhas:
         codigo = CodigoErro.CALENDARIO_NAO_ENCONTRADO
         raise ErroDominio(codigo, MENSAGENS_ERRO[codigo])
-    id, ano_letivo, periodo, modalidade, semestre = linhas[0]
-    return TipoCalendario(id, ano_letivo, periodo, modalidade, semestre)
+    tipo_id, ano_letivo, periodo, modalidade, semestre = linhas[0]
+    return TipoCalendario(tipo_id, ano_letivo, periodo, modalidade, semestre)
 
 
 def _bimestres(tipo_calendario_id: int) -> tuple[Bimestre, ...]:
+    """Lista os bimestres cadastrados para o tipo de calendário."""
     return tuple(
         Bimestre(numero, _para_data(inicio), _para_data(fim))
         for numero, inicio, fim in _consultar(
@@ -75,9 +78,18 @@ def _bimestres(tipo_calendario_id: int) -> tuple[Bimestre, ...]:
 
 
 def _montar_evento_da_consulta(linha: tuple[Any, ...]) -> Evento:
-    (id, codigo, tipo_letivo, local, letivo, inicio, fim, dre, ue) = linha
+    """Monta um evento a partir da consulta de eventos do calendário.
+
+    Args:
+        linha: Registro retornado pela consulta de eventos.
+
+    Returns:
+        Evento com letividade zero quando ausente e data final igual à
+        inicial quando não informada.
+    """
+    evento_id, codigo, tipo_letivo, local, letivo, inicio, fim, dre, ue = linha
     return Evento(
-        id=id,
+        id=evento_id,
         tipo_codigo=codigo,
         tipo_letivo=tipo_letivo,
         tipo_local_ocorrencia=local,
@@ -92,6 +104,15 @@ def _montar_evento_da_consulta(linha: tuple[Any, ...]) -> Evento:
 def _eventos(
     tipo_calendario_id: int, ue_codigo: str | None
 ) -> tuple[Evento, ...]:
+    """Lista os eventos aprovados aplicáveis ao calendário.
+
+    Args:
+        tipo_calendario_id: Identificador do tipo de calendário.
+        ue_codigo: Código da UE ou None para consultar apenas a SME.
+
+    Returns:
+        Eventos da SME e, quando a UE é informada, também os dessa UE.
+    """
     linhas = _consultar(
         queries.SQL_EVENTOS,
         [tipo_calendario_id, StatusEvento.APROVADO, ue_codigo],
@@ -100,6 +121,7 @@ def _eventos(
 
 
 def _feriados_fixos() -> tuple[FeriadoFixo, ...]:
+    """Lista os feriados fixos pelo dia e mês, com nome vazio se ausente."""
     return tuple(
         FeriadoFixo(dia=data.day, mes=data.month, nome=nome or "")
         for data, nome in _consultar(
@@ -172,8 +194,8 @@ def _dre_da_ue(ue_codigo: str) -> str | None:
         ue_codigo: Código da UE.
 
     Returns:
-        DRE do evento mais recente da UE; nula se a UE não tem evento com
-        DRE.
+        Código da DRE do evento mais recente da UE, ou None se não houver
+        evento com DRE.
     """
     linhas = _consultar(queries.SQL_DRE_DA_UE, [ue_codigo])
     return linhas[0][0] if linhas else None
@@ -222,8 +244,8 @@ def _criar_visao(
         usuario: Quem pediu a geração.
 
     Returns:
-        True quando a linha foi criada; False quando outra geração a criou
-        no mesmo instante.
+        True se esta geração criou a visão ou False se outra geração
+        a criou simultaneamente.
     """
     visao = VisaoCalendario(
         tipo_calendario_id=tipo_calendario_id,
@@ -248,7 +270,7 @@ def travar_visao(
     ue_codigo: str | None,
     usuario: UsuarioAuditoria,
 ) -> tuple[int, bool]:
-    """Cria a linha da visão, se preciso.
+    """Bloqueia a visão para gravação, criando-a se necessário.
 
     Args:
         tipo_calendario_id: Id de um tipo de calendário existente.
@@ -256,7 +278,7 @@ def travar_visao(
         usuario: Quem pediu a geração, gravado se a linha for criada.
 
     Returns:
-        Id da visão e se ela foi criada agora.
+        Identificador da visão e indicação de que foi criada nesta geração.
     """
     criada = False
     if not _existe_visao(tipo_calendario_id, ue_codigo):
