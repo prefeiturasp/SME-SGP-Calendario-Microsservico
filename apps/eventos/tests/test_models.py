@@ -1,6 +1,7 @@
 """Testes dos models do app eventos."""
 
 from typing import cast
+from uuid import uuid4
 
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -215,7 +216,9 @@ class TestEventoPersistencia(TestCase):
 
     def test_evento_referencia_tipo(self) -> None:
         """Cria um evento ligado a tipo de evento e tipo de calendário."""
-        modalidade = Modalidade.objects.create(descricao="Fundamental")
+        modalidade = Modalidade.objects.create(
+            descricao="Fundamental", codigo_uuid=uuid4()
+        )
         calendario = TipoCalendario.objects.create(
             ano_letivo=2026, nome="Anual", modalidade=modalidade
         )

@@ -39,7 +39,9 @@ def _dados_tipo(**extras: object) -> dict[str, object]:
 
 def _criar_evento(tipo: EventoTipo, **extras: object) -> Evento:
     """Cria um evento vinculado ao tipo informado."""
-    modalidade = Modalidade.objects.create(descricao="Fundamental")
+    modalidade = Modalidade.objects.create(
+        descricao="Fundamental", codigo_uuid=uuid4()
+    )
     calendario = TipoCalendario.objects.create(
         ano_letivo=2026, nome="Anual", modalidade=modalidade
     )

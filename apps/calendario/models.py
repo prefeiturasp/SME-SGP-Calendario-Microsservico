@@ -1,5 +1,6 @@
 """Models do app calendario."""
 
+from django.contrib.postgres.functions import RandomUUID
 from django.db import models
 
 from apps.core.models import ModeloBase
@@ -9,8 +10,16 @@ class Modalidade(models.Model):
     """Representa uma modalidade de ensino."""
 
     id = models.BigAutoField(primary_key=True)
-    descricao = models.CharField(max_length=200, blank=True)
-    codigo_uuid = models.UUIDField(null=True, unique=True)
+    descricao = models.CharField(
+        max_length=200,
+        blank=True,
+        null=True,  # NOSONAR
+    )
+    codigo_uuid = models.UUIDField(
+        db_default=RandomUUID(),
+        null=True,
+        unique=True,
+    )
 
     class Meta:
         """Configura o mapeamento da tabela."""
