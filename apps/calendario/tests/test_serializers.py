@@ -1,6 +1,6 @@
 """Testes dos serializers do app calendario."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from django.test import SimpleTestCase
@@ -37,7 +37,7 @@ def montar_tipo_calendario(**alteracoes: object) -> dict[str, object]:
         "modalidade_id": 1,
         "modalidade_codigo_uuid": UUID(CODIGO_MODALIDADE),
         "periodo": 1,
-        "criado_em": datetime(2026, 1, 10, 9, 30),
+        "criado_em": datetime(2026, 1, 10, 12, 30, tzinfo=UTC),
         "criado_por": "Sistema",
         "criado_rf": "0",
         "alterado_em": None,
@@ -140,7 +140,7 @@ class TipoCalendarioDetalheSerializerTest(SimpleTestCase):
         """Acrescenta a auditoria e o ``possui_eventos`` aos campos."""
         tipo = montar_tipo_calendario(
             possui_eventos=True,
-            alterado_em=datetime(2026, 2, 1, 14, 0),
+            alterado_em=datetime(2026, 2, 1, 17, tzinfo=UTC),
             alterado_por="Usuário",
             alterado_rf="1234567",
         )
@@ -160,10 +160,10 @@ class TipoCalendarioDetalheSerializerTest(SimpleTestCase):
                 "migrado": False,
                 "situacao": True,
                 "possui_eventos": True,
-                "criado_em": "2026-01-10T09:30:00",
+                "criado_em": "2026-01-10T09:30:00-03:00",
                 "criado_por": "Sistema",
                 "criado_rf": "0",
-                "alterado_em": "2026-02-01T14:00:00",
+                "alterado_em": "2026-02-01T14:00:00-03:00",
                 "alterado_por": "Usuário",
                 "alterado_rf": "1234567",
             },

@@ -1,5 +1,8 @@
 """Models do motor de dias letivos."""
 
+from uuid import uuid4
+
+from django.contrib.postgres.functions import RandomUUID
 from django.db import models
 
 from apps.core.models import ModeloBase
@@ -46,7 +49,9 @@ class VisaoCalendarioDia(models.Model):
     evento_id = models.BigIntegerField(null=True, blank=True)
     bimestre = models.SmallIntegerField(null=True, blank=True)
     aviso = models.CharField(max_length=30, null=True, blank=True)
-    codigo_uuid = models.UUIDField(null=True, blank=True, unique=True)
+    codigo_uuid = models.UUIDField(
+        default=uuid4, db_default=RandomUUID(), unique=True
+    )
 
     class Meta:
         """Tabela com uma linha por data da visão."""
