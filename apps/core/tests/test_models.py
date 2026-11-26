@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import cast
 from unittest.mock import patch
 
+from django.contrib.postgres.functions import RandomUUID
 from django.db import models
 from django.db.models.functions import Now
 from django.test import SimpleTestCase
@@ -49,7 +50,7 @@ class TestModeloBase(SimpleTestCase):
                 "models.Field[object, object]",
                 ModeloBase._meta.get_field(nome),
             )
-            self.assertFalse(campo.null)
+            self.assertTrue(campo.null)
             self.assertTrue(campo.blank)
             self.assertEqual(campo.max_length, limite)
 
@@ -76,6 +77,7 @@ class TestModeloBase(SimpleTestCase):
         self.assertFalse(campo.null)
         self.assertTrue(campo.unique)
         self.assertTrue(callable(campo.default))
+        self.assertIsInstance(campo.db_default, RandomUUID)
 
     def test_marca_criacao_com_usuario_informado(self) -> None:
         """Preenche a criação com data, nome e RF recebidos."""

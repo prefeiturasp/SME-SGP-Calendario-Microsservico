@@ -2,6 +2,7 @@
 
 from uuid import uuid4
 
+import django.contrib.postgres.functions
 import django.db.models.deletion
 import django.db.models.functions.datetime
 from django.db import migrations, models
@@ -45,23 +46,30 @@ class Migration(migrations.Migration):
                 ("alterado_em", models.DateTimeField(null=True)),
                 (
                     "alterado_por",
-                    models.CharField(max_length=200, null=True),
+                    models.CharField(blank=True, max_length=200, null=True),
                 ),
                 (
                     "criado_por",
-                    models.CharField(max_length=200, null=True),
+                    models.CharField(blank=True, max_length=200, null=True),
                 ),
-                ("criado_rf", models.CharField(max_length=100, null=True)),
+                (
+                    "criado_rf",
+                    models.CharField(blank=True, max_length=100, null=True),
+                ),
                 (
                     "alterado_rf",
-                    models.CharField(max_length=100, null=True),
+                    models.CharField(blank=True, max_length=100, null=True),
                 ),
                 ("codigo", models.BigIntegerField()),
                 ("somente_leitura", models.BooleanField(default=False)),
                 ("evento_escolaaqui", models.BooleanField(default=False)),
                 (
                     "codigo_uuid",
-                    models.UUIDField(default=uuid4, unique=True),
+                    models.UUIDField(
+                        db_default=django.contrib.postgres.functions.RandomUUID(),
+                        default=uuid4,
+                        unique=True,
+                    ),
                 ),
             ],
             options={"db_table": "evento_tipo"},
@@ -79,14 +87,20 @@ class Migration(migrations.Migration):
                 ("nome", models.CharField(max_length=200)),
                 (
                     "descricao",
-                    models.CharField(max_length=500, null=True),
+                    models.CharField(blank=True, max_length=500, null=True),
                 ),
                 ("data_inicio", models.DateField()),
                 ("data_fim", models.DateField(null=True)),
                 ("letivo", models.CharField(max_length=4)),
                 ("feriado_id", models.BigIntegerField(null=True)),
-                ("dre_id", models.CharField(max_length=20, null=True)),
-                ("ue_id", models.CharField(max_length=20, null=True)),
+                (
+                    "dre_id",
+                    models.CharField(blank=True, max_length=20, null=True),
+                ),
+                (
+                    "ue_id",
+                    models.CharField(blank=True, max_length=20, null=True),
+                ),
                 (
                     "criado_em",
                     models.DateTimeField(
@@ -95,17 +109,20 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "criado_por",
-                    models.CharField(max_length=200, null=True),
+                    models.CharField(blank=True, max_length=200, null=True),
                 ),
                 ("alterado_em", models.DateTimeField(null=True)),
                 (
                     "alterado_por",
-                    models.CharField(max_length=200, null=True),
+                    models.CharField(blank=True, max_length=200, null=True),
                 ),
-                ("criado_rf", models.CharField(max_length=100, null=True)),
+                (
+                    "criado_rf",
+                    models.CharField(blank=True, max_length=100, null=True),
+                ),
                 (
                     "alterado_rf",
-                    models.CharField(max_length=100, null=True),
+                    models.CharField(blank=True, max_length=100, null=True),
                 ),
                 (
                     "excluido",

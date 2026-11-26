@@ -45,8 +45,8 @@ class TestEvento(SimpleTestCase):
         self.assertTrue(campo.null)
         self.assertTrue(campo.unique)
 
-    def test_mapeia_textos_opcionais_como_vazios(self) -> None:
-        """Aceita textos vazios sem armazenar valores nulos."""
+    def test_mapeia_textos_opcionais(self) -> None:
+        """Aceita textos vazios ou nulos conforme a tabela existente."""
         for nome in ("descricao", "dre_id", "ue_id"):
             with self.subTest(nome=nome):
                 campo = cast(
@@ -54,7 +54,7 @@ class TestEvento(SimpleTestCase):
                     Evento._meta.get_field(nome),
                 )
                 self.assertIsInstance(campo, models.CharField)
-                self.assertFalse(campo.null)
+                self.assertTrue(campo.null)
                 self.assertTrue(campo.blank)
 
     def test_mapeia_tipo_evento_como_chave_estrangeira(self) -> None:
