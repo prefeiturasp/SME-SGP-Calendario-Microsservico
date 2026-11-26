@@ -1,5 +1,6 @@
 """Políticas de calendário anual e semestral."""
 
+from abc import ABC, abstractmethod
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from datetime import date
@@ -16,14 +17,34 @@ from apps.motor_dias_letivos.constants import (
 from apps.motor_dias_letivos.dominio.dados_calendario import Bimestre
 from apps.motor_dias_letivos.dominio.resultados import Violacao
 
+_SEMESTRES_NO_ANO = 2
+
 
 def _violacao(codigo: CodigoViolacao, **valores: object) -> Violacao:
+    """Cria a violação do código com a mensagem preenchida.
+
+    Args:
+        codigo: Código da violação.
+        **valores: Valores que preenchem os campos da mensagem.
+
+    Returns:
+        Violação com o código e a mensagem pronta.
+    """
     return Violacao(
         codigo=codigo, mensagem=MENSAGENS_VIOLACAO[codigo].format(**valores)
     )
 
 
 def _sobreposicao(anterior: Bimestre, posterior: Bimestre) -> Violacao:
+    """Cria a violação de bimestre sobreposto ao anterior.
+
+    Args:
+        anterior: Bimestre de número menor.
+        posterior: Bimestre que começa antes do fim do anterior.
+
+    Returns:
+        Violação de sobreposição com os números dos dois bimestres.
+    """
     return _violacao(
         CodigoViolacao.SOBREPOSICAO, n=posterior.numero, m=anterior.numero
     )
@@ -36,7 +57,7 @@ def bimestres_sobrepostos(
 
     Cada bimestre é comparado com o de número imediatamente menor entre os
     informados. Começar no mesmo dia em que o anterior termina é aceito,
-    como no legado. Números repetidos não são comparados entre si.
+    como no legado.
 
     Args:
         bimestres: Bimestres do calendário, em qualquer ordem.
@@ -53,8 +74,14 @@ def bimestres_sobrepostos(
     ]
 
 
-class PoliticaCalendario:
-    """Quantidade de bimestres, mínimo de dias e validação dos bimestres."""
+class PoliticaCalendario(ABC):
+    """Quantidade de bimestres, mínimo de dias e validação dos bimestres.
+
+    Attributes:
+        nome: Nome do período usado nas mensagens.
+        quantidade_bimestres: Quantidade exata de bimestres do calendário.
+        minimo_dias_letivos: Mínimo de dias letivos do calendário inteiro.
+    """
 
     nome: str
     quantidade_bimestres: int
@@ -132,7 +159,30 @@ class PoliticaCalendario:
             )
         return violacoes
 
+    @abstractmethod
+    def semestre_do_bimestre(
+        self, numero: int, semestre_do_tipo: int | None
+    ) -> int | None:
+        """Retorna o semestre em que o bimestre entra nos totais.
+
+        Args:
+            numero: Número do bimestre.
+            semestre_do_tipo: Semestre do tipo de calendário, quando há.
+
+        Returns:
+            Número do semestre; nulo quando não se aplica.
+        """
+
     def _fora_da_faixa(self, bimestres: Iterable[Bimestre]) -> list[Violacao]:
+        """Verifica os bimestres com número fora da faixa da política.
+
+        Args:
+            bimestres: Bimestres conferidos.
+
+        Returns:
+            Uma violação por bimestre com número fora de 1 até a
+            quantidade da política.
+        """
         return [
             _violacao(
                 CodigoViolacao.NUMERO_FORA_DA_FAIXA,
@@ -146,6 +196,16 @@ class PoliticaCalendario:
     def _datas_invalidas(
         bimestres: Sequence[Bimestre], ano_letivo: int
     ) -> list[Violacao]:
+        """Verifica as datas de início e fim dos bimestres.
+
+        Args:
+            bimestres: Bimestres conferidos.
+            ano_letivo: Ano letivo do tipo de calendário.
+
+        Returns:
+            Violações de início depois do fim e, em seguida, de datas fora
+            de 01/01 a 31/12 do ano letivo.
+        """
         primeiro_dia = date(ano_letivo, 1, 1)
         ultimo_dia = date(ano_letivo, 12, 31)
         invertidos = [
@@ -173,6 +233,21 @@ class PoliticaCalendarioAnual(PoliticaCalendario):
     quantidade_bimestres = 4
     minimo_dias_letivos = 200
 
+    def semestre_do_bimestre(
+        self, numero: int, semestre_do_tipo: int | None
+    ) -> int | None:
+        """Retorna o semestre do bimestre no calendário anual.
+
+        Args:
+            numero: Número do bimestre.
+            semestre_do_tipo: Não usado no calendário anual.
+
+        Returns:
+            1 para os bimestres 1 e 2; 2 para os bimestres 3 e 4.
+        """
+        bimestres_por_semestre = self.quantidade_bimestres // _SEMESTRES_NO_ANO
+        return (numero - 1) // bimestres_por_semestre + 1
+
 
 class PoliticaCalendarioSemestral(PoliticaCalendario):
     """Calendário semestral: 2 bimestres e mínimo de 100 dias letivos."""
@@ -180,6 +255,20 @@ class PoliticaCalendarioSemestral(PoliticaCalendario):
     nome = "semestral"
     quantidade_bimestres = 2
     minimo_dias_letivos = 100
+
+    def semestre_do_bimestre(
+        self, numero: int, semestre_do_tipo: int | None
+    ) -> int | None:
+        """Retorna o semestre do bimestre no calendário semestral.
+
+        Args:
+            numero: Não usado; os dois bimestres ficam no mesmo semestre.
+            semestre_do_tipo: Semestre do tipo de calendário.
+
+        Returns:
+            O semestre do tipo de calendário; nulo quando ele não tem.
+        """
+        return semestre_do_tipo
 
 
 _POLITICAS: dict[int, type[PoliticaCalendario]] = {

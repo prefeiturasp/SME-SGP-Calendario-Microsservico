@@ -8,6 +8,7 @@ from apps.core.constants import CodigoTipoEvento
 from apps.motor_dias_letivos.dominio.dados_calendario import FeriadoFixo
 from apps.motor_dias_letivos.dominio.feriados import (
     feriados_do_ano,
+    feriados_dos_anos,
     feriados_moveis,
 )
 from apps.motor_dias_letivos.tests.cenarios import (
@@ -26,7 +27,7 @@ class FeriadosMoveisTest(SimpleTestCase):
     """Confere os feriados calculados pela Páscoa."""
 
     def test_2025(self) -> None:
-        """Calcula os móveis de 2025, com Páscoa em 20/04."""
+        """Calcula os móveis de 2025."""
         self.assertEqual(
             datas(feriados_moveis(2025)),
             [
@@ -123,6 +124,13 @@ class FeriadosDoAnoTest(SimpleTestCase):
         feriados = feriados_do_ano(2026, [virada], ())
         self.assertIn(date(2026, 12, 31), feriados)
         self.assertNotIn(date(2027, 1, 2), feriados)
+
+    def test_feriados_de_varios_anos(self) -> None:
+        """Junta os feriados de cada ano informado."""
+        feriados = feriados_dos_anos({2026, 2027}, [], FERIADOS_FIXOS)
+        self.assertIn(date(2026, 12, 25), feriados)
+        self.assertIn(date(2027, 1, 1), feriados)
+        self.assertEqual(len(feriados), 18)
 
     def test_feriado_fixo_inexistente_no_ano(self) -> None:
         """Ignora 29/02 em ano que não é bissexto."""

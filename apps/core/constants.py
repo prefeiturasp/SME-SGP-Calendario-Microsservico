@@ -52,6 +52,13 @@ class LocalOcorrencia(IntEnum):
     TODOS = 5
 
 
+class TipoFeriado(IntEnum):
+    """Valores de ``feriado_calendario.tipo``."""
+
+    FIXO = 1
+    MOVEL = 2
+
+
 class CodigoTipoEvento(IntEnum):
     """Códigos de ``evento_tipo.codigo`` usados pelas regras."""
 
@@ -72,9 +79,9 @@ class CodigoTipoEvento(IntEnum):
     REPOSICAO_DO_DIA = 14
     REPOSICAO_NO_RECESSO = 15
     REUNIAO_PEDAGOGICA = 16
-    REUNIAO_APM = 17
-    REUNIAO_CONSELHO_ESCOLAR = 18
-    REUNIAO_RESPONSAVEIS = 19
+    REUNIAO_DE_APM = 17
+    REUNIAO_DE_CONSELHO_DE_ESCOLA = 18
+    REUNIAO_DE_RESPONSAVEIS = 19
     SONDAGEM = 20
     SUSPENSAO_ATIVIDADES = 21
     FORMACAO = 22

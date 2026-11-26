@@ -57,3 +57,8 @@ No SME-NovoSGP, as entidades do calendário ficam em
 - ``Evento``
 - ``EventoTipo``
 - ``FeriadoCalendario``
+
+.. toctree::
+   :maxdepth: 1
+
+   motor_dias_letivos
