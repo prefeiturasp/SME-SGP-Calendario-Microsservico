@@ -11,7 +11,7 @@ class Migration(migrations.Migration):
     initial = True
 
     dependencies = [
-        ("calendario", "0002_alter_modalidade_descricao_and_more"),
+        ("calendario", "0001_initial"),
     ]
 
     operations = [
