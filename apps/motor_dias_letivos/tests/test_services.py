@@ -31,7 +31,7 @@ CABECALHO_SME = {
     "total_dias_letivos": 216,
     "minimo_dias_letivos": 200,
     "dias_faltantes": 0,
-    "ultima_alteracao": "2026-01-02T10:00:00",
+    "ultima_alteracao": "2026-01-02T13:00:00+00:00",
 }
 
 

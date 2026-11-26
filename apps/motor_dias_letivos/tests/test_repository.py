@@ -1,6 +1,6 @@
 """Testes da leitura do calendário e da gravação da visão."""
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from unittest.mock import patch
 
@@ -203,12 +203,13 @@ class UltimaAlteracaoTest(SimpleTestCase):
         banco = BancoSimulado(
             alteracoes=[
                 (CRIADO_EM, None),
+                (datetime(2026, 3, 1, 11, 0, tzinfo=UTC), None),
                 (CRIADO_EM, datetime(2026, 3, 1, 8, 30)),
             ]
         )
         with patch(CONSULTAR, side_effect=banco):
             ultima = repository.ultima_alteracao(95, UE)
-        self.assertEqual(ultima, datetime(2026, 3, 1, 8, 30))
+        self.assertEqual(ultima, datetime(2026, 3, 1, 11, 30, tzinfo=UTC))
         self.assertEqual(
             banco.parametros[queries.SQL_ALTERACOES], [95, 95, 95, UE]
         )
@@ -225,7 +226,9 @@ class TravarVisaoTest(VisaoTestCase):
         self.assertIsNone(visao.ue_codigo)
         self.assertIsNone(visao.dre_codigo)
         self.assertEqual(visao.total_dias_letivos, 0)
-        self.assertEqual(visao.ultima_alteracao, CRIADO_EM)
+        self.assertEqual(
+            visao.ultima_alteracao, datetime(2026, 1, 2, 13, tzinfo=UTC)
+        )
         self.assertEqual(visao.criado_por, "Maria")
         self.assertEqual(visao.criado_rf, "1234567")
         self.assertIsNone(visao.alterado_em)
@@ -326,7 +329,8 @@ class GravarVisaoTest(VisaoTestCase):
             self.visao_id, False, resultado(*DIAS), SISTEMA
         )
         self.assertEqual(
-            cabecalho["ultima_alteracao"], datetime(2026, 3, 1, 8, 30)
+            cabecalho["ultima_alteracao"],
+            datetime(2026, 3, 1, 11, 30, tzinfo=UTC),
         )
 
     def test_regerar_reativa_visao_excluida(self) -> None:

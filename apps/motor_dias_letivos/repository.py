@@ -10,6 +10,7 @@ from django.db.models import QuerySet
 from apps.core.auditoria import UsuarioAuditoria
 from apps.core.constants import StatusEvento, TipoFeriado
 from apps.core.excecoes import ErroDominio
+from apps.core.libs.datas import datetime_em_utc
 from apps.motor_dias_letivos import queries
 from apps.motor_dias_letivos.constants import MENSAGENS_ERRO, CodigoErro
 from apps.motor_dias_letivos.dominio.dados_calendario import (
@@ -145,7 +146,7 @@ def ultima_alteracao(
         ue_codigo: Código da UE; nulo considera só os eventos da SME.
 
     Returns:
-        Data e hora mais recente.
+        Instante mais recente em UTC.
     """
     linhas = _consultar(
         queries.SQL_ALTERACOES,
@@ -156,10 +157,12 @@ def ultima_alteracao(
             ue_codigo,
         ],
     )
-    mais_recente: datetime = max(
-        valor for linha in linhas for valor in linha if valor is not None
+    return max(
+        datetime_em_utc(valor)
+        for linha in linhas
+        for valor in linha
+        if valor is not None
     )
-    return mais_recente
 
 
 def _dre_da_ue(ue_codigo: str) -> str | None:
