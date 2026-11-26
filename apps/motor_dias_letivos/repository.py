@@ -1,11 +1,13 @@
-"""Leitura de um calendário completo do banco."""
+"""Leitura do calendário e gravação da visão de dias letivos no banco."""
 
 from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Any
 
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
+from django.db.models import QuerySet
 
+from apps.core.auditoria import UsuarioAuditoria
 from apps.core.constants import StatusEvento, TipoFeriado
 from apps.core.excecoes import ErroDominio
 from apps.motor_dias_letivos import queries
@@ -17,6 +19,11 @@ from apps.motor_dias_letivos.dominio.dados_calendario import (
     FeriadoFixo,
     TipoCalendario,
 )
+from apps.motor_dias_letivos.dominio.resultados import (
+    ResultadoCalendario,
+    ResultadoDia,
+)
+from apps.motor_dias_letivos.models import VisaoCalendario, VisaoCalendarioDia
 
 _FERIADO_FIXO = str(TipoFeriado.FIXO.value)
 
@@ -36,7 +43,19 @@ def _para_data(valor: date) -> date:
     return valor.date() if isinstance(valor, datetime) else valor
 
 
-def _tipo_calendario(tipo_calendario_id: int) -> TipoCalendario:
+def obter_tipo_calendario(tipo_calendario_id: int) -> TipoCalendario:
+    """Retorna o tipo de calendário que não foi excluído.
+
+    Args:
+        tipo_calendario_id: Id do tipo de calendário.
+
+    Returns:
+        Ano, período, modalidade e semestre do tipo.
+
+    Raises:
+        ErroDominio: ``CALENDARIO_NAO_ENCONTRADO`` se o tipo não existe ou
+            foi excluído.
+    """
     linhas = _consultar(queries.SQL_TIPO_CALENDARIO, [tipo_calendario_id])
     if not linhas:
         codigo = CodigoErro.CALENDARIO_NAO_ENCONTRADO
@@ -108,9 +127,243 @@ def montar_calendario(
             foi excluído.
     """
     return Calendario(
-        tipo=_tipo_calendario(tipo_calendario_id),
+        tipo=obter_tipo_calendario(tipo_calendario_id),
         ue_codigo=ue_codigo,
         bimestres=_bimestres(tipo_calendario_id),
         eventos=_eventos(tipo_calendario_id, ue_codigo),
         feriados_fixos=_feriados_fixos(),
     )
+
+
+def ultima_alteracao(
+    tipo_calendario_id: int, ue_codigo: str | None
+) -> datetime:
+    """Retorna a última criação ou alteração dos dados lidos pela visão.
+
+    Args:
+        tipo_calendario_id: Id de um tipo de calendário existente.
+        ue_codigo: Código da UE; nulo considera só os eventos da SME.
+
+    Returns:
+        Data e hora mais recente.
+    """
+    linhas = _consultar(
+        queries.SQL_ALTERACOES,
+        [
+            tipo_calendario_id,
+            tipo_calendario_id,
+            tipo_calendario_id,
+            ue_codigo,
+        ],
+    )
+    mais_recente: datetime = max(
+        valor for linha in linhas for valor in linha if valor is not None
+    )
+    return mais_recente
+
+
+def _dre_da_ue(ue_codigo: str) -> str | None:
+    """Retorna a DRE da UE.
+
+    Args:
+        ue_codigo: Código da UE.
+
+    Returns:
+        DRE do evento mais recente da UE; nula se a UE não tem evento com
+        DRE.
+    """
+    linhas = _consultar(queries.SQL_DRE_DA_UE, [ue_codigo])
+    return linhas[0][0] if linhas else None
+
+
+def _visoes(
+    tipo_calendario_id: int, ue_codigo: str | None
+) -> QuerySet[VisaoCalendario]:
+    """Filtra a visão do calendário.
+
+    Args:
+        tipo_calendario_id: Id do tipo de calendário.
+        ue_codigo: Código da UE; nulo filtra a visão da SME.
+
+    Returns:
+        Consulta com no máximo uma visão, inclusive a marcada como excluída.
+    """
+    return VisaoCalendario.objects.filter(
+        tipo_calendario_id=tipo_calendario_id, ue_codigo=ue_codigo
+    )
+
+
+def _existe_visao(tipo_calendario_id: int, ue_codigo: str | None) -> bool:
+    """Verifica se o escopo já tem a linha da visão.
+
+    Args:
+        tipo_calendario_id: Id do tipo de calendário.
+        ue_codigo: Código da UE; nulo indica a visão da SME.
+
+    Returns:
+        True quando a linha existe, mesmo marcada como excluída.
+    """
+    return _visoes(tipo_calendario_id, ue_codigo).exists()
+
+
+def _criar_visao(
+    tipo_calendario_id: int,
+    ue_codigo: str | None,
+    usuario: UsuarioAuditoria,
+) -> bool:
+    """Cria a linha da visão do calendário.
+
+    Args:
+        tipo_calendario_id: Id do tipo de calendário.
+        ue_codigo: Código da UE; nulo cria a visão da SME.
+        usuario: Quem pediu a geração.
+
+    Returns:
+        True quando a linha foi criada; False quando outra geração a criou
+        no mesmo instante.
+    """
+    visao = VisaoCalendario(
+        tipo_calendario_id=tipo_calendario_id,
+        ue_codigo=ue_codigo,
+        dre_codigo=_dre_da_ue(ue_codigo) if ue_codigo else None,
+        total_dias_letivos=0,
+        minimo_dias_letivos=0,
+        dias_faltantes=0,
+        ultima_alteracao=ultima_alteracao(tipo_calendario_id, ue_codigo),
+    )
+    visao.marcar_criacao(usuario)
+    try:
+        with transaction.atomic():
+            visao.save()
+    except IntegrityError:
+        return False
+    return True
+
+
+def travar_visao(
+    tipo_calendario_id: int,
+    ue_codigo: str | None,
+    usuario: UsuarioAuditoria,
+) -> tuple[int, bool]:
+    """Cria a linha da visão, se preciso.
+
+    Args:
+        tipo_calendario_id: Id de um tipo de calendário existente.
+        ue_codigo: Código da UE; nulo indica a visão da SME.
+        usuario: Quem pediu a geração, gravado se a linha for criada.
+
+    Returns:
+        Id da visão e se ela foi criada agora.
+    """
+    criada = False
+    if not _existe_visao(tipo_calendario_id, ue_codigo):
+        criada = _criar_visao(tipo_calendario_id, ue_codigo, usuario)
+    visao = _visoes(tipo_calendario_id, ue_codigo).select_for_update().get()
+    return visao.id, criada
+
+
+def _cabecalho(visao: VisaoCalendario) -> dict[str, Any]:
+    """Monta o cabeçalho devolvido pela gravação e pela leitura.
+
+    Args:
+        visao: Visão gravada.
+
+    Returns:
+        Escopo, totais, mínimo, dias que faltam e última alteração.
+    """
+    return {
+        "tipo_calendario_id": visao.tipo_calendario_id,
+        "ue_codigo": visao.ue_codigo,
+        "total_dias_letivos": visao.total_dias_letivos,
+        "minimo_dias_letivos": visao.minimo_dias_letivos,
+        "dias_faltantes": visao.dias_faltantes,
+        "ultima_alteracao": visao.ultima_alteracao,
+    }
+
+
+def gravar_visao(
+    visao_id: int,
+    criada: bool,
+    resultado: ResultadoCalendario,
+    usuario: UsuarioAuditoria,
+) -> dict[str, Any]:
+    """Substitui os dias e os totais da visão travada.
+
+    Args:
+        visao_id: Id devolvido por ``travar_visao``.
+        criada: Se a visão foi criada nesta geração; senão, a alteração é
+            registrada na auditoria.
+        resultado: Classificação do calendário.
+        usuario: Quem pediu a geração.
+
+    Returns:
+        Cabeçalho gravado.
+    """
+    visao = VisaoCalendario.objects.get(id=visao_id)
+    visao.dias.all().delete()
+    VisaoCalendarioDia.objects.bulk_create(
+        VisaoCalendarioDia(
+            visao_calendario=visao,
+            data=dia.data,
+            dia_letivo=dia.dia_letivo,
+            motivo=dia.motivo,
+            evento_id=dia.evento_id,
+            bimestre=dia.bimestre,
+            aviso=dia.aviso,
+        )
+        for dia in resultado.dias
+    )
+    visao.total_dias_letivos = resultado.total
+    visao.minimo_dias_letivos = resultado.minimo
+    visao.dias_faltantes = resultado.dias_faltantes
+    visao.ultima_alteracao = ultima_alteracao(
+        visao.tipo_calendario_id, visao.ue_codigo
+    )
+    visao.excluido = False
+    if not criada:
+        visao.marcar_alteracao(usuario)
+    visao.save()
+    return _cabecalho(visao)
+
+
+def ler_visao(
+    tipo_calendario_id: int, ue_codigo: str | None
+) -> tuple[dict[str, Any], tuple[ResultadoDia, ...]] | None:
+    """Lê a visão gravada, sem recalcular.
+
+    Args:
+        tipo_calendario_id: Id do tipo de calendário.
+        ue_codigo: Código da UE; nulo lê a visão da SME.
+
+    Returns:
+        Cabeçalho e dias em ordem de data; nulo se a visão não existe ou
+        está marcada como excluída.
+    """
+    visao = (
+        _visoes(tipo_calendario_id, ue_codigo).exclude(excluido=True).first()
+    )
+    if visao is None:
+        return None
+    dias = tuple(
+        ResultadoDia(
+            data=dia.data,
+            dia_letivo=dia.dia_letivo,
+            motivo=dia.motivo,
+            evento_id=dia.evento_id,
+            bimestre=dia.bimestre,
+            aviso=dia.aviso,
+        )
+        for dia in visao.dias.order_by("data")
+    )
+    return _cabecalho(visao), dias
+
+
+def ues_com_visao(tipo_calendario_id: int) -> list[str]:
+    """Lista as UEs que têm visão gravada e não excluída, em ordem."""
+    codigos = (
+        VisaoCalendario.objects.filter(tipo_calendario_id=tipo_calendario_id)
+        .exclude(excluido=True)
+        .order_by("ue_codigo")
+        .values_list("ue_codigo", flat=True)
+    )
+    return [codigo for codigo in codigos if codigo is not None]
