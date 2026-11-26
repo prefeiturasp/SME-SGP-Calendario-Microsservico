@@ -9,6 +9,7 @@ from apps.core.serializers import (
     RespostaPaginadaSerializer,
 )
 from apps.eventos.constants import (
+    TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE,
     TAMANHO_MAXIMO_TIPO_EVENTO_DESCRICAO,
     TIPO_EVENTO_LETIVO,
     TIPO_EVENTO_LOCAL_OCORRENCIA_CHOICES,
@@ -35,8 +36,8 @@ def _mensagens_erro(obrigatorio: str, **outras: str) -> dict[str, Any]:
     }
 
 
-class TipoCalendarioItemListaSerializer(serializers.ModelSerializer):
-    """Campos de um tipo de calendário na listagem."""
+class TipoEventoItemListaSerializer(serializers.ModelSerializer):
+    """Campos de um tipo de evento na listagem."""
 
     possui_eventos = serializers.BooleanField(
         help_text="Indica se o tipo de evento está associado a evento(s).",
@@ -67,7 +68,7 @@ class TipoCalendarioItemListaSerializer(serializers.ModelSerializer):
         ]
 
 
-class TipoCalendarioFiltroSerializer(FiltroPaginacaoSerializer):
+class TipoEventoFiltroSerializer(FiltroPaginacaoSerializer):
     """Formato do filtro de listagem de tipos de evento."""
 
     descricao = serializers.CharField(
@@ -84,13 +85,13 @@ class TipoCalendarioFiltroSerializer(FiltroPaginacaoSerializer):
     )
 
 
-class TipoCalendarioListaSerializer(RespostaPaginadaSerializer):
+class TipoEventoListaSerializer(RespostaPaginadaSerializer):
     """Formato da resposta de listagem de tipos de evento."""
 
-    itens = TipoCalendarioItemListaSerializer(many=True)  # type: ignore[assignment]
+    itens = TipoEventoItemListaSerializer(many=True)  # type: ignore[assignment]
 
 
-class TipoCalendarioCriarSerializer(serializers.ModelSerializer):
+class TipoEventoCadastroSerializer(serializers.Serializer):
     """Formato de criação de um tipo de evento."""
 
     descricao = serializers.CharField(
@@ -113,7 +114,7 @@ class TipoCalendarioCriarSerializer(serializers.ModelSerializer):
             "O Local de Ocorrência é obrigatório.",
             invalid_choice="O Local de Ocorrência informado é inválido.",
         ),
-        help_text="Código do local de ocorrência do tipo de calendário.",
+        help_text="Código do local de ocorrência do tipo de evento.",
     )
     letivo = serializers.ChoiceField(
         choices=TIPO_EVENTO_LETIVO,
@@ -121,7 +122,7 @@ class TipoCalendarioCriarSerializer(serializers.ModelSerializer):
             "O Letivo é obrigatório.",
             invalid_choice="O Letivo informado é inválido.",
         ),
-        help_text="Código do letivo do tipo de calendário.",
+        help_text="Código do letivo do tipo de evento.",
     )
     concomitancia = serializers.BooleanField(
         error_messages=_mensagens_erro(
@@ -129,7 +130,7 @@ class TipoCalendarioCriarSerializer(serializers.ModelSerializer):
             invalid="O campo Concomitância deve ser verdadeiro ou falso.",
         ),
         help_text="Indica se o tipo de evento pode ocorrer ao mesmo "
-        "tempo que outros eventos no calendário",
+        "tempo que outros eventos no calendário.",
     )
     tipo_data = serializers.ChoiceField(
         choices=TIPO_EVENTO_TIPO_DATA,
@@ -137,14 +138,14 @@ class TipoCalendarioCriarSerializer(serializers.ModelSerializer):
             "O Tipo de Data é obrigatório.",
             invalid_choice="O Tipo de Data informado é inválido.",
         ),
-        help_text="Código do tipo de data do tipo de calendário.",
+        help_text="Código do tipo de data do tipo de evento.",
     )
     dependencia = serializers.BooleanField(
         error_messages=_mensagens_erro(
             "O campo Concomitância é obrigatório",
             invalid="O campo Concomitância deve ser verdadeiro ou falso.",
         ),
-        help_text="Campo de dependência do tipo de calendário.",
+        help_text="Campo de dependência do tipo de evento.",
     )
     ativo = serializers.BooleanField(
         error_messages=_mensagens_erro(
@@ -155,12 +156,16 @@ class TipoCalendarioCriarSerializer(serializers.ModelSerializer):
     )
 
 
-class TipoCalendarioExcluirSerializer(serializers.Serializer):
+class TipoEventoExcluirSerializer(serializers.Serializer):
     """Formato de exclusão de tipos de evento."""
 
     codigos_uuid = serializers.ListField(
         child=serializers.UUIDField(),
+        allow_empty=False,
+        max_length=TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE,
         help_text=(
-            "Lista de códigos UUID dos tipos de evento a serem excluídos."
+            "Lista de códigos UUID dos tipos de evento a serem excluídos "
+            f"(máximo de {TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE})."
         ),
+        required=True,
     )

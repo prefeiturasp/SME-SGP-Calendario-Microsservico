@@ -2,21 +2,26 @@
 
 from rest_framework import serializers
 
+from apps.core.constants import (
+    PAGINA_PADRAO_PAGINACAO,
+    QUANTIDADE_REGISTROS_MAXIMO,
+    QUANTIDADE_REGISTROS_PADRAO,
+)
+
 
 class FiltroPaginacaoSerializer(serializers.Serializer):
     """Formato genérico de um filtro de paginação."""
 
     tamanho_pagina = serializers.IntegerField(
-        required=False,
         min_value=1,
-        default=10,
-        help_text="Quantidade máxima de itens da página.",
+        max_value=QUANTIDADE_REGISTROS_MAXIMO,
+        default=QUANTIDADE_REGISTROS_PADRAO,
+        help_text="Quantidade de registros por página.",
     )
     pagina_atual = serializers.IntegerField(
-        required=False,
-        min_value=0,
-        default=0,
-        help_text="Número da página atual.",
+        min_value=1,
+        default=PAGINA_PADRAO_PAGINACAO,
+        help_text="Número da página, inciado em 1.",
     )
 
 

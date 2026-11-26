@@ -3,8 +3,8 @@
 from django.urls import URLPattern, path
 
 from apps.eventos.api.views import (
+    TipoEventoDetalheView,
     TiposDeEventoExcluirView,
-    TiposDeEventoListaView,
     TiposDeEventoView,
 )
 
@@ -15,13 +15,13 @@ urlpatterns: list[URLPattern] = [
         name="tipos-de-evento",
     ),
     path(
-        "tipos-de-evento/listar/",
-        TiposDeEventoListaView.as_view(),
-        name="tipos-de-evento-lista",
-    ),
-    path(
         "tipos-de-evento/excluir/",
         TiposDeEventoExcluirView.as_view(),
         name="tipos-de-evento-excluir",
+    ),
+    path(
+        "tipos-de-evento/<str:codigo_uuid>/",
+        TipoEventoDetalheView.as_view(),
+        name="tipos-de-evento-detalhe",
     ),
 ]
