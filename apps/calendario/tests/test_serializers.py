@@ -2,7 +2,6 @@
 
 from datetime import datetime
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from django.test import SimpleTestCase
 
@@ -14,7 +13,6 @@ from apps.calendario.serializers import (
     TipoCalendarioItemSerializer,
 )
 
-FUSO = ZoneInfo("America/Sao_Paulo")
 CODIGO_TIPO = "e7412d9c-e17d-481a-9726-c1a531f42a3f"
 CODIGO_MODALIDADE = "3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 
@@ -39,7 +37,7 @@ def montar_tipo_calendario(**alteracoes: object) -> dict[str, object]:
         "modalidade_id": 1,
         "modalidade_codigo_uuid": UUID(CODIGO_MODALIDADE),
         "periodo": 1,
-        "criado_em": datetime(2026, 1, 10, 9, 30, tzinfo=FUSO),
+        "criado_em": datetime(2026, 1, 10, 9, 30),
         "criado_por": "Sistema",
         "criado_rf": "0",
         "alterado_em": None,
@@ -142,7 +140,7 @@ class TipoCalendarioDetalheSerializerTest(SimpleTestCase):
         """Acrescenta a auditoria e o ``possui_eventos`` aos campos."""
         tipo = montar_tipo_calendario(
             possui_eventos=True,
-            alterado_em=datetime(2026, 2, 1, 14, 0, tzinfo=FUSO),
+            alterado_em=datetime(2026, 2, 1, 14, 0),
             alterado_por="Usuário",
             alterado_rf="1234567",
         )
@@ -162,10 +160,10 @@ class TipoCalendarioDetalheSerializerTest(SimpleTestCase):
                 "migrado": False,
                 "situacao": True,
                 "possui_eventos": True,
-                "criado_em": "2026-01-10T09:30:00-03:00",
+                "criado_em": "2026-01-10T09:30:00",
                 "criado_por": "Sistema",
                 "criado_rf": "0",
-                "alterado_em": "2026-02-01T14:00:00-03:00",
+                "alterado_em": "2026-02-01T14:00:00",
                 "alterado_por": "Usuário",
                 "alterado_rf": "1234567",
             },

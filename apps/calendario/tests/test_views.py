@@ -3,7 +3,6 @@
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from django.test import SimpleTestCase
 from django.urls import reverse
@@ -36,7 +35,6 @@ _URL_DETALHE = f"/api/v1/calendarios/tipos/{_CODIGO_TIPO}"
 _URL_MODALIDADES = "/api/v1/calendarios/modalidades"
 _SERVICO = "apps.calendario.api.views.ServicoTipoCalendario"
 _SERVICO_MODALIDADE = "apps.calendario.api.views.ServicoModalidade"
-_FUSO = ZoneInfo("America/Sao_Paulo")
 
 
 def _tipo_calendario(**alteracoes: object) -> dict[str, object]:
@@ -59,7 +57,7 @@ def _tipo_calendario(**alteracoes: object) -> dict[str, object]:
         "modalidade_id": 1,
         "modalidade_codigo_uuid": UUID(_CODIGO_MODALIDADE),
         "periodo": 1,
-        "criado_em": datetime(2026, 1, 5, 8, 0, tzinfo=_FUSO),
+        "criado_em": datetime(2026, 1, 5, 8, 0),
         "criado_por": "Sistema",
         "criado_rf": "0",
         "alterado_em": None,
@@ -106,7 +104,7 @@ def _detalhe_esperado(**alteracoes: object) -> dict[str, object]:
     """
     detalhe = _item_esperado(
         possui_eventos=False,
-        criado_em="2026-01-05T08:00:00-03:00",
+        criado_em="2026-01-05T08:00:00",
         criado_por="Sistema",
         criado_rf="0",
         alterado_em=None,
@@ -426,7 +424,7 @@ class TestTipoCalendarioDetalheViewAlterar(SimpleTestCase):
             nome="Calendário anual 2026",
             situacao=False,
             possui_eventos=True,
-            alterado_em=datetime(2026, 11, 23, 10, 0, tzinfo=_FUSO),
+            alterado_em=datetime(2026, 11, 23, 10, 0),
             alterado_por="Sistema",
             alterado_rf="0",
         )
@@ -440,7 +438,7 @@ class TestTipoCalendarioDetalheViewAlterar(SimpleTestCase):
                 nome="Calendário anual 2026",
                 situacao=False,
                 possui_eventos=True,
-                alterado_em="2026-11-23T10:00:00-03:00",
+                alterado_em="2026-11-23T10:00:00",
                 alterado_por="Sistema",
                 alterado_rf="0",
             ),
