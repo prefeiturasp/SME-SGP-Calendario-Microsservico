@@ -11,6 +11,7 @@ from apps.motor_dias_letivos.dominio.classificacao_dias import (
     Efeito,
     classificar_calendario,
     efeito_do_evento,
+    somar_totais,
 )
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Bimestre,
@@ -599,3 +600,14 @@ class TotaisTest(SimpleTestCase):
         )
         cal = replace(calendario(), tipo=tipo)
         self.assertEqual(resultado(cal).por_semestre, {})
+
+
+class SomarTotaisTest(SimpleTestCase):
+    """Confere a soma dos totais a partir dos dias já classificados."""
+
+    def test_mesmos_totais_da_classificacao(self) -> None:
+        """Soma igual à classificação, usando só os dias e o tipo."""
+        classificado = resultado(calendario(letivo(SABADO, id=1)))
+        self.assertEqual(
+            somar_totais(classificado.dias, calendario().tipo), classificado
+        )

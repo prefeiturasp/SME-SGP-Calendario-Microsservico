@@ -11,12 +11,10 @@ from apps.motor_dias_letivos.dominio.dados_calendario import (
     Bimestre,
     Calendario,
     Evento,
+    TipoCalendario,
 )
 from apps.motor_dias_letivos.dominio.feriados import feriados_dos_anos
-from apps.motor_dias_letivos.dominio.politicas_calendario import (
-    PoliticaCalendario,
-    obter_politica,
-)
+from apps.motor_dias_letivos.dominio.politicas_calendario import obter_politica
 from apps.motor_dias_letivos.dominio.resultados import (
     ResultadoCalendario,
     ResultadoDia,
@@ -341,27 +339,29 @@ def _bimestre_do_dia(bimestres: Sequence[Bimestre], dia: date) -> int | None:
     )
 
 
-def _totais(
-    dias: Sequence[ResultadoDia],
-    calendario: Calendario,
-    politica: PoliticaCalendario,
+def somar_totais(
+    dias: Sequence[ResultadoDia], tipo: TipoCalendario
 ) -> ResultadoCalendario:
-    """Soma os dias letivos e calcula os dias que faltam.
+    """Soma os dias letivos já classificados de um calendário.
 
     Args:
-        dias: Decisões de todas as datas do calendário.
-        calendario: Calendário com os bimestres e o semestre do tipo.
-        politica: Política com o mínimo de dias letivos.
+        dias: Decisões das datas, em ordem.
+        tipo: Tipo do calendário, que define a política e o semestre.
 
     Returns:
-        Totais por mês, bimestre, semestre e ano, com o mínimo e os dias
-        que faltam para atingi-lo.
+        Os dias com os totais por mês, bimestre, semestre e ano, o mínimo
+        e os dias que faltam para atingi-lo.
+
+    Raises:
+        ErroDominio: ``PERIODO_SEM_POLITICA`` se o período do tipo de
+            calendário não tem política.
     """
+    politica = obter_politica(tipo.periodo)
     por_mes = {(dia.data.year, dia.data.month): 0 for dia in dias}
-    numeros = sorted({bimestre.numero for bimestre in calendario.bimestres})
+    numeros = sorted({d.bimestre for d in dias if d.bimestre is not None})
     por_bimestre = dict.fromkeys(numeros, 0)
     semestres = {
-        numero: politica.semestre_do_bimestre(numero, calendario.tipo.semestre)
+        numero: politica.semestre_do_bimestre(numero, tipo.semestre)
         for numero in numeros
     }
     por_semestre = {
@@ -406,7 +406,6 @@ def classificar_calendario(calendario: Calendario) -> ResultadoCalendario:
         ErroDominio: ``PERIODO_SEM_POLITICA`` se o período do tipo de
             calendário não tem política.
     """
-    politica = obter_politica(calendario.tipo.periodo)
     janela = _janela(calendario)
     eventos = _eventos_do_escopo(calendario)
     feriados = feriados_dos_anos(
@@ -429,4 +428,4 @@ def classificar_calendario(calendario: Calendario) -> ResultadoCalendario:
         )
         for dia in janela
     ]
-    return _totais(dias, calendario, politica)
+    return somar_totais(dias, calendario.tipo)

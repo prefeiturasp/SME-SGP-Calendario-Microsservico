@@ -43,3 +43,27 @@ SQL_FERIADOS_FIXOS = """
        AND NOT excluido
      ORDER BY data_feriado
 """
+
+SQL_ALTERACOES = """
+    SELECT criado_em, alterado_em
+      FROM tipo_calendario
+     WHERE id = %s
+     UNION ALL
+    SELECT criado_em, alterado_em
+      FROM periodo_escolar
+     WHERE tipo_calendario_id = %s
+     UNION ALL
+    SELECT criado_em, alterado_em
+      FROM evento
+     WHERE tipo_calendario_id = %s
+       AND ((dre_id IS NULL AND ue_id IS NULL) OR ue_id = %s)
+"""
+
+SQL_DRE_DA_UE = """
+    SELECT dre_id
+      FROM evento
+     WHERE ue_id = %s
+       AND dre_id IS NOT NULL
+     ORDER BY id DESC
+     LIMIT 1
+"""
