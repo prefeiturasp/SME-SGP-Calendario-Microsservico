@@ -1,6 +1,6 @@
 """Serializers do app eventos: validam entrada e formatam saída."""
 
-from typing import Any
+from typing import Any, Final
 
 from rest_framework import serializers
 
@@ -23,6 +23,9 @@ from apps.eventos.constants import (
 from apps.eventos.models import EventoTipo
 
 TAMANHO_MAXIMO_CODIGO = 20
+AJUDA_TIPO_EVENTO: Final = "Tipo do evento."
+AJUDA_CALENDARIO: Final = "Calendário."
+AJUDA_NOME_EVENTO: Final = "Nome do evento."
 
 
 class FiltroEventoSerializer(FiltroPaginacaoSerializer):
@@ -42,7 +45,7 @@ class FiltroEventoSerializer(FiltroPaginacaoSerializer):
         help_text="Código da UE; usado junto com a DRE.",
     )
     tipo_evento_id = serializers.IntegerField(
-        required=False, help_text="Tipo do evento."
+        required=False, help_text=AJUDA_TIPO_EVENTO
     )
     nome_evento = serializers.CharField(
         required=False,
@@ -92,9 +95,9 @@ class EventoListaSerializer(serializers.Serializer):
     """Evento como aparece na lista."""
 
     id = serializers.IntegerField(help_text="Identificador do evento.")
-    tipo_calendario_id = serializers.IntegerField(help_text="Calendário.")
-    nome = serializers.CharField(help_text="Nome do evento.")
-    tipo_evento = EventoTipoResumoSerializer(help_text="Tipo do evento.")
+    tipo_calendario_id = serializers.IntegerField(help_text=AJUDA_CALENDARIO)
+    nome = serializers.CharField(help_text=AJUDA_NOME_EVENTO)
+    tipo_evento = EventoTipoResumoSerializer(help_text=AJUDA_TIPO_EVENTO)
     dre_id = serializers.CharField(
         allow_null=True, help_text="Código da DRE; nulo para toda a rede."
     )
@@ -141,7 +144,7 @@ class EventoDetalheSerializer(serializers.Serializer):
     """Evento com todos os dados e os bimestres vinculados."""
 
     id = serializers.IntegerField(help_text="Identificador do evento.")
-    nome = serializers.CharField(help_text="Nome do evento.")
+    nome = serializers.CharField(help_text=AJUDA_NOME_EVENTO)
     descricao = serializers.CharField(
         allow_null=True, help_text="Descrição do evento."
     )
@@ -156,8 +159,8 @@ class EventoDetalheSerializer(serializers.Serializer):
     feriado_id = serializers.IntegerField(
         allow_null=True, help_text="Feriado do evento, quando há."
     )
-    tipo_calendario_id = serializers.IntegerField(help_text="Calendário.")
-    tipo_evento_id = serializers.IntegerField(help_text="Tipo do evento.")
+    tipo_calendario_id = serializers.IntegerField(help_text=AJUDA_CALENDARIO)
+    tipo_evento_id = serializers.IntegerField(help_text=AJUDA_TIPO_EVENTO)
     dre_id = serializers.CharField(
         allow_null=True, help_text="Código da DRE; nulo para toda a rede."
     )
@@ -286,10 +289,10 @@ class CopiaCalendarioSerializer(serializers.Serializer):
 class EventoEntradaSerializer(serializers.Serializer):
     """Dados para cadastrar ou alterar um evento."""
 
-    tipo_calendario_id = serializers.IntegerField(help_text="Calendário.")
-    tipo_evento_id = serializers.IntegerField(help_text="Tipo do evento.")
+    tipo_calendario_id = serializers.IntegerField(help_text=AJUDA_CALENDARIO)
+    tipo_evento_id = serializers.IntegerField(help_text=AJUDA_TIPO_EVENTO)
     nome = serializers.CharField(
-        max_length=TAMANHO_MAXIMO_NOME, help_text="Nome do evento."
+        max_length=TAMANHO_MAXIMO_NOME, help_text=AJUDA_NOME_EVENTO
     )
     descricao = serializers.CharField(
         required=False,

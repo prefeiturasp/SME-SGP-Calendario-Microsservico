@@ -4,7 +4,6 @@ Orquestra os repositórios. Não importa do DRF nem do HTTP do Django.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
 from datetime import date
 from typing import Any
 from uuid import uuid4
@@ -715,9 +714,12 @@ class ServicoEvento:
         )
         if evento_id is None:
             return calendario
-        return replace(
-            calendario,
+        return Calendario(
+            tipo=calendario.tipo,
+            ue_codigo=calendario.ue_codigo,
+            bimestres=calendario.bimestres,
             eventos=tuple(e for e in calendario.eventos if e.id != evento_id),
+            feriados_fixos=calendario.feriados_fixos,
         )
 
     def _validar_no_motor(
