@@ -253,7 +253,8 @@ class ServicoTipoEvento:
         """
         dados_atualizacao = dict(dados)
         if possui_eventos:
-            dados_atualizacao.update(
-                **registro_atual, ativo=dados_atualizacao.get("ativo")
-            )
+            dados_atualizacao = {
+                **registro_atual,
+                "ativo": dados_atualizacao.get("ativo"),
+            }
         return dados_atualizacao

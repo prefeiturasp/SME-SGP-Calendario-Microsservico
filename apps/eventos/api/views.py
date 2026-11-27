@@ -190,11 +190,12 @@ class TiposDeEventoView(APIView):
         numero_pagina = serializer.validated_data.get("pagina_atual")
         numero_registros = serializer.validated_data.get("tamanho_pagina")
 
-        dados = ServicoTipoEvento().listar(
-            pagina_atual=numero_pagina - 1,
-            tamanho_pagina=numero_registros,
-            filtros=filtros_listagem,
-        )
+        with _traduzir_erro_do_servico():
+            dados = ServicoTipoEvento().listar(
+                pagina_atual=numero_pagina - 1,
+                tamanho_pagina=numero_registros,
+                filtros=filtros_listagem,
+            )
 
         itens = TipoEventoItemListaSerializer(dados["itens"], many=True).data
         resposta = TipoEventoListaSerializer(
