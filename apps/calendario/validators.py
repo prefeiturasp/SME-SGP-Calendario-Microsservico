@@ -88,6 +88,10 @@ class ValidadorTipoCalendario:
                 MENSAGEM_UUID_INVALIDO,
             ) from erro
 
+    def validar_codigos_uuid(self, valores: list[object]) -> list[UUID]:
+        """Valida UUIDs usados para identificar tipos de calendário."""
+        return [self.validar_codigo_uuid(valor) for valor in valores]
+
     def validar(
         self,
         dados: Mapping[str, object],

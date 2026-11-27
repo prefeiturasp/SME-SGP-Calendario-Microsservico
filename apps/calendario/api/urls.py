@@ -5,6 +5,7 @@ from django.urls import path
 from apps.calendario.api.views import (
     ModalidadesView,
     TipoCalendarioDetalheView,
+    TiposCalendarioExcluirView,
     TiposCalendarioView,
 )
 
@@ -13,6 +14,11 @@ urlpatterns = [
         "tipos",
         TiposCalendarioView.as_view(),
         name="tipo-calendario-lista",
+    ),
+    path(
+        "tipos/excluir",
+        TiposCalendarioExcluirView.as_view(),
+        name="tipo-calendario-excluir",
     ),
     path(
         "tipos/<uuid:codigo_uuid>",

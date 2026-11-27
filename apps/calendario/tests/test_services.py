@@ -487,6 +487,30 @@ class TestServicoTipoCalendarioExcluir(SimpleTestCase):
         )
         self.repositorio.possui_eventos.assert_not_called()
 
+    def test_exclui_lista_de_tipos_sem_eventos(self) -> None:
+        """Delega a exclusão dos UUIDs validados ao repository."""
+        usuario = UsuarioAuditoria(nome="Maria", rf="1234567")
+        self.repositorio.possui_eventos_por_uuids.return_value = False
+        self.repositorio.excluir_por_uuids.return_value = 1
+
+        resultado = self.servico.excluir_por_codigos_uuid(
+            [str(UUID_TIPO)], usuario
+        )
+
+        self.assertEqual(resultado, 1)
+        self.repositorio.excluir_por_uuids.assert_called_once_with(
+            [UUID_TIPO], usuario
+        )
+
+    def test_bloqueia_lista_quando_algum_tipo_possui_eventos(self) -> None:
+        """Recusa todo o lote diante de qualquer evento vinculado."""
+        self.repositorio.possui_eventos_por_uuids.return_value = True
+
+        with self.assertRaises(TipoCalendarioError):
+            self.servico.excluir_por_codigos_uuid([UUID_TIPO])
+
+        self.repositorio.excluir_por_uuids.assert_not_called()
+
 
 class TestServicoModalidade(SimpleTestCase):
     """Valida a listagem de modalidades de ensino."""

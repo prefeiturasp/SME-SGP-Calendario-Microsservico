@@ -27,11 +27,13 @@ from apps.calendario.erros import (
     CODIGO_MODALIDADE_INVALIDA,
     CODIGO_NAO_ENCONTRADO,
     CODIGO_NOME_DUPLICADO,
+    CODIGO_PARAMETROS_EXCLUSAO_INVALIDOS,
     CODIGO_SEMESTRE_OBRIGATORIO,
     MENSAGEM_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
     MENSAGEM_MODALIDADE_NAO_ENCONTRADA,
     MENSAGEM_NAO_ENCONTRADO,
     MENSAGEM_NOME_DUPLICADO,
+    MENSAGEM_PARAMETROS_EXCLUSAO_INVALIDOS,
     MENSAGEM_SEMESTRE_OBRIGATORIO,
 )
 from apps.calendario.exceptions import TipoCalendarioError
@@ -40,6 +42,7 @@ from apps.calendario.serializers import (
     ParametrosListagemSerializer,
     TipoCalendarioCadastroSerializer,
     TipoCalendarioDetalheSerializer,
+    TipoCalendarioExcluirSerializer,
     TipoCalendarioItemSerializer,
 )
 from apps.calendario.services import ServicoModalidade, ServicoTipoCalendario
@@ -571,43 +574,50 @@ class TipoCalendarioDetalheView(APIView):
         resposta = TipoCalendarioDetalheSerializer(tipo_calendario)
         return Response(resposta.data)
 
+
+class TiposCalendarioExcluirView(APIView):
+    """Exclui tipos de calendário informados no corpo da requisição."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
     @extend_schema(
         tags=[_TAG],
-        summary="Excluir tipo de calendário",
+        summary="Excluir tipos de calendário",
         description=(
-            "Exclui logicamente um tipo de calendário não excluído. Um tipo "
-            "de calendário com eventos não pode ser excluído."
+            "Exclui logicamente um ou mais tipos de calendário a partir "
+            "da lista de códigos UUID enviada no corpo da requisição. "
+            "O lote não é excluído se algum tipo possuir eventos."
         ),
-        parameters=[_PARAMETRO_CODIGO_UUID],
-        request=None,
+        request=TipoCalendarioExcluirSerializer,
         responses={
-            204: OpenApiResponse(description="Tipo de calendário excluído."),
-            404: OpenApiResponse(
+            204: OpenApiResponse(description="Tipos de calendário excluídos."),
+            400: OpenApiResponse(
                 response=ErroSerializer,
-                description="Tipo de calendário inexistente ou excluído.",
-                examples=[_EXEMPLO_NAO_ENCONTRADO],
+                description="Lista de códigos UUID ausente ou inválida.",
             ),
             409: OpenApiResponse(
                 response=ErroSerializer,
-                description="O tipo de calendário possui eventos.",
+                description="Algum tipo de calendário possui eventos.",
                 examples=[_EXEMPLO_POSSUI_EVENTOS],
             ),
         },
-        operation_id="tipo_calendario_excluir",
+        operation_id="tipo_calendario_excluir_em_lote",
         auth=[],
     )
-    def delete(self, request: Request, codigo_uuid: UUID) -> Response:
-        """Exclui o tipo de calendário do código informado pelo service.
+    def delete(self, request: Request) -> Response:
+        """Exclui tipos de calendário pelos UUIDs recebidos no corpo."""
+        serializer = TipoCalendarioExcluirSerializer(data=request.data)
+        if not serializer.is_valid():
+            raise NegocioError(
+                MENSAGEM_PARAMETROS_EXCLUSAO_INVALIDOS,
+                CODIGO_PARAMETROS_EXCLUSAO_INVALIDOS,
+            )
 
-        Args:
-            request: Requisição HTTP recebida.
-            codigo_uuid: Código do tipo de calendário, vindo da rota.
-
-        Returns:
-            Resposta sem corpo.
-        """
         with _traduzir_erro_do_servico():
-            ServicoTipoCalendario().excluir(codigo_uuid)
+            ServicoTipoCalendario().excluir_por_codigos_uuid(
+                codigos_uuid=serializer.validated_data["codigos_uuid"]
+            )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
