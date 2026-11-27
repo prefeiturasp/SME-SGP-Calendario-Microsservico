@@ -4,22 +4,749 @@ Orquestra os repositórios. Não importa do DRF nem do HTTP do Django.
 """
 
 from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Any
+from uuid import uuid4
 
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
 
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
+    LETIVO_INFORMATIVOS,
     PAGINA_PADRAO_PAGINACAO,
+    QUANTIDADE_REGISTROS_MAXIMO,
     QUANTIDADE_REGISTROS_PADRAO,
+    StatusEvento,
+    TipoData,
 )
+from apps.core.excecoes import ErroDominio
 from apps.core.repository import RespostaPaginada
+from apps.eventos.constants import (
+    MENSAGEM_EVENTO_ALTERADO,
+    MENSAGEM_EVENTO_CADASTRADO,
+    PadraoRecorrencia,
+    PadraoRecorrenciaMensal,
+)
+from apps.eventos.erros import MENSAGENS_ERRO_EVENTO, CodigoErroEvento
+from apps.eventos.recorrencia import RegraRecorrencia, gerar_datas
 from apps.eventos.repository import (
     FiltroListagemTipoEvento,
     ItemTipoEvento,
+    RepositorioEvento,
     RepositorioTipoEvento,
 )
-from apps.eventos.validators import ValidadorTipoEvento
+from apps.eventos.validators import ValidadorEvento, ValidadorTipoEvento
+from apps.motor_dias_letivos.constants import CodigoViolacao
+from apps.motor_dias_letivos.dominio.dados_calendario import (
+    Calendario,
+    Escopo,
+)
+from apps.motor_dias_letivos.dominio.dados_calendario import (
+    Evento as EventoDominio,
+)
+from apps.motor_dias_letivos.dominio.validacao_eventos import (
+    exige_aprovacao,
+    validar_evento,
+)
+from apps.motor_dias_letivos.repository import montar_calendario
+from apps.motor_dias_letivos.services import registrar_mudanca_no_calendario
+
+
+def _erro(
+    codigo: CodigoErroEvento, detalhes: Sequence[object] | None = None
+) -> ErroDominio:
+    """Cria o erro de domínio com a mensagem padrão do código.
+
+    Args:
+        codigo: Código do erro.
+        detalhes: Violações ou outros detalhes do erro.
+
+    Returns:
+        Erro pronto para ser levantado.
+    """
+    return ErroDominio(codigo.value, MENSAGENS_ERRO_EVENTO[codigo], detalhes)
+
+
+def _resultado(mensagem: str) -> list[dict[str, object]]:
+    """Monta a resposta de uma escrita bem-sucedida.
+
+    Args:
+        mensagem: Texto mostrado ao usuário.
+
+    Returns:
+        Lista com o resultado da operação.
+    """
+    return [{"mensagem": mensagem, "sucesso": True}]
+
+
+def _vazio_para_nulo(valor: Any) -> Any:
+    """Troca texto vazio por nulo.
+
+    Args:
+        valor: Valor recebido na requisição.
+
+    Returns:
+        O valor, ou nulo quando é vazio.
+    """
+    return valor or None
+
+
+CAMPOS_DA_SERIE = (
+    "nome",
+    "descricao",
+    "letivo",
+    "feriado_id",
+    "tipo_calendario_id",
+    "tipo_evento_id",
+    "dre_id",
+    "ue_id",
+)
+
+
+def _motivo(erro: ErroDominio) -> str:
+    """Resume por que o evento foi recusado.
+
+    Args:
+        erro: Erro levantado na validação do evento.
+
+    Returns:
+        Mensagens das violações, quando há, ou a mensagem do erro.
+    """
+    mensagens = dict.fromkeys(
+        str(getattr(detalhe, "mensagem", detalhe)) for detalhe in erro.detalhes
+    )
+    return " ".join(mensagens) or erro.mensagem
+
+
+class ServicoEvento:
+    """Define os casos de uso do cadastro de eventos."""
+
+    def __init__(
+        self,
+        repositorio: RepositorioEvento | None = None,
+        repositorio_tipo: RepositorioTipoEvento | None = None,
+    ) -> None:
+        """Configura os repositórios usados pelo serviço.
+
+        Args:
+            repositorio: Persistência de eventos.
+            repositorio_tipo: Persistência de tipos de evento.
+        """
+        self._repositorio = repositorio or RepositorioEvento()
+        self._repositorio_tipo = repositorio_tipo or RepositorioTipoEvento()
+
+    def listar(self, filtro: Mapping[str, Any]) -> RespostaPaginada:
+        """Lista uma página de eventos de um calendário.
+
+        Args:
+            filtro: Critérios da busca, com a paginação. A página começa
+                em 1; sem página vale a primeira, sem tamanho vale o
+                padrão, e o tamanho nunca passa do máximo.
+
+        Returns:
+            Itens da página e metadados da paginação, com a página
+            contada a partir de 1.
+        """
+        criterios = dict(filtro)
+        pagina = criterios.pop("pagina_atual", None) or PAGINA_PADRAO_PAGINACAO
+        tamanho = criterios.pop("tamanho_pagina", None)
+        tamanho = min(
+            tamanho or QUANTIDADE_REGISTROS_PADRAO, QUANTIDADE_REGISTROS_MAXIMO
+        )
+        resposta = self._repositorio.listar_filtrado(
+            criterios, pagina - 1, tamanho
+        )
+        return {**resposta, "pagina_atual": pagina}
+
+    def obter(self, evento_id: int) -> dict[str, object]:
+        """Obtém um evento com os bimestres vinculados.
+
+        Args:
+            evento_id: Identificador do evento.
+
+        Returns:
+            Dados do evento.
+
+        Raises:
+            ErroDominio: Quando o evento não existe.
+        """
+        try:
+            evento = self._repositorio.obter_detalhe(evento_id)
+        except ObjectDoesNotExist:
+            raise _erro(CodigoErroEvento.EVENTO_NAO_ENCONTRADO) from None
+        letivo = str(evento.get("letivo") or "")
+        return {
+            **evento,
+            "letivo": int(letivo) if letivo.isdigit() else None,
+            "pode_alterar": self._pode_alterar(evento),
+            "pode_alterar_excluir_por_perfil_abrangencia": True,
+            "recorrencia_eventos": None,
+        }
+
+    def criar(
+        self,
+        dados: Mapping[str, Any],
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> list[dict[str, object]]:
+        """Cadastra um evento depois de validá-lo.
+
+        Args:
+            dados: Dados do evento recebidos na requisição.
+            usuario: Usuário responsável; sem usuário, vale o sistema.
+
+        Returns:
+            Resultado da operação. Com repetição, traz ainda o total de
+            eventos criados na série e uma linha para cada data recusada;
+            com cópia, uma linha para cada calendário de destino.
+
+        Raises:
+            ErroDominio: Quando o evento viola alguma regra, precisa de
+                confirmação de data, tem uma repetição inválida ou gera
+                mais datas que o limite.
+        """
+        with transaction.atomic():
+            campos, status = self._preparar(dados, None)
+            regra = self._regra_recorrencia(dados, campos)
+            datas = [] if regra is None else gerar_datas(regra)
+            evento = self._gravar(campos, status, usuario)
+            resultado = _resultado(MENSAGEM_EVENTO_CADASTRADO)
+            if regra is not None:
+                resultado += self._criar_serie(
+                    dados, campos, datas, evento["id"], usuario
+                )
+            registrar_mudanca_no_calendario(None, self._escopo(campos))
+        return resultado + self._copiar(dados, usuario)
+
+    def alterar(
+        self,
+        evento_id: int,
+        dados: Mapping[str, Any],
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> list[dict[str, object]]:
+        """Altera um evento depois de validá-lo.
+
+        Args:
+            evento_id: Identificador do evento.
+            dados: Novos dados do evento.
+            usuario: Usuário responsável; sem usuário, vale o sistema.
+
+        Returns:
+            Resultado da operação; com a série completa, traz ainda o total
+            de eventos seguintes que receberam a alteração.
+
+        Raises:
+            ErroDominio: Quando o evento não existe, não pode ser alterado,
+                viola alguma regra ou
+                precisa de confirmação de data.
+        """
+        with transaction.atomic():
+            atual = self._obter_ativo(evento_id)
+            self._conferir_alteravel(atual)
+            campos, status = self._preparar(dados, evento_id)
+            self._repositorio.atualizar(
+                evento_id,
+                {**campos, "status": status},
+                usuario,
+            )
+            resultado = _resultado(MENSAGEM_EVENTO_ALTERADO)
+            if dados.get("alterar_a_recorrencia_completa") and atual.get(
+                "evento_pai_id"
+            ):
+                resultado += self._alterar_serie(
+                    evento_id, atual["evento_pai_id"], campos, usuario
+                )
+            registrar_mudanca_no_calendario(
+                self._escopo(atual), self._escopo(campos)
+            )
+        return resultado
+
+    def excluir(
+        self,
+        identificadores: Sequence[int],
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> int:
+        """Exclui logicamente eventos e avisa que o calendário mudou.
+
+        A exclusão não confere se outros eventos dependem dos excluídos.
+
+        Args:
+            identificadores: Identificadores dos eventos.
+            usuario: Usuário responsável; sem usuário, vale o sistema.
+
+        Returns:
+            Quantidade de eventos excluídos.
+
+        Raises:
+            ErroDominio: Quando nenhum dos eventos existe.
+        """
+        eventos = self._repositorio.listar_por_ids(identificadores)
+        if not eventos:
+            raise _erro(CodigoErroEvento.EVENTO_NAO_ENCONTRADO)
+        with transaction.atomic():
+            quantidade = self._repositorio.excluir(
+                [evento["id"] for evento in eventos],
+                usuario,
+            )
+            for escopo in dict.fromkeys(self._escopo(e) for e in eventos):
+                registrar_mudanca_no_calendario(escopo, None)
+        return quantidade
+
+    def _conferir_alteravel(self, atual: Mapping[str, Any]) -> None:
+        """Confere se o evento pode ser alterado.
+
+        Args:
+            atual: Evento como está gravado.
+
+        Raises:
+            ErroDominio: Quando o evento está em aprovação ou o tipo dele é
+                somente leitura.
+        """
+        if not self._pode_alterar(atual):
+            raise _erro(CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO)
+
+    def _pode_alterar(self, atual: Mapping[str, Any]) -> bool:
+        """Indica se o evento pode ser alterado.
+
+        Args:
+            atual: Evento como está gravado.
+
+        Returns:
+            Falso quando o evento está em aprovação ou o tipo dele é
+            somente leitura.
+        """
+        tipo = self._buscar_tipo(atual.get("tipo_evento_id"))
+        somente_leitura = bool(tipo and tipo.get("somente_leitura"))
+        em_aprovacao = atual.get("status") == StatusEvento.AGUARDANDO_APROVACAO
+        return not (somente_leitura or em_aprovacao)
+
+    def _alterar_serie(
+        self,
+        evento_id: int,
+        evento_pai_id: int,
+        campos: Mapping[str, Any],
+        usuario: UsuarioAuditoria,
+    ) -> list[dict[str, object]]:
+        """Repassa a alteração aos eventos seguintes da série.
+
+        Os eventos seguintes não passam pelas validações do motor e
+        mantêm as próprias datas.
+
+        Args:
+            evento_id: Evento alterado.
+            evento_pai_id: Primeiro evento da série.
+            campos: Campos do evento já alterado.
+            usuario: Usuário que está alterando.
+
+        Returns:
+            Total de eventos da série que receberam a alteração.
+        """
+        seguintes = self._repositorio.listar_ids_da_serie(
+            evento_pai_id, evento_id, campos["data_inicio"]
+        )
+        repassados = {campo: campos[campo] for campo in CAMPOS_DA_SERIE}
+        for identificador in seguintes:
+            self._repositorio.atualizar(identificador, repassados, usuario)
+        return [
+            {
+                "mensagem": (
+                    f"{len(seguintes)} evento(s) da série alterado(s)."
+                ),
+                "sucesso": True,
+            }
+        ]
+
+    def _gravar(
+        self,
+        campos: Mapping[str, Any],
+        status: int,
+        usuario: UsuarioAuditoria,
+        evento_pai_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Grava um evento novo.
+
+        Args:
+            campos: Campos do evento.
+            status: Situação do evento.
+            usuario: Usuário que está cadastrando.
+            evento_pai_id: Primeiro evento da série, quando há.
+
+        Returns:
+            Evento gravado.
+        """
+        return self._repositorio.inserir(
+            {
+                **campos,
+                "status": status,
+                "evento_pai_id": evento_pai_id,
+                "migrado": False,
+                "codigo_uuid": uuid4(),
+            },
+            usuario,
+        )
+
+    def _regra_recorrencia(
+        self, dados: Mapping[str, Any], campos: Mapping[str, Any]
+    ) -> RegraRecorrencia | None:
+        """Monta a regra de repetição pedida para o evento.
+
+        Args:
+            dados: Dados do evento recebidos na requisição.
+            campos: Campos do evento a gravar.
+
+        Returns:
+            Regra de repetição, ou nada quando o evento não se repete.
+            Sem data final, vale o fim do último bimestre do calendário.
+
+        Raises:
+            ErroDominio: Quando o evento não é de data única ou o
+                calendário não tem bimestres para limitar a repetição.
+        """
+        pedido = dados.get("recorrencia_eventos")
+        if not pedido:
+            return None
+        if campos["data_inicio"] != campos["data_fim"]:
+            raise ErroDominio(
+                CodigoErroEvento.RECORRENCIA_INVALIDA.value,
+                "A recorrência só é permitida para evento de data única.",
+            )
+        fim = pedido.get("data_fim")
+        if fim is None:
+            bimestres = self._calendario(campos, None).bimestres
+            if not bimestres:
+                raise ErroDominio(
+                    CodigoErroEvento.RECORRENCIA_INVALIDA.value,
+                    "O calendário não tem período escolar para limitar a "
+                    "recorrência.",
+                )
+            fim = max(bimestre.fim for bimestre in bimestres)
+        mensal = pedido.get("padrao_recorrencia_mensal")
+        return RegraRecorrencia(
+            padrao=PadraoRecorrencia(pedido["padrao"]),
+            data_inicio=pedido["data_inicio"],
+            data_fim=fim,
+            repete_a_cada=pedido["repete_a_cada"],
+            dias_da_semana=tuple(pedido["dias_da_semana"]),
+            padrao_mensal=(
+                None if mensal is None else PadraoRecorrenciaMensal(mensal)
+            ),
+            dia_de_ocorrencia=pedido.get("dia_de_ocorrencia"),
+        )
+
+    def _criar_serie(
+        self,
+        dados: Mapping[str, Any],
+        campos: Mapping[str, Any],
+        datas: Sequence[date],
+        evento_pai_id: int,
+        usuario: UsuarioAuditoria,
+    ) -> list[dict[str, object]]:
+        """Cria os eventos que repetem o primeiro.
+
+        Cada data é validada como um cadastro comum e, se recusada, é
+        pulada sem impedir as demais. A data do próprio evento original
+        não gera um novo evento.
+
+        Args:
+            dados: Dados do evento recebidos na requisição.
+            campos: Campos do evento original.
+            datas: Datas em que o evento se repete.
+            evento_pai_id: Evento original da série.
+            usuario: Usuário que está cadastrando.
+
+        Returns:
+            Total de eventos criados e uma linha para cada data recusada.
+
+        """
+        calendario = self._calendario(campos, None)
+        criados = 0
+        recusadas: list[dict[str, object]] = []
+        for data in datas:
+            if data == campos["data_inicio"]:
+                continue
+            ocorrencia = {
+                **dados,
+                "data_inicio": data,
+                "data_fim": data,
+                "data_confirmada": False,
+            }
+            try:
+                with transaction.atomic():
+                    campos_data, status = self._preparar(
+                        ocorrencia, None, calendario
+                    )
+                    self._gravar(campos_data, status, usuario, evento_pai_id)
+                criados += 1
+            except ErroDominio as erro:
+                recusadas.append(
+                    {
+                        "mensagem": f"{data:%d/%m/%Y} - {_motivo(erro)}",
+                        "sucesso": False,
+                    }
+                )
+        return [
+            {
+                "mensagem": (
+                    f"{criados} evento(s) recorrente(s) cadastrado(s)."
+                ),
+                "sucesso": True,
+            },
+            *recusadas,
+        ]
+
+    def _copiar(
+        self, dados: Mapping[str, Any], usuario: UsuarioAuditoria
+    ) -> list[dict[str, object]]:
+        """Cadastra o evento nos outros calendários pedidos.
+
+        Cada destino é validado contra o próprio calendário; a recusa de um
+        não impede os demais.
+
+        Args:
+            dados: Dados do evento recebidos na requisição.
+            usuario: Usuário que está cadastrando.
+
+        Returns:
+            Uma linha para cada calendário de destino.
+        """
+        resultado: list[dict[str, object]] = []
+        for destino in dados.get("tipos_calendario_para_copiar") or []:
+            nome = destino.get("nome_calendario", "")
+            copia = {
+                **dados,
+                "tipo_calendario_id": destino["tipo_calendario_id"],
+                "data_confirmada": False,
+            }
+            try:
+                with transaction.atomic():
+                    campos, status = self._preparar(copia, None)
+                    self._gravar(campos, status, usuario)
+                    registrar_mudanca_no_calendario(None, self._escopo(campos))
+            except ErroDominio as erro:
+                resultado.append(
+                    {
+                        "mensagem": (
+                            f"Erro ao copiar para o calendário '{nome}'. "
+                            f"{_motivo(erro)}"
+                        ),
+                        "sucesso": False,
+                    }
+                )
+            else:
+                resultado.append(
+                    {
+                        "mensagem": (
+                            f"Evento copiado para o calendário '{nome}'."
+                        ),
+                        "sucesso": True,
+                    }
+                )
+        return resultado
+
+    def _obter_ativo(self, evento_id: int) -> dict[str, object]:
+        """Obtém o evento ativo ou falha.
+
+        Args:
+            evento_id: Identificador do evento.
+
+        Returns:
+            Dados do evento.
+
+        Raises:
+            ErroDominio: Quando o evento não existe.
+        """
+        try:
+            return self._repositorio.obter_por_id(evento_id)
+        except ObjectDoesNotExist:
+            raise _erro(CodigoErroEvento.EVENTO_NAO_ENCONTRADO) from None
+
+    def _escopo(self, dados: Mapping[str, Any]) -> Escopo:
+        """Indica o calendário afetado pelo evento.
+
+        Args:
+            dados: Evento ou campos do evento.
+
+        Returns:
+            Calendário da UE do evento, ou da SME quando não há UE.
+        """
+        return Escopo(dados["tipo_calendario_id"], dados["ue_id"])
+
+    def _buscar_tipo(self, tipo_evento_id: Any) -> dict[str, object] | None:
+        """Carrega o tipo de evento informado.
+
+        Args:
+            tipo_evento_id: Identificador do tipo; pode estar vazio.
+
+        Returns:
+            Dados do tipo, ou nada quando o identificador não foi informado.
+
+        Raises:
+            ErroDominio: Quando o tipo não existe.
+        """
+        if tipo_evento_id in (None, ""):
+            return None
+        try:
+            return self._repositorio_tipo.obter_por_id(tipo_evento_id)
+        except ObjectDoesNotExist:
+            raise _erro(CodigoErroEvento.TIPO_EVENTO_NAO_ENCONTRADO) from None
+
+    def _preparar(
+        self,
+        dados: Mapping[str, Any],
+        evento_id: int | None,
+        calendario: Calendario | None = None,
+    ) -> tuple[dict[str, Any], int]:
+        """Valida o evento e define o que será gravado.
+
+        Args:
+            dados: Dados do evento recebidos na requisição.
+            evento_id: Evento sendo alterado; nulo no cadastro.
+            calendario: Calendário já montado; sem ele, o serviço o monta.
+
+        Returns:
+            Campos do evento e o status que ele deve ter.
+
+        Raises:
+            ErroDominio: Quando o evento viola alguma regra ou precisa de
+                confirmação de data.
+        """
+        tipo = self._buscar_tipo(dados.get("tipo_evento_id"))
+        violacoes = ValidadorEvento().validar(dados, tipo)
+        if violacoes:
+            raise _erro(CodigoErroEvento.VALIDACAO, violacoes)
+        campos = self._campos(dados, tipo)
+        evento = self._evento_do_motor(evento_id, campos, tipo)
+        if calendario is None:
+            calendario = self._calendario(campos, evento_id)
+        self._validar_no_motor(
+            evento, calendario, bool(dados.get("data_confirmada"))
+        )
+        aprovacao = exige_aprovacao(evento, calendario)
+        status = (
+            StatusEvento.AGUARDANDO_APROVACAO
+            if aprovacao
+            else StatusEvento.APROVADO
+        )
+        return campos, int(status)
+
+    def _campos(
+        self, dados: Mapping[str, Any], tipo: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Monta os campos do evento a partir da requisição e do tipo.
+
+        Args:
+            dados: Dados do evento recebidos na requisição.
+            tipo: Tipo do evento.
+
+        Returns:
+            Campos prontos para gravar. A data final sempre é preenchida e,
+            nos tipos de data única, é igual à inicial. Tipos informativos
+            guardam o letivo do próprio tipo.
+        """
+        inicio: date = dados["data_inicio"]
+        fim = dados.get("data_fim")
+        if tipo["tipo_data"] == TipoData.UNICO or fim is None:
+            fim = inicio
+        letivo = tipo["letivo"]
+        if letivo not in LETIVO_INFORMATIVOS:
+            informado = dados.get("letivo")
+            letivo = letivo if informado is None else int(informado)
+        return {
+            "nome": dados["nome"],
+            "descricao": _vazio_para_nulo(dados.get("descricao")),
+            "data_inicio": inicio,
+            "data_fim": fim,
+            "letivo": str(letivo),
+            "feriado_id": _vazio_para_nulo(dados.get("feriado_id")),
+            "tipo_calendario_id": dados["tipo_calendario_id"],
+            "tipo_evento_id": dados["tipo_evento_id"],
+            "dre_id": _vazio_para_nulo(dados.get("dre_id")),
+            "ue_id": _vazio_para_nulo(dados.get("ue_id")),
+        }
+
+    def _evento_do_motor(
+        self,
+        evento_id: int | None,
+        campos: Mapping[str, Any],
+        tipo: Mapping[str, Any],
+    ) -> EventoDominio:
+        """Converte o evento para o formato que o motor valida.
+
+        Args:
+            evento_id: Evento sendo alterado; nulo no cadastro.
+            campos: Campos do evento a gravar.
+            tipo: Tipo do evento.
+
+        Returns:
+            Evento do motor de dias letivos.
+        """
+        return EventoDominio(
+            id=evento_id,
+            tipo_codigo=int(tipo["codigo"]),
+            tipo_letivo=int(tipo["letivo"]),
+            tipo_local_ocorrencia=int(tipo["local_ocorrencia"]),
+            letivo=int(campos["letivo"]),
+            inicio=campos["data_inicio"],
+            fim=campos["data_fim"],
+            dre_codigo=campos["dre_id"],
+            ue_codigo=campos["ue_id"],
+        )
+
+    def _calendario(
+        self, campos: Mapping[str, Any], evento_id: int | None
+    ) -> Calendario:
+        """Monta o calendário do evento para a validação.
+
+        Args:
+            campos: Campos do evento a gravar.
+            evento_id: Evento sendo alterado; ele sai do calendário para
+                não ser validado contra si mesmo.
+
+        Returns:
+            Calendário da UE do evento, ou da SME quando não há UE.
+
+        Raises:
+            ErroDominio: ``CALENDARIO_NAO_ENCONTRADO`` quando o tipo de
+                calendário não existe ou foi excluído.
+        """
+        calendario = montar_calendario(
+            campos["tipo_calendario_id"], campos["ue_id"]
+        )
+        if evento_id is None:
+            return calendario
+        return Calendario(
+            tipo=calendario.tipo,
+            ue_codigo=calendario.ue_codigo,
+            bimestres=calendario.bimestres,
+            eventos=tuple(e for e in calendario.eventos if e.id != evento_id),
+            feriados_fixos=calendario.feriados_fixos,
+        )
+
+    def _validar_no_motor(
+        self,
+        evento: EventoDominio,
+        calendario: Calendario,
+        data_confirmada: bool,
+    ) -> None:
+        """Valida o evento contra as regras do calendário.
+
+        Args:
+            evento: Evento do motor.
+            calendario: Calendário do evento.
+            data_confirmada: Se o usuário já confirmou a data.
+
+        Raises:
+            ErroDominio: Pedindo a confirmação quando a única violação é a
+                Liberação Excepcional fora do período; com os dados do
+                motor nas demais violações.
+        """
+        violacoes = validar_evento(evento, calendario, data_confirmada)
+        if not violacoes:
+            return
+        codigos = {violacao.codigo for violacao in violacoes}
+        if codigos == {CodigoViolacao.LIBERACAO_FORA_DO_PERIODO}:
+            raise _erro(CodigoErroEvento.CONFIRMACAO_NECESSARIA, violacoes)
+        raise _erro(CodigoErroEvento.VALIDACAO, violacoes)
 
 
 class ServicoTipoEvento:

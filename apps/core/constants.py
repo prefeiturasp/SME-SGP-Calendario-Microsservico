@@ -31,6 +31,13 @@ class EventoLetivo(IntEnum):
     OPCIONAL = 3
 
 
+class TipoData(IntEnum):
+    """Forma de informar a data do tipo de evento."""
+
+    UNICO = 1
+    INICIO_FIM = 2
+
+
 LETIVO_INFORMATIVOS = frozenset({0, 4})
 
 
@@ -91,10 +98,3 @@ class CodigoTipoEvento(IntEnum):
     PALESTRA = 26
     REUNIAO = 27
     ITINERANCIA_PAAI = 28
-
-
-class TipoData(IntEnum):
-    """Valores de ``tipo_data`` tipo de evento."""
-
-    UNICO = 1
-    INICIO_FIM = 2

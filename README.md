@@ -9,7 +9,9 @@ de calendário.
 | App | Responsabilidade | Prefixo da API |
 |-----|------------------|----------------|
 | `apps.core` | Autenticação por API Key e health | `/api/v1/` |
-| `apps.calendario` | Domínio do Calendário Escolar | `/api/v1/calendarios/` |
+| `apps.calendario` | Domínio do Calendário Escolar | `/api/v1/calendario/` |
+| `apps.eventos` | Cadastro de eventos do calendário | `/api/v1/eventos/` |
+| `apps.motor_dias_letivos` | Regras de dias letivos, usadas na validação de eventos | — |
 
 Dentro de cada app, a requisição segue
 `api/views.py → services.py → repository.py → models.py`, e os testes ficam
@@ -124,6 +126,14 @@ curl -H "X-API-Key: <sua-api-key>" http://localhost:<PORT_WEB>/api/v1/<rota>
 
 O health, o schema e o Swagger são públicos.
 
+As escritas de eventos (cadastro, alteração e exclusão) também exigem o
+usuário que executa a ação, que fica gravado na auditoria:
+
+| Header | Descrição |
+|--------|-----------|
+| `X-Usuario-Rf` | RF do usuário. Obrigatório; sem ele a resposta é `400` com o código `USUARIO_NAO_INFORMADO`. |
+| `X-Usuario-Nome` | Nome do usuário. |
+
 ## Documentação da API
 
 | URL | Descrição |
@@ -135,13 +145,21 @@ O health, o schema e o Swagger são públicos.
 
 | Método | Rota | Autenticação | Descrição |
 |--------|------|--------------|-----------|
-| GET | `/api/v1/health/` | Pública | Retorna `{"status": "ok"}` para liveness e readiness |
 | GET | `/api/v1/calendarios/tipos` | Aberta (provisório) | Lista paginada de tipos de calendário (`pagina_atual`, `tamanho_pagina`) |
 | POST | `/api/v1/calendarios/tipos` | Aberta (provisório) | Cadastra um tipo de calendário e responde 201 com o registro criado |
 | GET | `/api/v1/calendarios/tipos/{codigo_uuid}` | Aberta (provisório) | Consulta um tipo de calendário pelo código |
 | PUT | `/api/v1/calendarios/tipos/{codigo_uuid}` | Aberta (provisório) | Altera um tipo de calendário e responde 200 com o registro alterado |
 | DELETE | `/api/v1/calendarios/tipos/{codigo_uuid}` | Aberta (provisório) | Exclui logicamente um tipo de calendário sem eventos e responde 204 sem corpo |
 | GET | `/api/v1/calendarios/modalidades` | Aberta (provisório) | Lista paginada de modalidades (`pagina_atual`, `tamanho_pagina`) |
+| GET | `/api/v1/health/` | Pública | Retorna `{"status": "ok"}` para liveness e readiness |
+| GET | `/api/v1/eventos/` | API Key | Lista eventos de um calendário, com filtros e paginação |
+| POST | `/api/v1/eventos/` | API Key + usuário | Cadastra um evento, com repetição e cópia para outros calendários |
+| DELETE | `/api/v1/eventos/` | API Key + usuário | Exclui eventos em lote |
+| GET | `/api/v1/eventos/<id>/` | API Key | Consulta um evento |
+| PUT | `/api/v1/eventos/<id>/` | API Key + usuário | Altera um evento, com opção de repassar à série |
+
+Os erros seguem o formato `{"codigo", "mensagem", "erros": [...]}`. Quando a data do evento precisa de confirmação, a resposta é `602`; repita o envio com `data_confirmada: true`.
+
 
 ## Documentação de domínio
 
