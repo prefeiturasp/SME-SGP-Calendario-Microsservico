@@ -520,6 +520,18 @@ class TestTiposCalendarioExcluirView(SimpleTestCase):
         """Prepara um cliente sem credenciais."""
         self.client = APIClient()
 
+    def test_schema_documenta_corpo_da_exclusao(self) -> None:
+        """Expõe a lista de UUIDs como corpo obrigatório no OpenAPI."""
+        resposta = self.client.get(reverse("schema"), {"format": "json"})
+
+        operacao = resposta.json()["paths"][_URL_EXCLUIR]["delete"]
+        corpo = operacao["requestBody"]
+        self.assertTrue(corpo["required"])
+        self.assertEqual(
+            corpo["content"]["application/json"]["schema"],
+            {"$ref": "#/components/schemas/TipoCalendarioExcluir"},
+        )
+
     def _excluir(self, codigos_uuid: object) -> Any:
         """Envia uma requisição de exclusão com o valor informado."""
         corpo = {} if codigos_uuid is None else {"codigos_uuid": codigos_uuid}

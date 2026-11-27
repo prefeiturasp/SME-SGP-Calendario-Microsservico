@@ -47,6 +47,7 @@ from apps.calendario.serializers import (
 )
 from apps.calendario.services import ServicoModalidade, ServicoTipoCalendario
 from apps.core.api.excecoes import montar_corpo_erro
+from apps.core.api.schema import AutoSchemaComCorpoDelete
 from apps.core.excecoes import NegocioError
 from apps.core.serializers import ErroSerializer, RespostaPaginadaSerializer
 
@@ -580,6 +581,7 @@ class TiposCalendarioExcluirView(APIView):
 
     authentication_classes = []
     permission_classes = [AllowAny]
+    schema = AutoSchemaComCorpoDelete()
 
     @extend_schema(
         tags=[_TAG],
@@ -589,7 +591,7 @@ class TiposCalendarioExcluirView(APIView):
             "da lista de códigos UUID enviada no corpo da requisição. "
             "O lote não é excluído se algum tipo possuir eventos."
         ),
-        request=TipoCalendarioExcluirSerializer,
+        request={"application/json": TipoCalendarioExcluirSerializer},
         responses={
             204: OpenApiResponse(description="Tipos de calendário excluídos."),
             400: OpenApiResponse(
