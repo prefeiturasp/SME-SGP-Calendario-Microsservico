@@ -42,7 +42,6 @@ cp .env.example .env
 | `API_KEY_HEADER` | Nome do header da chave (padrão `X-API-Key`). |
 | `URL_BANCO_CALENDARIO` | URL do PostgreSQL: `postgresql://usuario:senha@host:porta/banco`. |
 | `DB_POOL_SIZE` | Tamanho do pool de conexões. |
-| `EVENTOS_CALENDARIO_PROVISORIO` | `1` valida eventos com um calendário simplificado (tipo e bimestres), lido do banco. Padrão `0`. |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Banco do container de desenvolvimento. |
 | `PORT_WEB`, `PORT_DEBUGPY` | Portas expostas no host em desenvolvimento. |
 

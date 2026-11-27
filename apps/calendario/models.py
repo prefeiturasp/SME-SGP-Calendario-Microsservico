@@ -148,7 +148,9 @@ class Ue(models.Model):
     """Representa uma Unidade Escolar (UE)."""
 
     id = models.BigIntegerField(primary_key=True)
-    ue_id = models.CharField(max_length=15, null=True, blank=True, db_column="ue_id")
+    ue_id = models.CharField(
+        max_length=15, null=True, blank=True, db_column="ue_id"
+    )
     dre = models.ForeignKey(
         Dre,
         db_column="id_dre",
@@ -183,7 +185,9 @@ class FeriadoCalendario(models.Model):
     criado_rf = models.CharField(max_length=100)
     alterado_rf = models.CharField(max_length=100, null=True)
     codigo_uuid = models.UUIDField(null=True, unique=True)
-    excluido = models.BooleanField(unique=True, default=False, db_default=False)
+    excluido = models.BooleanField(
+        unique=True, default=False, db_default=False
+    )
 
     class Meta:
         """Configura o mapeamento da tabela."""

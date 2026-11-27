@@ -50,7 +50,7 @@ MENSAGENS_ERRO_EVENTO = {
     ),
     CodigoErroEvento.EVENTO_NAO_ENCONTRADO: "Evento não encontrado.",
     CodigoErroEvento.TIPO_EVENTO_NAO_ENCONTRADO: (
-        "Tipo de evento não encontrado."
+        "O tipo de evento informado não existe."
     ),
     CodigoErroEvento.CONFIRMACAO_NECESSARIA: (
         "Confirme a data para manter o evento."
@@ -83,7 +83,9 @@ CODIGO_TIPO_EVENTO_CODIGO_UUID_INVALIDO: Final = (
 CODIGO_TIPO_EVENTO_DESCRICAO_INVALIDA: Final = (
     "CODIGO_TIPO_EVENTO_DESCRICAO_INVALIDA"
 )
-CODIGO_TIPO_EVENTO_NAO_ENCONTRADO: Final = "TIPO_EVENTO_NAO_ENCONTRADO"
+CODIGO_TIPO_EVENTO_NAO_ENCONTRADO: Final = (
+    CodigoErroEvento.TIPO_EVENTO_NAO_ENCONTRADO.value
+)
 CODIGO_TIPO_EVENTO_LETIVO_INVALIDO: Final = "TIPO_EVENTO_LETIVO_INVALIDO"
 CODIGO_TIPO_EVENTO_LOCAL_OCORRENCIA_INVALIDO: Final = (
     "TIPO_EVENTO_LOCAL_OCORRENCIA_INVALIDO"
@@ -100,9 +102,9 @@ MENSAGEM_TIPO_EVENTO_EXCLUSAO_BLOQUEADA_POR_EVENTOS: Final = (
 MENSAGEM_TIPO_EVENTO_CODIGO_UUID_INVALIDO: Final = (
     "O código do tipo de evento deve ser informado por um UUID válido."
 )
-MENSAGEM_TIPO_EVENTO_NAO_ENCONTRADO: Final = (
-    "O tipo de evento informado não existe."
-)
+MENSAGEM_TIPO_EVENTO_NAO_ENCONTRADO: Final = MENSAGENS_ERRO_EVENTO[
+    CodigoErroEvento.TIPO_EVENTO_NAO_ENCONTRADO
+]
 MENSAGEM_TIPO_EVENTO_DESCRICAO_NAO_TEXTUAL: Final = (
     "A descrição deve ser um texto."
 )

@@ -4,11 +4,12 @@ from datetime import UTC, date, datetime
 
 from django.test import SimpleTestCase
 
-from apps.eventos.constants import (
-    TAMANHO_MAXIMO_NOME,
-    TAMANHO_PAGINA_MAXIMO,
-    TAMANHO_PAGINA_PADRAO,
+from apps.core.constants import (
+    PAGINA_PADRAO_PAGINACAO,
+    QUANTIDADE_REGISTROS_MAXIMO,
+    QUANTIDADE_REGISTROS_PADRAO,
 )
+from apps.eventos.constants import TAMANHO_MAXIMO_NOME
 from apps.eventos.serializers import (
     EventoDetalheSerializer,
     EventoEntradaSerializer,
@@ -37,8 +38,8 @@ class FiltroEventoSerializerTest(SimpleTestCase):
             serializer.validated_data,
             {
                 "tipo_calendario_id": 3,
-                "pagina_atual": 0,
-                "tamanho_pagina": TAMANHO_PAGINA_PADRAO,
+                "pagina_atual": PAGINA_PADRAO_PAGINACAO,
+                "tamanho_pagina": QUANTIDADE_REGISTROS_PADRAO,
             },
         )
 
@@ -57,12 +58,15 @@ class FiltroEventoSerializerTest(SimpleTestCase):
         self.assertTrue(serializer.validated_data["eh_eventos_toda_rede"])
 
     def test_paginacao_fora_dos_limites(self) -> None:
-        """Página negativa e tamanho acima do máximo são recusados."""
-        self.assertIn(
-            "pagina_atual",
-            self._validar(tipo_calendario_id=1, pagina_atual=-1).errors,
-        )
-        for tamanho in (0, TAMANHO_PAGINA_MAXIMO + 1):
+        """Página menor que 1 e tamanho fora dos limites são recusados."""
+        for pagina in (0, -1):
+            self.assertIn(
+                "pagina_atual",
+                self._validar(
+                    tipo_calendario_id=1, pagina_atual=pagina
+                ).errors,
+            )
+        for tamanho in (0, QUANTIDADE_REGISTROS_MAXIMO + 1):
             self.assertIn(
                 "tamanho_pagina",
                 self._validar(
@@ -267,7 +271,7 @@ class SaidaTest(SimpleTestCase):
                 "itens": [item],
                 "tamanho_pagina": 10,
                 "total_itens": 1,
-                "pagina_atual": 0,
+                "pagina_atual": 1,
             }
         ).data
 

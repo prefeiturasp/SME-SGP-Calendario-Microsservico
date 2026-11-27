@@ -9,7 +9,6 @@ from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from apps.motor_dias_letivos.dominio.resultados import Violacao
 from apps.core.excecoes import ErroDominio
 from apps.eventos.constants import (
     MENSAGEM_EVENTO_ALTERADO,
@@ -17,7 +16,6 @@ from apps.eventos.constants import (
     MENSAGEM_EVENTOS_EXCLUIDOS,
 )
 from apps.eventos.erros import (
-    CodigoErroEvento,
     CODIGO_TIPO_EVENTO_CAMPO_OBRIGATORIO,
     CODIGO_TIPO_EVENTO_DESCRICAO_DUPLICADA,
     CODIGO_TIPO_EVENTO_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
@@ -28,8 +26,10 @@ from apps.eventos.erros import (
     MENSAGEM_TIPO_EVENTO_DESCRICAO_DUPLICADA,
     MENSAGEM_TIPO_EVENTO_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
     MENSAGEM_TIPO_EVENTO_NAO_ENCONTRADO,
+    CodigoErroEvento,
 )
 from apps.eventos.exceptions import TipoEventoError
+from apps.motor_dias_letivos.dominio.resultados import Violacao
 
 SERVICO = "apps.eventos.api.views.ServicoEvento"
 CORPO = {
@@ -78,7 +78,7 @@ class ListarTest(ViewsEventoBase):
             "itens": [],
             "tamanho_pagina": 10,
             "total_itens": 0,
-            "pagina_atual": 0,
+            "pagina_atual": 1,
         }
 
         resposta = self.cliente.get(
@@ -88,6 +88,7 @@ class ListarTest(ViewsEventoBase):
 
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(resposta.json()["total_itens"], 0)
+        self.assertEqual(resposta.json()["pagina_atual"], 1)
         filtro = self.servico.listar.call_args.args[0]
         self.assertEqual(filtro["tipo_calendario_id"], 1)
         self.assertEqual(filtro["data_inicio"], date(2026, 3, 1))
@@ -100,6 +101,17 @@ class ListarTest(ViewsEventoBase):
         corpo = resposta.json()
         self.assertEqual(corpo["codigo"], "VALIDACAO")
         self.assertEqual(corpo["erros"][0]["campo"], "tipo_calendario_id")
+        self.servico.listar.assert_not_called()
+
+    def test_pagina_zero_responde_400(self) -> None:
+        """A página começa em 1."""
+        resposta = self.cliente.get(
+            reverse("eventos-lista"),
+            {"tipo_calendario_id": 1, "pagina_atual": 0},
+        )
+
+        self.assertEqual(resposta.status_code, 400)
+        self.assertEqual(resposta.json()["erros"][0]["campo"], "pagina_atual")
         self.servico.listar.assert_not_called()
 
 

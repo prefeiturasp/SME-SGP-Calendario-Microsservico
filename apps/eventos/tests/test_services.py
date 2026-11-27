@@ -13,6 +13,7 @@ from django.test import SimpleTestCase, TestCase
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
     PAGINA_PADRAO_PAGINACAO,
+    QUANTIDADE_REGISTROS_MAXIMO,
     QUANTIDADE_REGISTROS_PADRAO,
     CodigoTipoEvento,
     LocalOcorrencia,
@@ -23,8 +24,6 @@ from apps.core.excecoes import ErroDominio
 from apps.eventos.constants import (
     MENSAGEM_EVENTO_ALTERADO,
     MENSAGEM_EVENTO_CADASTRADO,
-    TAMANHO_PAGINA_MAXIMO,
-    TAMANHO_PAGINA_PADRAO,
 )
 from apps.eventos.erros import (
     CODIGO_TIPO_EVENTO_CAMPO_OBRIGATORIO,
@@ -137,16 +136,19 @@ class ListarObterTest(ServicoEventoTestCase):
     """Confere a lista e o detalhe."""
 
     def test_listar_repassa_filtro_e_paginacao(self) -> None:
-        """Separa a paginação do filtro e chama o repositório."""
-        self.repositorio.listar_filtrado.return_value = {"itens": []}
+        """Separa a paginação do filtro e conta a página a partir de 1."""
+        self.repositorio.listar_filtrado.return_value = {
+            "itens": [],
+            "pagina_atual": 1,
+        }
 
         resposta = self.servico.listar(
             {"tipo_calendario_id": 1, "pagina_atual": 2, "tamanho_pagina": 30}
         )
 
-        self.assertEqual(resposta, {"itens": []})
+        self.assertEqual(resposta, {"itens": [], "pagina_atual": 2})
         self.repositorio.listar_filtrado.assert_called_once_with(
-            {"tipo_calendario_id": 1}, 2, 30
+            {"tipo_calendario_id": 1}, 1, 30
         )
 
     def test_listar_usa_padroes_e_limita_o_tamanho(self) -> None:
@@ -159,8 +161,12 @@ class ListarObterTest(ServicoEventoTestCase):
         self.assertEqual(
             self.repositorio.listar_filtrado.call_args_list,
             [
-                call({"tipo_calendario_id": 1}, 0, TAMANHO_PAGINA_PADRAO),
-                call({"tipo_calendario_id": 1}, 0, TAMANHO_PAGINA_MAXIMO),
+                call(
+                    {"tipo_calendario_id": 1}, 0, QUANTIDADE_REGISTROS_PADRAO
+                ),
+                call(
+                    {"tipo_calendario_id": 1}, 0, QUANTIDADE_REGISTROS_MAXIMO
+                ),
             ],
         )
 
@@ -254,6 +260,19 @@ class CriarTest(ServicoEventoTestCase):
         self.assertIsNone(gravado["descricao"])
         self.assertIsNone(gravado["ue_id"])
         self.registrar.assert_called_once_with(None, Escopo(1, None))
+
+    def test_calendario_inexistente_recusa_o_evento(self) -> None:
+        """Sem o tipo de calendário, o evento não é gravado."""
+        self.montar.side_effect = ErroDominio(
+            "CALENDARIO_NAO_ENCONTRADO", "Calendário não encontrado."
+        )
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.criar(_dados_evento(), USUARIO)
+
+        self.assertEqual(ctx.exception.codigo, "CALENDARIO_NAO_ENCONTRADO")
+        self.repositorio.inserir.assert_not_called()
+        self.registrar.assert_not_called()
 
     def test_monta_calendario_da_ue_do_evento(self) -> None:
         """O calendário é montado com a UE informada."""
@@ -375,6 +394,9 @@ class CriarTest(ServicoEventoTestCase):
 
         self.assertEqual(
             ctx.exception.codigo, CodigoErroEvento.TIPO_EVENTO_NAO_ENCONTRADO
+        )
+        self.assertEqual(
+            ctx.exception.mensagem, "O tipo de evento informado não existe."
         )
 
     def test_violacao_do_motor_vira_validacao(self) -> None:

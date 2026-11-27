@@ -66,6 +66,10 @@ O app ``eventos`` oferece listar, consultar, cadastrar, alterar e excluir
 eventos de um calendário, em ``/api/v1/eventos/``. Os endpoints estão
 descritos no Swagger (``/api/v1/docs/``).
 
+A lista é paginada: ``pagina_atual`` começa em 1 (padrão 1) e
+``tamanho_pagina`` vai de 1 a 100 (padrão 10). A resposta traz os itens,
+o tamanho da página, o total de eventos encontrados e a página atual.
+
 Usuário
 ^^^^^^^
 
@@ -149,14 +153,6 @@ alterado. A exclusão é lógica e em lote.
 
 Toda escrita avisa o calendário afetado, para que a visão de dias
 letivos seja gerada de novo.
-
-Calendário provisório
-^^^^^^^^^^^^^^^^^^^^^
-
-Enquanto o calendário completo do motor não está disponível, a variável
-``EVENTOS_CALENDARIO_PROVISORIO=1`` valida os eventos contra um calendário
-com o tipo e os bimestres, sem eventos nem feriados. Nesse modo, as regras
-que dependem de outros eventos não encontram conflito.
 
 .. toctree::
    :maxdepth: 1

@@ -16,6 +16,7 @@ from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
     LETIVO_INFORMATIVOS,
     PAGINA_PADRAO_PAGINACAO,
+    QUANTIDADE_REGISTROS_MAXIMO,
     QUANTIDADE_REGISTROS_PADRAO,
     StatusEvento,
     TipoData,
@@ -25,13 +26,10 @@ from apps.core.repository import RespostaPaginada
 from apps.eventos.constants import (
     MENSAGEM_EVENTO_ALTERADO,
     MENSAGEM_EVENTO_CADASTRADO,
-    TAMANHO_PAGINA_MAXIMO,
-    TAMANHO_PAGINA_PADRAO,
     PadraoRecorrencia,
     PadraoRecorrenciaMensal,
 )
 from apps.eventos.erros import MENSAGENS_ERRO_EVENTO, CodigoErroEvento
-from apps.eventos.integracoes import montar_calendario
 from apps.eventos.recorrencia import RegraRecorrencia, gerar_datas
 from apps.eventos.repository import (
     FiltroListagemTipoEvento,
@@ -52,6 +50,7 @@ from apps.motor_dias_letivos.dominio.validacao_eventos import (
     exige_aprovacao,
     validar_evento,
 )
+from apps.motor_dias_letivos.repository import montar_calendario
 from apps.motor_dias_letivos.services import registrar_mudanca_no_calendario
 
 
@@ -142,17 +141,24 @@ class ServicoEvento:
         """Lista uma página de eventos de um calendário.
 
         Args:
-            filtro: Critérios da busca, com a paginação. Sem tamanho de
-                página vale o padrão, e o tamanho nunca passa do máximo.
+            filtro: Critérios da busca, com a paginação. A página começa
+                em 1; sem página vale a primeira, sem tamanho vale o
+                padrão, e o tamanho nunca passa do máximo.
 
         Returns:
-            Itens da página e metadados da paginação.
+            Itens da página e metadados da paginação, com a página
+            contada a partir de 1.
         """
         criterios = dict(filtro)
-        pagina = criterios.pop("pagina_atual", None) or 0
+        pagina = criterios.pop("pagina_atual", None) or PAGINA_PADRAO_PAGINACAO
         tamanho = criterios.pop("tamanho_pagina", None)
-        tamanho = min(tamanho or TAMANHO_PAGINA_PADRAO, TAMANHO_PAGINA_MAXIMO)
-        return self._repositorio.listar_filtrado(criterios, pagina, tamanho)
+        tamanho = min(
+            tamanho or QUANTIDADE_REGISTROS_PADRAO, QUANTIDADE_REGISTROS_MAXIMO
+        )
+        resposta = self._repositorio.listar_filtrado(
+            criterios, pagina - 1, tamanho
+        )
+        return {**resposta, "pagina_atual": pagina}
 
     def obter(self, evento_id: int) -> dict[str, object]:
         """Obtém um evento com os bimestres vinculados.
@@ -699,6 +705,10 @@ class ServicoEvento:
 
         Returns:
             Calendário da UE do evento, ou da SME quando não há UE.
+
+        Raises:
+            ErroDominio: ``CALENDARIO_NAO_ENCONTRADO`` quando o tipo de
+                calendário não existe ou foi excluído.
         """
         calendario = montar_calendario(
             campos["tipo_calendario_id"], campos["ue_id"]

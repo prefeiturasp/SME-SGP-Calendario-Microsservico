@@ -3,7 +3,12 @@
 from django.test import SimpleTestCase
 
 from apps.core.api.excecoes import STATUS_POR_CODIGO
-from apps.eventos.erros import MENSAGENS_ERRO_EVENTO, CodigoErroEvento
+from apps.eventos.erros import (
+    CODIGO_TIPO_EVENTO_NAO_ENCONTRADO,
+    MENSAGEM_TIPO_EVENTO_NAO_ENCONTRADO,
+    MENSAGENS_ERRO_EVENTO,
+    CodigoErroEvento,
+)
 
 
 class CodigosDeErroTest(SimpleTestCase):
@@ -28,6 +33,19 @@ class CodigosDeErroTest(SimpleTestCase):
         )
         self.assertEqual(
             STATUS_POR_CODIGO[CodigoErroEvento.CONFIRMACAO_NECESSARIA], 602
+        )
+
+    def test_tipo_nao_encontrado_igual_no_evento_e_no_tipo(self) -> None:
+        """Evento e tipo de evento usam o mesmo código e a mesma mensagem."""
+        codigo = CodigoErroEvento.TIPO_EVENTO_NAO_ENCONTRADO
+
+        self.assertEqual(CODIGO_TIPO_EVENTO_NAO_ENCONTRADO, codigo.value)
+        self.assertEqual(
+            MENSAGEM_TIPO_EVENTO_NAO_ENCONTRADO, MENSAGENS_ERRO_EVENTO[codigo]
+        )
+        self.assertEqual(
+            MENSAGEM_TIPO_EVENTO_NAO_ENCONTRADO,
+            "O tipo de evento informado não existe.",
         )
 
     def test_demais_codigos_usam_o_status_padrao(self) -> None:

@@ -14,8 +14,6 @@ from apps.eventos.constants import (
     TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE,
     TAMANHO_MAXIMO_NOME,
     TAMANHO_MAXIMO_TIPO_EVENTO_DESCRICAO,
-    TAMANHO_PAGINA_MAXIMO,
-    TAMANHO_PAGINA_PADRAO,
     TIPO_EVENTO_LETIVO,
     TIPO_EVENTO_LOCAL_OCORRENCIA_CHOICES,
     TIPO_EVENTO_TIPO_DATA,
@@ -27,8 +25,8 @@ from apps.eventos.models import EventoTipo
 TAMANHO_MAXIMO_CODIGO = 20
 
 
-class FiltroEventoSerializer(serializers.Serializer):
-    """Critérios de busca da lista de eventos."""
+class FiltroEventoSerializer(FiltroPaginacaoSerializer):
+    """Critérios de busca da lista de eventos, com a paginação."""
 
     tipo_calendario_id = serializers.IntegerField(
         help_text="Calendário dos eventos."
@@ -60,19 +58,6 @@ class FiltroEventoSerializer(serializers.Serializer):
     eh_eventos_toda_rede = serializers.BooleanField(
         required=False,
         help_text="Traz só eventos sem DRE e sem UE.",
-    )
-    pagina_atual = serializers.IntegerField(
-        required=False,
-        min_value=0,
-        default=0,
-        help_text="Número da página, iniciado em zero.",
-    )
-    tamanho_pagina = serializers.IntegerField(
-        required=False,
-        min_value=1,
-        max_value=TAMANHO_PAGINA_MAXIMO,
-        default=TAMANHO_PAGINA_PADRAO,
-        help_text="Quantidade de itens por página.",
     )
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
@@ -148,7 +133,7 @@ class EventoPaginadoSerializer(serializers.Serializer):
         help_text="Quantidade total de eventos encontrados."
     )
     pagina_atual = serializers.IntegerField(
-        help_text="Número da página, iniciado em zero."
+        help_text="Número da página, iniciado em 1."
     )
 
 
