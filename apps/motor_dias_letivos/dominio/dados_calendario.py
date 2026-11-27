@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from apps.core.constants import TipoEvento
+from apps.core.constants import CodigoTipoEvento
 
 
 def _dias_entre(inicio: date, fim: date) -> list[date]:
@@ -111,7 +111,7 @@ class Calendario:
         return [
             evento
             for evento in self.eventos
-            if evento.tipo_codigo == TipoEvento.LIBERACAO_EXCEPCIONAL
+            if evento.tipo_codigo == CodigoTipoEvento.LIBERACAO_EXCEPCIONAL
             and (evento.eh_da_sme or evento.ue_codigo == ue_codigo)
             and evento.cobre(dia)
         ]

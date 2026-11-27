@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import Enum
 
-from apps.core.constants import EventoLetivo, TipoEvento
+from apps.core.constants import CodigoTipoEvento, EventoLetivo
 from apps.motor_dias_letivos.constants import ORDEM_AVISOS, Aviso, Motivo
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Bimestre,
@@ -43,17 +43,17 @@ def efeito_do_evento(evento: Evento) -> Efeito:
     """
     if not evento.eh_da_sme and not evento.eh_da_ue:
         return Efeito.NAO_ALTERA
-    if evento.tipo_codigo == TipoEvento.REUNIAO_PEDAGOGICA:
+    if evento.tipo_codigo == CodigoTipoEvento.REUNIAO_PEDAGOGICA:
         return Efeito.TIRA_O_DIA
     if evento.tipo_codigo in (
-        TipoEvento.RECREIO_NAS_FERIAS,
-        TipoEvento.FECHAMENTO_BIMESTRE,
-        TipoEvento.SONDAGEM,
-        TipoEvento.LIBERACAO_EXCEPCIONAL,
-        TipoEvento.REPOSICAO_DE_AULA,
-        TipoEvento.REUNIAO_DE_APM,
-        TipoEvento.REUNIAO_DE_CONSELHO_DE_ESCOLA,
-        TipoEvento.REUNIAO_DE_RESPONSAVEIS,
+        CodigoTipoEvento.RECREIO_NAS_FERIAS,
+        CodigoTipoEvento.FECHAMENTO_BIMESTRE,
+        CodigoTipoEvento.SONDAGEM,
+        CodigoTipoEvento.LIBERACAO_EXCEPCIONAL,
+        CodigoTipoEvento.REPOSICAO_DE_AULA,
+        CodigoTipoEvento.REUNIAO_DE_APM,
+        CodigoTipoEvento.REUNIAO_DE_CONSELHO_DE_ESCOLA,
+        CodigoTipoEvento.REUNIAO_DE_RESPONSAVEIS,
     ):
         return Efeito.NAO_ALTERA
     if evento.letivo == EventoLetivo.SIM:
@@ -99,7 +99,7 @@ def _evento_bloqueia_dia_letivo(evento: Evento) -> bool:
         True para evento não letivo da SME. O Feriado da SME não trava,
         porque aceita Liberação Excepcional.
     """
-    if evento.tipo_codigo == TipoEvento.FERIADO:
+    if evento.tipo_codigo == CodigoTipoEvento.FERIADO:
         return False
     return evento.eh_da_sme and efeito_do_evento(evento) == Efeito.TIRA_O_DIA
 
@@ -158,7 +158,7 @@ class _Data:
         return _selecionar_evento_prioritario(
             e
             for e in self.eventos
-            if e.tipo_codigo == TipoEvento.FERIADO and e.eh_da_sme
+            if e.tipo_codigo == CodigoTipoEvento.FERIADO and e.eh_da_sme
         )
 
     @property
@@ -232,7 +232,7 @@ def _decidir(data: _Data) -> _Decisao:
             return True, Motivo.LIBERACAO_EXCEPCIONAL, data.liberacao
         motivo = (
             Motivo.FERIADO
-            if trava.tipo_codigo == TipoEvento.FERIADO
+            if trava.tipo_codigo == CodigoTipoEvento.FERIADO
             else Motivo.EVENTO_SME
         )
         return False, motivo, trava

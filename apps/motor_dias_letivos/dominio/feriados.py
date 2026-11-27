@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from datetime import date, timedelta
 
-from apps.core.constants import TipoEvento
+from apps.core.constants import CodigoTipoEvento
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Evento,
     FeriadoFixo,
@@ -78,7 +78,7 @@ def feriados_do_ano(
     dos_eventos = {
         dia
         for evento in eventos
-        if evento.tipo_codigo == TipoEvento.FERIADO and evento.eh_da_sme
+        if evento.tipo_codigo == CodigoTipoEvento.FERIADO and evento.eh_da_sme
         for dia in evento.dias()
         if dia.year == ano
     }

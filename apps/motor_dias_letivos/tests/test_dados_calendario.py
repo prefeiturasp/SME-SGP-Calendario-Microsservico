@@ -6,10 +6,10 @@ from datetime import date
 from django.test import SimpleTestCase
 
 from apps.core.constants import (
+    CodigoTipoEvento,
     EventoLetivo,
     LocalOcorrencia,
     Periodo,
-    TipoEvento,
 )
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Bimestre,
@@ -34,7 +34,7 @@ def criar_evento() -> Evento:
     """Cria um evento letivo de uma UE."""
     return Evento(
         id=None,
-        tipo_codigo=TipoEvento.REPOSICAO_DE_AULA,
+        tipo_codigo=CodigoTipoEvento.REPOSICAO_DE_AULA,
         tipo_letivo=EventoLetivo.NAO,
         tipo_local_ocorrencia=LocalOcorrencia.UE,
         letivo=EventoLetivo.SIM,
@@ -96,7 +96,9 @@ class CalendarioTest(SimpleTestCase):
     def setUp(self) -> None:
         """Monta um calendário com Liberações de duas UEs."""
         self.liberacao = replace(
-            criar_evento(), id=7, tipo_codigo=TipoEvento.LIBERACAO_EXCEPCIONAL
+            criar_evento(),
+            id=7,
+            tipo_codigo=CodigoTipoEvento.LIBERACAO_EXCEPCIONAL,
         )
         self.da_outra_ue = replace(self.liberacao, id=8, ue_codigo="019262")
         self.calendario = Calendario(

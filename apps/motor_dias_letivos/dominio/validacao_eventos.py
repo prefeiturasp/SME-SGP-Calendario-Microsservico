@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from datetime import date
 
-from apps.core.constants import EventoLetivo, TipoEvento
+from apps.core.constants import CodigoTipoEvento, EventoLetivo
 from apps.motor_dias_letivos.constants import (
     MENSAGENS_VIOLACAO,
     TIPOS_ISENTOS_VALIDACAO_DATA,
@@ -99,7 +99,7 @@ def requer_validacao_de_datas(evento: Evento) -> bool:
     if evento.tipo_codigo in TIPOS_ISENTOS_VALIDACAO_DATA:
         return False
     return not (
-        evento.tipo_codigo == TipoEvento.FECHAMENTO_BIMESTRE
+        evento.tipo_codigo == CodigoTipoEvento.FECHAMENTO_BIMESTRE
         and evento.eh_da_sme
     )
 
@@ -237,7 +237,7 @@ def _datas_bloqueadas_pela_sme(
         outro
         for outro in calendario.eventos
         if outro.eh_da_sme
-        and outro.tipo_codigo != TipoEvento.FERIADO
+        and outro.tipo_codigo != CodigoTipoEvento.FERIADO
         and efeito_do_evento(outro) == Efeito.TIRA_O_DIA
     ]
     return [
@@ -317,14 +317,14 @@ def _verifica_fechamento(
         Violação com os dias fora do Fechamento da SME, ou vazia.
     """
     if (
-        evento.tipo_codigo != TipoEvento.FECHAMENTO_BIMESTRE
+        evento.tipo_codigo != CodigoTipoEvento.FECHAMENTO_BIMESTRE
         or not evento.eh_da_ue
     ):
         return []
     fechamentos_da_sme = [
         outro
         for outro in calendario.eventos
-        if outro.tipo_codigo == TipoEvento.FECHAMENTO_BIMESTRE
+        if outro.tipo_codigo == CodigoTipoEvento.FECHAMENTO_BIMESTRE
         and outro.eh_da_sme
     ]
     return _violacao_se_houver_datas(
@@ -347,7 +347,7 @@ def _verifica_letivo_do_tipo(evento: Evento) -> list[Violacao]:
         Violação quando o evento deveria ser letivo ou não letivo, ou
         vazia. Reunião Pedagógica é sempre não letiva.
     """
-    if evento.tipo_codigo == TipoEvento.REUNIAO_PEDAGOGICA:
+    if evento.tipo_codigo == CodigoTipoEvento.REUNIAO_PEDAGOGICA:
         if evento.letivo != EventoLetivo.NAO:
             return _violacao(CodigoViolacao.EVENTO_NAO_DEVE_SER_LETIVO)
         return []
@@ -375,7 +375,7 @@ def _verifica_datas(
     """
     if not requer_validacao_de_datas(evento):
         return []
-    if evento.tipo_codigo == TipoEvento.LIBERACAO_EXCEPCIONAL:
+    if evento.tipo_codigo == CodigoTipoEvento.LIBERACAO_EXCEPCIONAL:
         return _verifica_liberacao_fora_do_periodo(
             evento, calendario, data_confirmada
         )
@@ -424,7 +424,7 @@ def exige_aprovacao(evento: Evento, calendario: Calendario) -> bool:
     """
     if (
         evento.letivo != EventoLetivo.SIM
-        or evento.tipo_codigo == TipoEvento.LIBERACAO_EXCEPCIONAL
+        or evento.tipo_codigo == CodigoTipoEvento.LIBERACAO_EXCEPCIONAL
         or not requer_validacao_de_datas(evento)
     ):
         return False

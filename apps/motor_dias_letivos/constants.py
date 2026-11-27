@@ -2,21 +2,21 @@
 
 from enum import StrEnum
 
-from apps.core.constants import TipoEvento
+from apps.core.constants import CodigoTipoEvento
 
 TIPOS_ISENTOS_VALIDACAO_DATA = frozenset(
-    {TipoEvento.RECESSO, TipoEvento.REPOSICAO_NO_RECESSO}
+    {CodigoTipoEvento.RECESSO, CodigoTipoEvento.REPOSICAO_NO_RECESSO}
 )
 
 
 TIPOS_PERMITIDOS_FORA_DO_BIMESTRE = frozenset(
     {
-        TipoEvento.FERIAS_DOCENTES,
-        TipoEvento.RECREIO_NAS_FERIAS,
-        TipoEvento.RECESSO,
-        TipoEvento.ORGANIZACAO_ESCOLAR,
-        TipoEvento.FERIADO,
-        TipoEvento.FECHAMENTO_BIMESTRE,
+        CodigoTipoEvento.FERIAS_DOCENTES,
+        CodigoTipoEvento.RECREIO_NAS_FERIAS,
+        CodigoTipoEvento.RECESSO,
+        CodigoTipoEvento.ORGANIZACAO_ESCOLAR,
+        CodigoTipoEvento.FERIADO,
+        CodigoTipoEvento.FECHAMENTO_BIMESTRE,
     }
 )
 
