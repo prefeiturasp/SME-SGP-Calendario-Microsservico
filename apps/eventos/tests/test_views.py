@@ -1,7 +1,6 @@
 """Testes das views do app eventos."""
 
 from datetime import datetime
-from unittest import expectedFailure
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -185,10 +184,6 @@ class TestTiposDeEventoViewListar(SimpleTestCase):
                 )
         servico.return_value.listar.assert_not_called()
 
-    # BUG: o GET da listagem não usa ``_traduzir_erro_do_servico``; filtros
-    # como ``letivo=99`` geram TipoEventoError e a API responde 500.
-    # Remover o decorator após corrigir a view.
-    @expectedFailure
     @patch(_SERVICO)
     def test_erro_de_dominio_vira_400(self, servico: MagicMock) -> None:
         """Traduz TipoEventoError sem status específico em 400."""

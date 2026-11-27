@@ -1,7 +1,6 @@
 """Testes dos services do app eventos."""
 
 from collections.abc import Callable
-from unittest import expectedFailure
 from unittest.mock import create_autospec
 from uuid import UUID
 
@@ -405,9 +404,6 @@ class TestAtualizar(ServicoTestCase):
         )
         self.repositorio.atualizar_por_uuid.assert_not_called()
 
-    # BUG: ``dict.update(**registro_atual, ativo=...)`` lança TypeError por
-    # chave duplicada ``ativo``. Remover o decorator após corrigir o service.
-    @expectedFailure
     def test_com_eventos_preserva_campos_protegidos_e_aplica_ativo(
         self,
     ) -> None:
@@ -435,9 +431,6 @@ class TestAtualizar(ServicoTestCase):
 
         self.assertEqual(resultado, dados)
 
-    # BUG: ``dict.update(**registro_atual, ativo=...)`` lança TypeError por
-    # chave duplicada ``ativo``. Remover o decorator após corrigir o service.
-    @expectedFailure
     def test_preparar_dados_atualizacao_com_eventos(self) -> None:
         """Preserva o registro atual e só altera ``ativo``."""
         atual = _registro(descricao="Atual", letivo=1, ativo=True)
