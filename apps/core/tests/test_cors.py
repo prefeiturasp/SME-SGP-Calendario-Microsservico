@@ -53,7 +53,7 @@ class CorsTest(SimpleTestCase):
         """Não libera CORS para uma origem fora da configuração."""
         resposta = self.cliente.get(
             self.url,
-            HTTP_ORIGIN="http://origem-nao-permitida:3000",
+            HTTP_ORIGIN="https://origem-nao-permitida.example",
         )
 
         self.assertNotIn("Access-Control-Allow-Origin", resposta)
