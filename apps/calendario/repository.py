@@ -172,6 +172,28 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
             alterado_rf=usuario.rf,
         )
 
+    def excluir_por_uuids(
+        self,
+        codigos_uuid: list[UUID],
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> int:
+        """Exclui logicamente os tipos localizados pelos UUIDs públicos."""
+        return self.gerenciador.filter(
+            codigo_uuid__in=codigos_uuid,
+            excluido=False,
+        ).update(
+            excluido=True,
+            alterado_em=timezone.now(),
+            alterado_por=usuario.nome,
+            alterado_rf=usuario.rf,
+        )
+
+    def possui_eventos_por_uuids(self, codigos_uuid: list[UUID]) -> bool:
+        """Informa se algum tipo identificado possui eventos vinculados."""
+        return Evento.objects.filter(
+            tipo_calendario__codigo_uuid__in=codigos_uuid
+        ).exists()
+
     def _registros_enriquecidos(self) -> models.QuerySet[TipoCalendario]:
         """Monta a consulta comum dos retornos públicos do repository.
 

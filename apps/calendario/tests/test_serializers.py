@@ -10,6 +10,7 @@ from apps.calendario.serializers import (
     ParametrosListagemSerializer,
     TipoCalendarioCadastroSerializer,
     TipoCalendarioDetalheSerializer,
+    TipoCalendarioExcluirSerializer,
     TipoCalendarioItemSerializer,
 )
 
@@ -214,6 +215,22 @@ def montar_cadastro(**alteracoes: object) -> dict[str, object]:
     }
     dados.update(alteracoes)
     return dados
+
+
+class TipoCalendarioExcluirSerializerTest(SimpleTestCase):
+    """Valida o corpo da exclusão em lote."""
+
+    def test_valida_lista_de_uuids(self) -> None:
+        """Converte os códigos recebidos em UUIDs."""
+        serializer = TipoCalendarioExcluirSerializer(
+            data={"codigos_uuid": [CODIGO_TIPO]}
+        )
+
+        self.assertTrue(serializer.is_valid())
+        self.assertEqual(
+            serializer.validated_data["codigos_uuid"],
+            [UUID(CODIGO_TIPO)],
+        )
 
 
 class TipoCalendarioCadastroSerializerTest(SimpleTestCase):

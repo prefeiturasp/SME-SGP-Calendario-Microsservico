@@ -256,6 +256,25 @@ class ServicoTipoCalendario:
             usuario,
         )
 
+    def excluir_por_codigos_uuid(
+        self,
+        codigos_uuid: list[object],
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> int:
+        """Exclui logicamente tipos de calendário sem eventos."""
+        codigos_uuid_validados = self.validador.validar_codigos_uuid(
+            codigos_uuid
+        )
+        if self.repositorio.possui_eventos_por_uuids(codigos_uuid_validados):
+            raise TipoCalendarioError(
+                CODIGO_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
+                MENSAGEM_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
+            )
+        return self.repositorio.excluir_por_uuids(
+            codigos_uuid_validados,
+            usuario,
+        )
+
 
 class ServicoModalidade:
     """Define os casos de uso de modalidades de ensino."""

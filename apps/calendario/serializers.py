@@ -11,6 +11,7 @@ from apps.calendario.constants import (
     NUMERO_REGISTROS_MAXIMO,
     NUMERO_REGISTROS_PADRAO,
     PERIODOS_CHOICES,
+    TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE,
     TAMANHO_MAXIMO_NOME,
 )
 
@@ -168,4 +169,19 @@ class TipoCalendarioCadastroSerializer(serializers.Serializer):
             "max_value": "O Semestre deve ser 1 ou 2.",
         },
         help_text="Semestre, obrigatório somente para EJA e CELP.",
+    )
+
+
+class TipoCalendarioExcluirSerializer(serializers.Serializer):
+    """Valida a lista de tipos de calendário para exclusão."""
+
+    codigos_uuid = serializers.ListField(
+        child=serializers.UUIDField(),
+        allow_empty=False,
+        max_length=TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE,
+        help_text=(
+            "Lista de códigos UUID dos tipos de calendário a excluir "
+            f"(máximo de {TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE})."
+        ),
+        required=True,
     )

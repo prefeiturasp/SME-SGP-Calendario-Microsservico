@@ -17,12 +17,14 @@ from apps.calendario.erros import (
     CODIGO_MODALIDADE_INVALIDA,
     CODIGO_NAO_ENCONTRADO,
     CODIGO_NOME_DUPLICADO,
+    CODIGO_PARAMETROS_EXCLUSAO_INVALIDOS,
     CODIGO_SEMESTRE_NAO_PERMITIDO,
     CODIGO_SEMESTRE_OBRIGATORIO,
     MENSAGEM_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
     MENSAGEM_MODALIDADE_NAO_ENCONTRADA,
     MENSAGEM_NAO_ENCONTRADO,
     MENSAGEM_NOME_DUPLICADO,
+    MENSAGEM_PARAMETROS_EXCLUSAO_INVALIDOS,
     MENSAGEM_SEMESTRE_NAO_PERMITIDO,
     MENSAGEM_SEMESTRE_OBRIGATORIO,
 )
@@ -32,6 +34,7 @@ _CODIGO_TIPO = "e7412d9c-e17d-481a-9726-c1a531f42a3f"
 _CODIGO_MODALIDADE = "3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 _URL_LISTA = "/api/v1/calendarios/tipos"
 _URL_DETALHE = f"/api/v1/calendarios/tipos/{_CODIGO_TIPO}"
+_URL_EXCLUIR = "/api/v1/calendarios/tipos/excluir"
 _URL_MODALIDADES = "/api/v1/calendarios/modalidades"
 _SERVICO = "apps.calendario.api.views.ServicoTipoCalendario"
 _SERVICO_MODALIDADE = "apps.calendario.api.views.ServicoModalidade"
@@ -509,63 +512,70 @@ class TestTipoCalendarioDetalheViewAlterar(SimpleTestCase):
                 )
 
 
-class TestTipoCalendarioDetalheViewExcluir(SimpleTestCase):
-    """Valida o contrato HTTP da exclusão de tipo de calendário."""
+class TestTiposCalendarioExcluirView(SimpleTestCase):
+    """Valida o contrato HTTP da exclusão em lote."""
 
     def setUp(self) -> None:
         """Prepara um cliente sem credenciais."""
         self.client = APIClient()
 
     @patch(_SERVICO)
-    def test_exclui_tipo_de_calendario(self, servico: MagicMock) -> None:
-        """Responde 204 sem corpo e chama o service com o código."""
-        servico.return_value.excluir.return_value = 1
-
-        resposta = self.client.delete(_URL_DETALHE)
+    def test_exclui_tipos_de_calendario(self, servico: MagicMock) -> None:
+        """Responde 204 e repassa os UUIDs ao service."""
+        resposta = self.client.delete(
+            _URL_EXCLUIR,
+            {"codigos_uuid": [_CODIGO_TIPO]},
+            format="json",
+        )
 
         self.assertEqual(resposta.status_code, 204)
         self.assertEqual(resposta.content, b"")
-        servico.return_value.excluir.assert_called_once_with(
-            UUID(_CODIGO_TIPO)
+        servico.return_value.excluir_por_codigos_uuid.assert_called_once_with(
+            codigos_uuid=[UUID(_CODIGO_TIPO)]
         )
 
     @patch(_SERVICO)
-    def test_converte_erros_do_service(self, servico: MagicMock) -> None:
-        """Os erros de negócio do service saem no formato padronizado."""
-        casos = [
-            (CODIGO_NAO_ENCONTRADO, MENSAGEM_NAO_ENCONTRADO, 404),
-            (
-                CODIGO_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
-                MENSAGEM_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
-                409,
-            ),
-        ]
-        for codigo, mensagem, status_code in casos:
-            with self.subTest(codigo=codigo):
-                servico.return_value.excluir.side_effect = TipoCalendarioError(
-                    codigo, mensagem
+    def test_recusa_corpo_invalido(self, servico: MagicMock) -> None:
+        """Recusa lista ausente, vazia, malformada ou acima do limite."""
+        casos: tuple[dict[str, object], ...] = (
+            {},
+            {"codigos_uuid": []},
+            {"codigos_uuid": ["invalido"]},
+            {"codigos_uuid": [_CODIGO_TIPO] * 101},
+        )
+        for corpo in casos:
+            with self.subTest(corpo=str(corpo)[:40]):
+                resposta = self.client.delete(
+                    _URL_EXCLUIR, corpo, format="json"
                 )
 
-                resposta = self.client.delete(_URL_DETALHE)
-
-                self.assertEqual(resposta.status_code, status_code)
+                self.assertEqual(resposta.status_code, 400)
                 self.assertEqual(
                     resposta.json(),
-                    {"codigo": codigo, "mensagens": [mensagem]},
+                    {
+                        "codigo": CODIGO_PARAMETROS_EXCLUSAO_INVALIDOS,
+                        "mensagens": [MENSAGEM_PARAMETROS_EXCLUSAO_INVALIDOS],
+                    },
                 )
+        servico.return_value.excluir_por_codigos_uuid.assert_not_called()
 
     @patch(_SERVICO)
-    def test_nao_exclui_pela_rota_da_listagem(
-        self, servico: MagicMock
-    ) -> None:
-        """A rota da listagem não aceita ``DELETE`` e responde 405."""
-        resposta = self.client.delete(
-            _URL_LISTA, [_CODIGO_TIPO], format="json"
+    def test_exclusao_bloqueada_por_eventos(self, servico: MagicMock) -> None:
+        """Devolve 409 quando algum tipo possui eventos."""
+        servico.return_value.excluir_por_codigos_uuid.side_effect = (
+            TipoCalendarioError(
+                CODIGO_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
+                MENSAGEM_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
+            )
         )
 
-        self.assertEqual(resposta.status_code, 405)
-        self.assertEqual(resposta.json()["codigo"], "METHOD_NOT_ALLOWED")
-        servico.return_value.excluir.assert_not_called()
+        resposta = self.client.delete(
+            _URL_EXCLUIR,
+            {"codigos_uuid": [_CODIGO_TIPO]},
+            format="json",
+        )
+
+        self.assertEqual(resposta.status_code, 409)
 
 
 class TestModalidadesView(SimpleTestCase):
@@ -634,14 +644,19 @@ class TestAcessoAbertoTiposCalendario(SimpleTestCase):
         servico.return_value.obter_por_uuid.return_value = _tipo_calendario()
         servico.return_value.inserir.return_value = _tipo_calendario()
         servico.return_value.atualizar.return_value = _tipo_calendario()
-        servico.return_value.excluir.return_value = 1
+        servico.return_value.excluir_por_codigos_uuid.return_value = 1
         servico_modalidade.return_value.listar.return_value = _pagina([], 0)
         chamadas = [
             ("get", _URL_LISTA, None, 200),
             ("post", _URL_LISTA, _cadastro(), 201),
             ("get", _URL_DETALHE, None, 200),
             ("put", _URL_DETALHE, _cadastro(), 200),
-            ("delete", _URL_DETALHE, None, 204),
+            (
+                "delete",
+                _URL_EXCLUIR,
+                {"codigos_uuid": [_CODIGO_TIPO]},
+                204,
+            ),
             ("get", _URL_MODALIDADES, None, 200),
         ]
         cabecalhos: list[dict[str, str]] = [

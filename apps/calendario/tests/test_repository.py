@@ -73,6 +73,31 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
         with self.assertRaises(TipoCalendario.DoesNotExist):
             self.repositorio.obter_por_uuid(codigo_uuid)
 
+    def test_exclui_por_lista_de_uuids(self) -> None:
+        """Marca como excluídos somente os tipos informados."""
+        primeiro = TipoCalendario.objects.create(
+            ano_letivo=2027,
+            nome="Calendário 2027",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        segundo = TipoCalendario.objects.create(
+            ano_letivo=2028,
+            nome="Calendário 2028",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+
+        quantidade = self.repositorio.excluir_por_uuids(
+            [primeiro.codigo_uuid], self.usuario
+        )
+
+        self.assertEqual(quantidade, 1)
+        primeiro.refresh_from_db()
+        segundo.refresh_from_db()
+        self.assertTrue(primeiro.excluido)
+        self.assertFalse(segundo.excluido)
+
     def test_existe_com_nome_ignora_caixa_espacos_e_excluidos(self) -> None:
         """Compara o nome normalizado somente entre registros ativos."""
         TipoCalendario.objects.create(
