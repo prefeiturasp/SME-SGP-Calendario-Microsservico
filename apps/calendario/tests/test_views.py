@@ -1,6 +1,7 @@
 """Testes das views do app calendario."""
 
 from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 
@@ -519,14 +520,27 @@ class TestTiposCalendarioExcluirView(SimpleTestCase):
         """Prepara um cliente sem credenciais."""
         self.client = APIClient()
 
+    def _excluir(self, codigos_uuid: object) -> Any:
+        """Envia uma requisição de exclusão com o valor informado."""
+        corpo = {} if codigos_uuid is None else {"codigos_uuid": codigos_uuid}
+        return self.client.delete(_URL_EXCLUIR, corpo, format="json")
+
+    def _assert_corpo_invalido(self, codigos_uuid: object) -> None:
+        """Confere a resposta padronizada para um corpo inválido."""
+        resposta = self._excluir(codigos_uuid)
+        self.assertEqual(resposta.status_code, 400)
+        self.assertDictEqual(
+            resposta.json(),
+            {
+                "codigo": CODIGO_PARAMETROS_EXCLUSAO_INVALIDOS,
+                "mensagens": [MENSAGEM_PARAMETROS_EXCLUSAO_INVALIDOS],
+            },
+        )
+
     @patch(_SERVICO)
     def test_exclui_tipos_de_calendario(self, servico: MagicMock) -> None:
         """Responde 204 e repassa os UUIDs ao service."""
-        resposta = self.client.delete(
-            _URL_EXCLUIR,
-            {"codigos_uuid": [_CODIGO_TIPO]},
-            format="json",
-        )
+        resposta = self._excluir([_CODIGO_TIPO])
 
         self.assertEqual(resposta.status_code, 204)
         self.assertEqual(resposta.content, b"")
@@ -537,26 +551,15 @@ class TestTiposCalendarioExcluirView(SimpleTestCase):
     @patch(_SERVICO)
     def test_recusa_corpo_invalido(self, servico: MagicMock) -> None:
         """Recusa lista ausente, vazia, malformada ou acima do limite."""
-        casos: tuple[dict[str, object], ...] = (
-            {},
-            {"codigos_uuid": []},
-            {"codigos_uuid": ["invalido"]},
-            {"codigos_uuid": [_CODIGO_TIPO] * 101},
+        casos: tuple[object, ...] = (
+            None,
+            [],
+            ["invalido"],
+            [_CODIGO_TIPO] * 101,
         )
-        for corpo in casos:
-            with self.subTest(corpo=str(corpo)[:40]):
-                resposta = self.client.delete(
-                    _URL_EXCLUIR, corpo, format="json"
-                )
-
-                self.assertEqual(resposta.status_code, 400)
-                self.assertEqual(
-                    resposta.json(),
-                    {
-                        "codigo": CODIGO_PARAMETROS_EXCLUSAO_INVALIDOS,
-                        "mensagens": [MENSAGEM_PARAMETROS_EXCLUSAO_INVALIDOS],
-                    },
-                )
+        for codigos_uuid in casos:
+            with self.subTest(codigos_uuid=str(codigos_uuid)[:40]):
+                self._assert_corpo_invalido(codigos_uuid)
         servico.return_value.excluir_por_codigos_uuid.assert_not_called()
 
     @patch(_SERVICO)
@@ -569,11 +572,7 @@ class TestTiposCalendarioExcluirView(SimpleTestCase):
             )
         )
 
-        resposta = self.client.delete(
-            _URL_EXCLUIR,
-            {"codigos_uuid": [_CODIGO_TIPO]},
-            format="json",
-        )
+        resposta = self._excluir([_CODIGO_TIPO])
 
         self.assertEqual(resposta.status_code, 409)
 
