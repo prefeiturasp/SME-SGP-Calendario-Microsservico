@@ -4,12 +4,14 @@ from django.test import SimpleTestCase
 
 from apps.core.constants import (
     LETIVO_INFORMATIVOS,
+    CodigoTipoEvento,
     EventoLetivo,
     LocalOcorrencia,
     ModalidadeTipoCalendario,
     Periodo,
     StatusEvento,
-    TipoEvento,
+    TipoData,
+    TipoFeriado,
 )
 
 
@@ -38,6 +40,13 @@ class TestConstantesCalendario(SimpleTestCase):
         )
         self.assertEqual(LETIVO_INFORMATIVOS, frozenset({0, 4}))
 
+    def test_tipos_de_data(self) -> None:
+        """Mantém os códigos de data única e de início e fim."""
+        self.assertEqual(
+            {item.name: item.value for item in TipoData},
+            {"UNICO": 1, "INICIO_FIM": 2},
+        )
+
     def test_status_de_evento(self) -> None:
         """Mantém os códigos do fluxo de aprovação."""
         self.assertEqual(
@@ -62,22 +71,46 @@ class TestConstantesCalendario(SimpleTestCase):
             },
         )
 
+    def test_tipos_de_feriado(self) -> None:
+        """Mantém os códigos de feriado fixo e móvel do catálogo."""
+        self.assertEqual(
+            {item.name: item.value for item in TipoFeriado},
+            {"FIXO": 1, "MOVEL": 2},
+        )
+
     def test_tipos_de_evento_usados_nas_regras(self) -> None:
         """Mantém os códigos legados dos tipos de evento."""
         self.assertEqual(
-            {item.name: item.value for item in TipoEvento},
+            {item.name: item.value for item in CodigoTipoEvento},
             {
+                "SEM_ATRIBUICAO": 0,
                 "CONSELHO_DE_CLASSE": 1,
+                "EVENTO_DRE": 2,
                 "FECHAMENTO_BIMESTRE": 3,
                 "FERIADO": 4,
                 "FERIAS_DOCENTES": 5,
                 "LIBERACAO_EXCEPCIONAL": 6,
+                "LIBERACAO_BOLETIM": 7,
                 "ORGANIZACAO_ESCOLAR": 8,
+                "OUTROS": 9,
+                "PROJETO_POLITICO_PEDAGOGICO": 10,
                 "RECESSO": 11,
                 "RECREIO_NAS_FERIAS": 12,
                 "REPOSICAO_DE_AULA": 13,
+                "REPOSICAO_DO_DIA": 14,
                 "REPOSICAO_NO_RECESSO": 15,
                 "REUNIAO_PEDAGOGICA": 16,
+                "REUNIAO_DE_APM": 17,
+                "REUNIAO_DE_CONSELHO_DE_ESCOLA": 18,
+                "REUNIAO_DE_RESPONSAVEIS": 19,
                 "SONDAGEM": 20,
+                "SUSPENSAO_ATIVIDADES": 21,
+                "FORMACAO": 22,
+                "CURSO": 23,
+                "ENCONTRO_MENSAL": 24,
+                "SEMINARIO": 25,
+                "PALESTRA": 26,
+                "REUNIAO": 27,
+                "ITINERANCIA_PAAI": 28,
             },
         )

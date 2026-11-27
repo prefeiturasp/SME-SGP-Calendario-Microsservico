@@ -27,4 +27,7 @@ class CorpoEmDeleteTest(SimpleTestCase):
             if "delete" in operacoes and "requestBody" in operacoes["delete"]
         ]
 
-        self.assertEqual(deletes, ["/api/v1/eventos/"])
+        self.assertEqual(
+            sorted(deletes),
+            ["/api/v1/eventos/", "/api/v1/eventos/tipos-de-evento/excluir/"],
+        )

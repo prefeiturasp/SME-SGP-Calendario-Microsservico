@@ -5,10 +5,10 @@ from datetime import date
 from typing import cast
 
 from apps.core.constants import (
+    CodigoTipoEvento,
     EventoLetivo,
     LocalOcorrencia,
     Periodo,
-    TipoEvento,
 )
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Bimestre,
@@ -47,27 +47,36 @@ FERIADOS_FIXOS = (
 )
 
 _TIPOS: dict[int, tuple[int, int]] = {
-    TipoEvento.CONSELHO_DE_CLASSE: (EventoLetivo.OPCIONAL, LocalOcorrencia.UE),
-    TipoEvento.FECHAMENTO_BIMESTRE: (4, LocalOcorrencia.SME),
-    TipoEvento.FERIADO: (EventoLetivo.NAO, LocalOcorrencia.SME),
-    TipoEvento.FERIAS_DOCENTES: (EventoLetivo.NAO, LocalOcorrencia.SME),
-    TipoEvento.ORGANIZACAO_ESCOLAR: (EventoLetivo.NAO, LocalOcorrencia.SME),
-    TipoEvento.LIBERACAO_EXCEPCIONAL: (
+    CodigoTipoEvento.CONSELHO_DE_CLASSE: (
         EventoLetivo.OPCIONAL,
         LocalOcorrencia.UE,
     ),
-    TipoEvento.RECESSO: (EventoLetivo.NAO, LocalOcorrencia.SME),
-    TipoEvento.RECREIO_NAS_FERIAS: (EventoLetivo.NAO, LocalOcorrencia.SME),
-    TipoEvento.REPOSICAO_DE_AULA: (EventoLetivo.NAO, LocalOcorrencia.UE),
-    TipoEvento.REPOSICAO_NO_RECESSO: (
+    CodigoTipoEvento.FECHAMENTO_BIMESTRE: (4, LocalOcorrencia.SME),
+    CodigoTipoEvento.FERIADO: (EventoLetivo.NAO, LocalOcorrencia.SME),
+    CodigoTipoEvento.FERIAS_DOCENTES: (EventoLetivo.NAO, LocalOcorrencia.SME),
+    CodigoTipoEvento.ORGANIZACAO_ESCOLAR: (
+        EventoLetivo.NAO,
+        LocalOcorrencia.SME,
+    ),
+    CodigoTipoEvento.LIBERACAO_EXCEPCIONAL: (
+        EventoLetivo.OPCIONAL,
+        LocalOcorrencia.UE,
+    ),
+    CodigoTipoEvento.RECESSO: (EventoLetivo.NAO, LocalOcorrencia.SME),
+    CodigoTipoEvento.RECREIO_NAS_FERIAS: (
+        EventoLetivo.NAO,
+        LocalOcorrencia.SME,
+    ),
+    CodigoTipoEvento.REPOSICAO_DE_AULA: (EventoLetivo.NAO, LocalOcorrencia.UE),
+    CodigoTipoEvento.REPOSICAO_NO_RECESSO: (
         EventoLetivo.NAO,
         LocalOcorrencia.SME_UE,
     ),
-    TipoEvento.REUNIAO_PEDAGOGICA: (
+    CodigoTipoEvento.REUNIAO_PEDAGOGICA: (
         EventoLetivo.OPCIONAL,
         LocalOcorrencia.SME_UE,
     ),
-    TipoEvento.SONDAGEM: (4, LocalOcorrencia.SME),
+    CodigoTipoEvento.SONDAGEM: (4, LocalOcorrencia.SME),
 }
 REPOSICAO_DO_DIA = 14
 SUSPENSAO_DE_ATIVIDADES = 21
@@ -118,10 +127,10 @@ def evento(
 
 
 FERIADO_TIRADENTES = evento(
-    TipoEvento.FERIADO, date(2026, 4, 21), escopo="SME"
+    CodigoTipoEvento.FERIADO, date(2026, 4, 21), escopo="SME"
 )
 FECHAMENTO_SME_1 = evento(
-    TipoEvento.FECHAMENTO_BIMESTRE,
+    CodigoTipoEvento.FECHAMENTO_BIMESTRE,
     date(2026, 4, 15),
     date(2026, 6, 12),
     letivo=0,

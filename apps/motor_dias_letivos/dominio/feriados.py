@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from datetime import date, timedelta
 
-from apps.core.constants import TipoEvento
+from apps.core.constants import CodigoTipoEvento
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Evento,
     FeriadoFixo,
@@ -78,7 +78,7 @@ def feriados_do_ano(
     dos_eventos = {
         dia
         for evento in eventos
-        if evento.tipo_codigo == TipoEvento.FERIADO and evento.eh_da_sme
+        if evento.tipo_codigo == CodigoTipoEvento.FERIADO and evento.eh_da_sme
         for dia in evento.dias()
         if dia.year == ano
     }
@@ -89,3 +89,23 @@ def feriados_do_ano(
     }
     moveis = {data for data, _nome in feriados_moveis(ano)}
     return dos_eventos | do_catalogo | moveis
+
+
+def feriados_dos_anos(
+    anos: Iterable[int],
+    eventos: Iterable[Evento],
+    fixos: Iterable[FeriadoFixo],
+) -> set[date]:
+    """Retorna os feriados de todos os anos informados.
+
+    Args:
+        anos: Anos dos feriados.
+        eventos: Eventos do calendário; só os de Feriado da SME contam.
+        fixos: Feriados fixos do catálogo.
+
+    Returns:
+        Datas de feriado dos anos.
+    """
+    eventos = tuple(eventos)
+    fixos = tuple(fixos)
+    return set().union(*(feriados_do_ano(ano, eventos, fixos) for ano in anos))

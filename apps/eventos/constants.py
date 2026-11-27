@@ -2,6 +2,13 @@
 
 from enum import IntEnum
 
+from apps.core.constants import (
+    CodigoTipoEvento,
+    EventoLetivo,
+    LocalOcorrencia,
+    TipoData,
+)
+
 TAMANHO_PAGINA_PADRAO = 10
 TAMANHO_PAGINA_MAXIMO = 100
 TAMANHO_MAXIMO_NOME = 200
@@ -31,3 +38,33 @@ class PadraoRecorrenciaMensal(IntEnum):
 MENSAGEM_EVENTO_CADASTRADO = "Evento cadastrado com sucesso."
 MENSAGEM_EVENTO_ALTERADO = "Evento alterado com sucesso."
 MENSAGEM_EVENTOS_EXCLUIDOS = "Eventos excluídos com sucesso."
+
+# Tipos de evento que exigem descrição.
+TIPOS_DESCRICAO_OBRIGATORIA = frozenset(
+    {
+        CodigoTipoEvento.REUNIAO_PEDAGOGICA,
+        CodigoTipoEvento.REUNIAO_DE_APM,
+        CodigoTipoEvento.REUNIAO_DE_CONSELHO_DE_ESCOLA,
+    }
+)
+
+# Tipos de evento que exigem ao menos um bimestre vinculado.
+TIPOS_BIMESTRE_OBRIGATORIO = frozenset({CodigoTipoEvento.FECHAMENTO_BIMESTRE})
+
+TAMANHO_MAXIMO_TIPO_EVENTO_DESCRICAO = 200
+TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE = 100
+
+TIPO_EVENTO_LETIVO = (
+    (EventoLetivo.SIM.value, "Sim"),
+    (EventoLetivo.NAO.value, "Não"),
+    (EventoLetivo.OPCIONAL.value, "Opcional"),
+)
+
+TIPO_EVENTO_LOCAL_OCORRENCIA_CHOICES = [
+    (e.value, e.name) for e in LocalOcorrencia
+]
+
+TIPO_EVENTO_TIPO_DATA = (
+    (TipoData.UNICO.value, "Único"),
+    (TipoData.INICIO_FIM.value, "Início e Fim"),
+)

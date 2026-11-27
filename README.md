@@ -36,6 +36,8 @@ cp .env.example .env
 | `DJANGO_SECRET_KEY` | Chave secreta do Django. Sem ela, o servidor não sobe. |
 | `DJANGO_DEBUG` | `1` para desenvolvimento, `0` para produção. |
 | `DJANGO_ALLOWED_HOSTS` | Hosts aceitos, separados por vírgula. |
+| `CORS_ALLOWED_ORIGINS` | Origens autorizadas no navegador, separadas por vírgula. |
+| `CORS_ALLOW_CREDENTIALS` | `true` para permitir credenciais nas origens autorizadas. |
 | `API_KEY` | Chave exigida nas chamadas entre serviços. |
 | `API_KEY_HEADER` | Nome do header da chave (padrão `X-API-Key`). |
 | `URL_BANCO_CALENDARIO` | URL do PostgreSQL: `postgresql://usuario:senha@host:porta/banco`. |

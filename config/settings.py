@@ -10,6 +10,8 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
+from corsheaders.defaults import default_headers
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -46,6 +48,7 @@ EVENTOS_CALENDARIO_PROVISORIO = _ler_booleano("EVENTOS_CALENDARIO_PROVISORIO")
 
 INSTALLED_APPS = [
     "django.contrib.staticfiles",
+    "corsheaders",
     "rest_framework",
     "drf_spectacular",
     "apps.core",
@@ -56,9 +59,19 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
 ]
+
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+CORS_ALLOW_CREDENTIALS = _ler_booleano("CORS_ALLOW_CREDENTIALS", "true")
+CORS_ALLOW_HEADERS = (*default_headers, API_KEY_HEADER.lower())
+CORS_EXPOSE_HEADERS = ["Content-Disposition", "X-Mensagem"]
 
 ROOT_URLCONF = "config.urls"
 
@@ -88,12 +101,14 @@ _POOL_OPTIONS: dict[str, Any] = {
 }
 
 
-def _url_para_bd(url: str) -> dict[str, Any]:
+def _url_para_bd(url: str, search_path: str = "") -> dict[str, Any]:
     """Converte a URL do banco do Calendário em configuração Django.
 
     Args:
         url: URL PostgreSQL no formato
             ``postgresql://usuario:senha@host:porta/nome_banco``.
+        search_path: Schemas em que as tabelas são procuradas, separados
+            por vírgula; vazio mantém o padrão do usuário do banco.
 
     Returns:
         Dicionário de configuração do Django com pool de conexões via
@@ -103,7 +118,7 @@ def _url_para_bd(url: str) -> dict[str, Any]:
         return {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}
 
     partes = urllib.parse.urlparse(url)
-    return {
+    banco = {
         "ENGINE": "dj_db_conn_pool.backends.postgresql",
         "NAME": partes.path.lstrip("/"),
         "USER": urllib.parse.unquote(partes.username or ""),
@@ -113,6 +128,9 @@ def _url_para_bd(url: str) -> dict[str, Any]:
         "OPTIONS": {"options": "-c search_path=calendario,public"},
         "POOL_OPTIONS": _POOL_OPTIONS,
     }
+    if search_path:
+        banco["OPTIONS"] = {"options": f"-c search_path={search_path}"}
+    return banco
 
 
 if "test" in sys.argv or _ler_booleano("USE_SQLITE_TEST"):
@@ -124,7 +142,10 @@ if "test" in sys.argv or _ler_booleano("USE_SQLITE_TEST"):
     }
 else:
     DATABASES = {
-        "default": _url_para_bd(os.environ.get("URL_BANCO_CALENDARIO", "")),
+        "default": _url_para_bd(
+            os.environ.get("URL_BANCO_CALENDARIO", ""),
+            os.environ.get("BANCO_SCHEMA", "calendario,public"),
+        ),
     }
 
 LANGUAGE_CODE = "pt-br"

@@ -2,6 +2,10 @@
 
 from enum import IntEnum
 
+PAGINA_PADRAO_PAGINACAO = 1
+QUANTIDADE_REGISTROS_PADRAO = 10
+QUANTIDADE_REGISTROS_MAXIMO = 100
+
 
 class Periodo(IntEnum):
     """Duração do tipo de calendário."""
@@ -55,26 +59,42 @@ class LocalOcorrencia(IntEnum):
     TODOS = 5
 
 
-class TipoEvento(IntEnum):
+class TipoFeriado(IntEnum):
+    """Valores de ``feriado_calendario.tipo``."""
+
+    FIXO = 1
+    MOVEL = 2
+
+
+class CodigoTipoEvento(IntEnum):
     """Códigos de ``evento_tipo.codigo`` usados pelas regras."""
 
+    SEM_ATRIBUICAO = 0
     CONSELHO_DE_CLASSE = 1
+    EVENTO_DRE = 2
     FECHAMENTO_BIMESTRE = 3
     FERIADO = 4
     FERIAS_DOCENTES = 5
     LIBERACAO_EXCEPCIONAL = 6
+    LIBERACAO_BOLETIM = 7
     ORGANIZACAO_ESCOLAR = 8
+    OUTROS = 9
+    PROJETO_POLITICO_PEDAGOGICO = 10
     RECESSO = 11
     RECREIO_NAS_FERIAS = 12
     REPOSICAO_DE_AULA = 13
+    REPOSICAO_DO_DIA = 14
     REPOSICAO_NO_RECESSO = 15
     REUNIAO_PEDAGOGICA = 16
+    REUNIAO_DE_APM = 17
+    REUNIAO_DE_CONSELHO_DE_ESCOLA = 18
+    REUNIAO_DE_RESPONSAVEIS = 19
     SONDAGEM = 20
-
-
-# Tipos de evento que exigem descrição: Reunião Pedagógica, Reunião de APM
-# e Reunião de Conselho de Escola.
-TIPOS_DESCRICAO_OBRIGATORIA = frozenset({16, 17, 18})
-
-# Tipos de evento que exigem ao menos um bimestre vinculado.
-TIPOS_BIMESTRE_OBRIGATORIO = frozenset({TipoEvento.FECHAMENTO_BIMESTRE})
+    SUSPENSAO_ATIVIDADES = 21
+    FORMACAO = 22
+    CURSO = 23
+    ENCONTRO_MENSAL = 24
+    SEMINARIO = 25
+    PALESTRA = 26
+    REUNIAO = 27
+    ITINERANCIA_PAAI = 28

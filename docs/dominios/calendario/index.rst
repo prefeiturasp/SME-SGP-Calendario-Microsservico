@@ -157,3 +157,8 @@ Enquanto o calendário completo do motor não está disponível, a variável
 ``EVENTOS_CALENDARIO_PROVISORIO=1`` valida os eventos contra um calendário
 com o tipo e os bimestres, sem eventos nem feriados. Nesse modo, as regras
 que dependem de outros eventos não encontram conflito.
+
+.. toctree::
+   :maxdepth: 1
+
+   motor_dias_letivos
