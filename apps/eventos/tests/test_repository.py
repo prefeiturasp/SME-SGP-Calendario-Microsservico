@@ -1,7 +1,7 @@
 """Testes do repository do app eventos."""
 
 from datetime import date
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import connection
@@ -317,8 +317,8 @@ class ListarFiltradoTest(RepositorioEventoBase):
             self._listar()
 
 
-class ListarPorIdsTest(RepositorioEventoBase):
-    """Confere a busca de eventos por identificador."""
+class ListarPorUuidsTest(RepositorioEventoBase):
+    """Confere a busca de eventos por código UUID."""
 
     def test_traz_so_os_ativos_pedidos(self) -> None:
         """Eventos excluídos, inexistentes e não pedidos ficam de fora."""
@@ -327,8 +327,13 @@ class ListarPorIdsTest(RepositorioEventoBase):
         self._evento("Nao pedido", "2026-03-03")
         excluido = self._evento("Excluido", "2026-03-04", excluido=True)
 
-        eventos = self.repositorio.listar_por_ids(
-            [segundo.id, primeiro.id, excluido.id, 0]
+        eventos = self.repositorio.listar_por_uuids(
+            [
+                segundo.codigo_uuid,
+                primeiro.codigo_uuid,
+                excluido.codigo_uuid,
+                UUID("00000000-0000-0000-0000-000000000001"),
+            ]
         )
 
         self.assertEqual(

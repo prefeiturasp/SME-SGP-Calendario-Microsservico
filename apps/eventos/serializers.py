@@ -377,14 +377,15 @@ class ResultadoSerializer(serializers.Serializer):
 class ExclusaoEventosSerializer(serializers.Serializer):
     """Eventos a excluir."""
 
-    ids = serializers.ListField(
-        child=serializers.IntegerField(),
+    codigos_uuid = serializers.ListField(
+        child=serializers.UUIDField(),
         allow_empty=False,
         max_length=TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE,
         help_text=(
-            "Identificadores dos eventos "
+            "Lista de códigos UUID dos eventos a excluir "
             f"(máximo de {TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE})."
         ),
+        required=True,
     )
 
 

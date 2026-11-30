@@ -130,8 +130,9 @@ class EventoListaView(APIView):
         summary="Exclui eventos",
         description=(
             "Exclui logicamente os eventos informados. Aceita um objeto "
-            'com a lista de identificadores (``{"ids": [1, 2]}``) ou a '
-            "própria lista. Não confere se outros eventos dependem dos "
+            "com a lista de códigos UUID "
+            '(``{"codigos_uuid": ["<uuid>", ...]}``) ou a própria lista. '
+            "Não confere se outros eventos dependem dos "
             "excluídos."
         ),
         operation_id="eventos_excluir",
@@ -147,17 +148,17 @@ class EventoListaView(APIView):
         """Exclui eventos em lote.
 
         Args:
-            request: Requisição HTTP com os identificadores no corpo.
+            request: Requisição HTTP com os códigos UUID no corpo.
 
         Returns:
             Resposta 200 com o resultado da operação.
         """
         corpo: Any = request.data
         if isinstance(corpo, list):
-            corpo = {"ids": corpo}
+            corpo = {"codigos_uuid": corpo}
         entrada = ExclusaoEventosSerializer(data=corpo)
         entrada.is_valid(raise_exception=True)
-        ServicoEvento().excluir(entrada.validated_data["ids"])
+        ServicoEvento().excluir(entrada.validated_data["codigos_uuid"])
         resultado = [{"mensagem": MENSAGEM_EVENTOS_EXCLUIDOS, "sucesso": True}]
         return Response(ResultadoSerializer(resultado, many=True).data)
 

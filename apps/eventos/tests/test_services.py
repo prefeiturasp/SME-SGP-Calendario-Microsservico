@@ -46,7 +46,6 @@ from apps.motor_dias_letivos.constants import CodigoViolacao
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Bimestre,
     Calendario,
-    Escopo,
 )
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Evento as EventoDominio,
@@ -123,7 +122,6 @@ class ServicoEventoTestCase(TestCase):
         self.validar.return_value = []
         self.aprovacao = self._substituir("exige_aprovacao")
         self.aprovacao.return_value = False
-        self.registrar = self._substituir("registrar_mudanca_no_calendario")
 
     def _substituir(self, nome: str) -> MagicMock:
         """Substitui um nome importado no serviço até o fim do teste."""
@@ -259,7 +257,6 @@ class CriarTest(ServicoEventoTestCase):
         self.assertEqual(gravado["letivo"], "2")
         self.assertIsNone(gravado["descricao"])
         self.assertIsNone(gravado["ue_id"])
-        self.registrar.assert_called_once_with(None, Escopo(1, None))
 
     def test_calendario_inexistente_recusa_o_evento(self) -> None:
         """Sem o tipo de calendário, o evento não é gravado."""
@@ -272,7 +269,6 @@ class CriarTest(ServicoEventoTestCase):
 
         self.assertEqual(ctx.exception.codigo, "CALENDARIO_NAO_ENCONTRADO")
         self.repositorio.inserir.assert_not_called()
-        self.registrar.assert_not_called()
 
     def test_monta_calendario_da_ue_do_evento(self) -> None:
         """O calendário é montado com a UE informada."""
@@ -281,7 +277,6 @@ class CriarTest(ServicoEventoTestCase):
         )
 
         self.montar.assert_called_once_with(1, "900001")
-        self.registrar.assert_called_once_with(None, Escopo(1, "900001"))
 
     def test_envia_ao_motor_o_evento_com_os_dados_do_tipo(self) -> None:
         """O evento do motor leva tipo, letivo, datas e escopo."""
@@ -442,13 +437,6 @@ class CriarTest(ServicoEventoTestCase):
 
         self.assertTrue(self.validar.call_args.args[2])
 
-    def test_falha_ao_avisar_o_calendario_desfaz_a_gravacao(self) -> None:
-        """O erro ao registrar a mudança propaga, dentro da transação."""
-        self.registrar.side_effect = RuntimeError("falha")
-
-        with self.assertRaises(RuntimeError):
-            self.servico.criar(_dados_evento(), USUARIO)
-
 
 def _serie(**alteracoes: Any) -> dict[str, Any]:
     """Monta o pedido de repetição às terças-feiras."""
@@ -500,7 +488,6 @@ class SerieTest(ServicoEventoTestCase):
             for chamada in self.repositorio.inserir.call_args_list
         ]
         self.assertEqual(pais, [None, 7, 7])
-        self.registrar.assert_called_once_with(None, Escopo(1, None))
 
     def test_data_recusada_e_pulada_e_informada(self) -> None:
         """Uma data inválida não impede as outras."""
@@ -678,14 +665,6 @@ class CopiaTest(ServicoEventoTestCase):
             for chamada in self.repositorio.inserir.call_args_list
         ]
         self.assertEqual(calendarios, [1, 2, 3])
-        self.assertEqual(
-            self.registrar.call_args_list,
-            [
-                call(None, Escopo(1, None)),
-                call(None, Escopo(2, None)),
-                call(None, Escopo(3, None)),
-            ],
-        )
 
     def test_destino_recusado_nao_impede_os_outros(self) -> None:
         """A recusa de um calendário é informada e os demais seguem."""
@@ -774,9 +753,6 @@ class AlterarTest(ServicoEventoTestCase):
         self.assertEqual(gravado["ue_id"], "900002")
         self.assertEqual(gravado["status"], StatusEvento.APROVADO)
         self.assertEqual(usuario, USUARIO)
-        self.registrar.assert_called_once_with(
-            Escopo(1, "900001"), Escopo(1, "900002")
-        )
 
     def test_evento_em_aprovacao_nao_pode_ser_alterado(self) -> None:
         """Evento aguardando aprovação é recusado e nada é gravado."""
@@ -869,7 +845,6 @@ class AlterarTest(ServicoEventoTestCase):
             self.servico.alterar(7, _dados_evento(), USUARIO)
 
         self.repositorio.atualizar.assert_not_called()
-        self.registrar.assert_not_called()
 
 
 class AlterarSerieTest(ServicoEventoTestCase):
@@ -946,42 +921,39 @@ class ExcluirTest(ServicoEventoTestCase):
 
     def test_sem_usuario_exclui_como_sistema(self) -> None:
         """Sem usuário informado, a auditoria registra o sistema."""
-        self.repositorio.listar_por_ids.return_value = [
+        self.repositorio.listar_por_uuids.return_value = [
             {"id": 1, "tipo_calendario_id": 1, "ue_id": None}
         ]
         self.repositorio.excluir.return_value = 1
 
-        self.servico.excluir([1])
+        self.servico.excluir([UUID("00000000-0000-0000-0000-000000000001")])
 
         self.repositorio.excluir.assert_called_once_with([1], SISTEMA)
 
-    def test_exclui_e_avisa_cada_calendario_uma_vez(self) -> None:
-        """Avisa um calendário afetado por vez, mesmo com vários eventos."""
-        self.repositorio.listar_por_ids.return_value = [
+    def test_exclui_os_eventos_encontrados(self) -> None:
+        """Exclui todos os eventos ativos encontrados pelos códigos UUID."""
+        self.repositorio.listar_por_uuids.return_value = [
             {"id": 1, "tipo_calendario_id": 1, "ue_id": None},
             {"id": 2, "tipo_calendario_id": 1, "ue_id": "900001"},
             {"id": 3, "tipo_calendario_id": 1, "ue_id": "900001"},
         ]
         self.repositorio.excluir.return_value = 3
 
-        quantidade = self.servico.excluir([1, 2, 3, 99], USUARIO)
+        quantidade = self.servico.excluir(
+            [UUID("00000000-0000-0000-0000-000000000001")], USUARIO
+        )
 
         self.assertEqual(quantidade, 3)
         self.repositorio.excluir.assert_called_once_with([1, 2, 3], USUARIO)
-        self.assertEqual(
-            self.registrar.call_args_list,
-            [
-                call(Escopo(1, None), None),
-                call(Escopo(1, "900001"), None),
-            ],
-        )
 
     def test_nenhum_evento_encontrado(self) -> None:
         """Sem nenhum evento ativo, levanta erro e nada é excluído."""
-        self.repositorio.listar_por_ids.return_value = []
+        self.repositorio.listar_por_uuids.return_value = []
 
         with self.assertRaises(ErroDominio) as ctx:
-            self.servico.excluir([99], USUARIO)
+            self.servico.excluir(
+                [UUID("00000000-0000-0000-0000-000000000001")], USUARIO
+            )
 
         self.assertEqual(
             ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_ENCONTRADO
@@ -1015,11 +987,8 @@ class ComMotorRealTest(TestCase):
         self.servico = ServicoEvento(self.repositorio, self.repositorio_tipo)
 
     def _executar(self, dados: dict[str, Any]) -> list[dict[str, object]]:
-        """Cadastra o evento com o calendário simples, sem aviso real."""
-        with (
-            patch(f"{MOTOR}.montar_calendario", return_value=_calendario()),
-            patch(f"{MOTOR}.registrar_mudanca_no_calendario"),
-        ):
+        """Cadastra o evento com o calendário simples."""
+        with patch(f"{MOTOR}.montar_calendario", return_value=_calendario()):
             return self.servico.criar(dados, USUARIO)
 
     def test_evento_dentro_do_bimestre_e_aceito(self) -> None:

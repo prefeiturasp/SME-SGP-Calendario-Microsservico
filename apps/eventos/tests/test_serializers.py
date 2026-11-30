@@ -1,6 +1,7 @@
 """Testes dos serializers do app eventos."""
 
 from datetime import UTC, date, datetime
+from uuid import UUID
 
 from django.test import SimpleTestCase
 
@@ -229,19 +230,32 @@ class ExclusaoEventosSerializerTest(SimpleTestCase):
     """Confere a validação da lista de exclusão."""
 
     def test_lista_vazia_ou_ausente_e_recusada(self) -> None:
-        """É preciso informar ao menos um identificador."""
-        for dados in ({}, {"ids": []}):
+        """É preciso informar ao menos um código UUID."""
+        for dados in ({}, {"codigos_uuid": []}, {"codigos_uuid": ["abc"]}):
             with self.subTest(dados=dados):
                 self.assertFalse(
                     ExclusaoEventosSerializer(data=dados).is_valid()
                 )
 
-    def test_aceita_lista_de_numeros(self) -> None:
-        """Identificadores numéricos passam."""
-        serializer = ExclusaoEventosSerializer(data={"ids": [1, "2"]})
+    def test_aceita_lista_de_uuids(self) -> None:
+        """Códigos UUID válidos passam."""
+        serializer = ExclusaoEventosSerializer(
+            data={
+                "codigos_uuid": [
+                    "00000000-0000-0000-0000-000000000001",
+                    "00000000-0000-0000-0000-000000000002",
+                ]
+            }
+        )
 
         self.assertTrue(serializer.is_valid())
-        self.assertEqual(serializer.validated_data["ids"], [1, 2])
+        self.assertEqual(
+            serializer.validated_data["codigos_uuid"],
+            [
+                UUID("00000000-0000-0000-0000-000000000001"),
+                UUID("00000000-0000-0000-0000-000000000002"),
+            ],
+        )
 
 
 class SaidaTest(SimpleTestCase):

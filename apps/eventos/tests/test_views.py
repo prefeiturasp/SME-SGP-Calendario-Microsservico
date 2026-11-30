@@ -196,12 +196,19 @@ class CriarTest(ViewsEventoBase):
 class ExcluirTest(ViewsEventoBase):
     """Confere a exclusão em lote."""
 
-    def test_aceita_objeto_com_ids(self) -> None:
+    def test_aceita_objeto_com_codigos_uuid(self) -> None:
         """O corpo no formato de objeto exclui os eventos."""
         self.servico.excluir.return_value = 2
 
         resposta = self.cliente.delete(
-            reverse("eventos-lista"), {"ids": [1, 2]}, format="json"
+            reverse("eventos-lista"),
+            {
+                "codigos_uuid": [
+                    "00000000-0000-0000-0000-000000000001",
+                    "00000000-0000-0000-0000-000000000002",
+                ]
+            },
+            format="json",
         )
 
         self.assertEqual(resposta.status_code, 200)
@@ -209,18 +216,40 @@ class ExcluirTest(ViewsEventoBase):
             resposta.json(),
             [{"mensagem": MENSAGEM_EVENTOS_EXCLUIDOS, "sucesso": True}],
         )
-        self.assertEqual(self.servico.excluir.call_args.args[0], [1, 2])
+        self.assertEqual(
+            self.servico.excluir.call_args.args[0],
+            [
+                UUID("00000000-0000-0000-0000-000000000001"),
+                UUID("00000000-0000-0000-0000-000000000002"),
+            ],
+        )
 
     def test_aceita_lista_pura(self) -> None:
-        """O corpo como lista de identificadores também vale."""
-        self.cliente.delete(reverse("eventos-lista"), [3, 4], format="json")
+        """O corpo como lista de códigos UUID também vale."""
+        self.cliente.delete(
+            reverse("eventos-lista"),
+            ["00000000-0000-0000-0000-000000000001"],
+            format="json",
+        )
 
-        self.assertEqual(self.servico.excluir.call_args.args[0], [3, 4])
+        self.assertEqual(
+            self.servico.excluir.call_args.args[0],
+            [UUID("00000000-0000-0000-0000-000000000001")],
+        )
+
+    def test_corpo_com_ids_responde_400(self) -> None:
+        """Lista de identificadores no lugar dos códigos UUID é recusada."""
+        resposta = self.cliente.delete(
+            reverse("eventos-lista"), {"ids": [1, 2]}, format="json"
+        )
+
+        self.assertEqual(resposta.status_code, 400)
+        self.servico.excluir.assert_not_called()
 
     def test_lista_vazia_responde_400(self) -> None:
         """Sem identificadores, a exclusão é recusada."""
         resposta = self.cliente.delete(
-            reverse("eventos-lista"), {"ids": []}, format="json"
+            reverse("eventos-lista"), {"codigos_uuid": []}, format="json"
         )
 
         self.assertEqual(resposta.status_code, 400)
@@ -233,7 +262,9 @@ class ExcluirTest(ViewsEventoBase):
         )
 
         resposta = self.cliente.delete(
-            reverse("eventos-lista"), {"ids": [9]}, format="json"
+            reverse("eventos-lista"),
+            {"codigos_uuid": ["00000000-0000-0000-0000-000000000001"]},
+            format="json",
         )
 
         self.assertEqual(resposta.status_code, 404)

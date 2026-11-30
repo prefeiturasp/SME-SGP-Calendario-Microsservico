@@ -6,7 +6,7 @@ Orquestra os repositórios. Não importa do DRF nem do HTTP do Django.
 from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
@@ -38,10 +38,7 @@ from apps.eventos.repository import (
 )
 from apps.eventos.validators import ValidadorEvento, ValidadorTipoEvento
 from apps.motor_dias_letivos.constants import CodigoViolacao
-from apps.motor_dias_letivos.dominio.dados_calendario import (
-    Calendario,
-    Escopo,
-)
+from apps.motor_dias_letivos.dominio.dados_calendario import Calendario
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Evento as EventoDominio,
 )
@@ -50,7 +47,6 @@ from apps.motor_dias_letivos.dominio.validacao_eventos import (
     validar_evento,
 )
 from apps.motor_dias_letivos.repository import montar_calendario
-from apps.motor_dias_letivos.services import registrar_mudanca_no_calendario
 
 
 def _erro(
@@ -215,7 +211,6 @@ class ServicoEvento:
                 resultado += self._criar_serie(
                     dados, campos, datas, evento["id"], usuario
                 )
-            registrar_mudanca_no_calendario(None, self._escopo(campos))
         return resultado + self._copiar(dados, usuario)
 
     def alterar(
@@ -256,22 +251,19 @@ class ServicoEvento:
                 resultado += self._alterar_serie(
                     evento_id, atual["evento_pai_id"], campos, usuario
                 )
-            registrar_mudanca_no_calendario(
-                self._escopo(atual), self._escopo(campos)
-            )
         return resultado
 
     def excluir(
         self,
-        identificadores: Sequence[int],
+        codigos_uuid: Sequence[UUID],
         usuario: UsuarioAuditoria = SISTEMA,
     ) -> int:
-        """Exclui logicamente eventos e avisa que o calendário mudou.
+        """Exclui logicamente eventos.
 
         A exclusão não confere se outros eventos dependem dos excluídos.
 
         Args:
-            identificadores: Identificadores dos eventos.
+            codigos_uuid: Códigos UUID dos eventos.
             usuario: Usuário responsável; sem usuário, vale o sistema.
 
         Returns:
@@ -280,17 +272,13 @@ class ServicoEvento:
         Raises:
             ErroDominio: Quando nenhum dos eventos existe.
         """
-        eventos = self._repositorio.listar_por_ids(identificadores)
+        eventos = self._repositorio.listar_por_uuids(codigos_uuid)
         if not eventos:
             raise _erro(CodigoErroEvento.EVENTO_NAO_ENCONTRADO)
-        with transaction.atomic():
-            quantidade = self._repositorio.excluir(
-                [evento["id"] for evento in eventos],
-                usuario,
-            )
-            for escopo in dict.fromkeys(self._escopo(e) for e in eventos):
-                registrar_mudanca_no_calendario(escopo, None)
-        return quantidade
+        return self._repositorio.excluir(
+            [evento["id"] for evento in eventos],
+            usuario,
+        )
 
     def _conferir_alteravel(self, atual: Mapping[str, Any]) -> None:
         """Confere se o evento pode ser alterado.
@@ -521,7 +509,6 @@ class ServicoEvento:
                 with transaction.atomic():
                     campos, status = self._preparar(copia, None)
                     self._gravar(campos, status, usuario)
-                    registrar_mudanca_no_calendario(None, self._escopo(campos))
             except ErroDominio as erro:
                 resultado.append(
                     {
@@ -559,17 +546,6 @@ class ServicoEvento:
             return self._repositorio.obter_por_id(evento_id)
         except ObjectDoesNotExist:
             raise _erro(CodigoErroEvento.EVENTO_NAO_ENCONTRADO) from None
-
-    def _escopo(self, dados: Mapping[str, Any]) -> Escopo:
-        """Indica o calendário afetado pelo evento.
-
-        Args:
-            dados: Evento ou campos do evento.
-
-        Returns:
-            Calendário da UE do evento, ou da SME quando não há UE.
-        """
-        return Escopo(dados["tipo_calendario_id"], dados["ue_id"])
 
     def _buscar_tipo(self, tipo_evento_id: Any) -> dict[str, object] | None:
         """Carrega o tipo de evento informado.

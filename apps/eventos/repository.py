@@ -360,20 +360,20 @@ class RepositorioEvento(RepositorioBase[Evento]):
         )
         return {**evento, "bimestre": list(bimestres)}
 
-    def listar_por_ids(
-        self, identificadores: Sequence[int]
+    def listar_por_uuids(
+        self, codigos_uuid: Sequence[UUID]
     ) -> list[dict[str, object]]:
-        """Lista os eventos ativos de uma lista de identificadores.
+        """Lista os eventos ativos de uma lista de códigos UUID.
 
         Args:
-            identificadores: Identificadores dos eventos.
+            codigos_uuid: Códigos UUID dos eventos.
 
         Returns:
-            Eventos encontrados; identificadores inexistentes ou excluídos
-            ficam de fora.
+            Eventos encontrados; códigos inexistentes ou excluídos ficam de
+            fora.
         """
         eventos = self.gerenciador.filter(
-            pk__in=identificadores, excluido=False
+            codigo_uuid__in=codigos_uuid, excluido=False
         )
         return list(eventos.order_by("id").values())
 
