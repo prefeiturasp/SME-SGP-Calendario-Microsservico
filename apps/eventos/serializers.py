@@ -26,6 +26,7 @@ TAMANHO_MAXIMO_CODIGO = 20
 AJUDA_TIPO_EVENTO: Final = "Tipo do evento."
 AJUDA_CALENDARIO: Final = "Calendário."
 AJUDA_NOME_EVENTO: Final = "Nome do evento."
+AJUDA_CODIGO_UUID_EVENTO: Final = "Código UUID do evento."
 
 
 class FiltroEventoSerializer(FiltroPaginacaoSerializer):
@@ -95,6 +96,7 @@ class EventoListaSerializer(serializers.Serializer):
     """Evento como aparece na lista."""
 
     id = serializers.IntegerField(help_text="Identificador do evento.")
+    codigo_uuid = serializers.UUIDField(help_text=AJUDA_CODIGO_UUID_EVENTO)
     tipo_calendario_id = serializers.IntegerField(help_text=AJUDA_CALENDARIO)
     nome = serializers.CharField(help_text=AJUDA_NOME_EVENTO)
     tipo_evento = EventoTipoResumoSerializer(help_text=AJUDA_TIPO_EVENTO)
@@ -144,6 +146,7 @@ class EventoDetalheSerializer(serializers.Serializer):
     """Evento com todos os dados e os bimestres vinculados."""
 
     id = serializers.IntegerField(help_text="Identificador do evento.")
+    codigo_uuid = serializers.UUIDField(help_text=AJUDA_CODIGO_UUID_EVENTO)
     nome = serializers.CharField(help_text=AJUDA_NOME_EVENTO)
     descricao = serializers.CharField(
         allow_null=True, help_text="Descrição do evento."

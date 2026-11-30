@@ -231,7 +231,12 @@ class ExclusaoEventosSerializerTest(SimpleTestCase):
 
     def test_lista_vazia_ou_ausente_e_recusada(self) -> None:
         """É preciso informar ao menos um código UUID."""
-        for dados in ({}, {"codigos_uuid": []}, {"codigos_uuid": ["abc"]}):
+        invalidos: tuple[dict[str, list[str]], ...] = (
+            {},
+            {"codigos_uuid": []},
+            {"codigos_uuid": ["abc"]},
+        )
+        for dados in invalidos:
             with self.subTest(dados=dados):
                 self.assertFalse(
                     ExclusaoEventosSerializer(data=dados).is_valid()
@@ -266,6 +271,7 @@ class SaidaTest(SimpleTestCase):
         criado = datetime(2026, 3, 1, 9, tzinfo=UTC)
         item = {
             "id": 1,
+            "codigo_uuid": UUID("00000000-0000-0000-0000-000000000005"),
             "tipo_calendario_id": 1,
             "nome": "Evento",
             "tipo_evento": {"id": 2, "descricao": "Tipo"},
@@ -291,10 +297,14 @@ class SaidaTest(SimpleTestCase):
 
         self.assertEqual(dados["itens"][0]["tipo_evento"]["descricao"], "Tipo")
         self.assertEqual(dados["itens"][0]["data_inicio"], "2026-03-10")
+        self.assertEqual(
+            dados["itens"][0]["codigo_uuid"],
+            "00000000-0000-0000-0000-000000000005",
+        )
         self.assertEqual(dados["total_itens"], 1)
 
     def test_detalhe_do_evento(self) -> None:
-        """O detalhe traz os bimestres e ignora campos internos."""
+        """O detalhe traz os bimestres e o código UUID, sem campos internos."""
         evento = {
             "id": 1,
             "nome": "Evento",
@@ -320,7 +330,7 @@ class SaidaTest(SimpleTestCase):
             "alterado_por": None,
             "alterado_rf": None,
             "migrado": False,
-            "codigo_uuid": None,
+            "codigo_uuid": UUID("00000000-0000-0000-0000-000000000005"),
         }
 
         dados = EventoDetalheSerializer(evento).data
@@ -330,4 +340,6 @@ class SaidaTest(SimpleTestCase):
         self.assertTrue(dados["pode_alterar"])
         self.assertIsNone(dados["recorrencia_eventos"])
         self.assertNotIn("migrado", dados)
-        self.assertNotIn("codigo_uuid", dados)
+        self.assertEqual(
+            dados["codigo_uuid"], "00000000-0000-0000-0000-000000000005"
+        )

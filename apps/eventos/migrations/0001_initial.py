@@ -204,7 +204,10 @@ class Migration(migrations.Migration):
                         blank=True, db_column="ue_id", max_length=20, null=True
                     ),
                 ),
-                ("migrado", models.BooleanField(db_default=False, default=False)),
+                (
+                    "migrado",
+                    models.BooleanField(db_default=False, default=False),
+                ),
                 (
                     "status",
                     models.IntegerField(
