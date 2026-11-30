@@ -165,13 +165,12 @@ class IsolamentoApiTest(PeriodosBase):
     """Testa a regra de limite no cadastro e na alteração."""
 
     def setUp(self) -> None:
-        """Autentica o cliente com as permissões de bimestres."""
+        """Autentica o cliente e informa o usuário para auditoria."""
         super().setUp()
         self.url = f"/api/v1/bimestres/calendarios/{self.uuid}"
         self.cliente = APIClient()
         self.cliente.credentials(
             HTTP_X_API_KEY="chave-de-teste",
-            HTTP_X_USUARIO_PERMISSOES="PE_C,PE_I,PE_A",
             HTTP_X_USUARIO_NOME="Maria",
             HTTP_X_USUARIO_RF="1234567",
         )
