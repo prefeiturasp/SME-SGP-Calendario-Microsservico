@@ -131,7 +131,15 @@ class RepositorioBase[ModeloT: ModeloBase]:
         for campo, valor in dados.items():
             setattr(instancia, campo, valor)
         instancia.marcar_alteracao(usuario)
-        instancia.save()
+        # Regravar criado_em, lido sem fuso, desloca a data em 3h.
+        instancia.save(
+            update_fields=[
+                *dados,
+                "alterado_em",
+                "alterado_por",
+                "alterado_rf",
+            ]
+        )
         return self._obter_dados(instancia.pk)
 
     def excluir(

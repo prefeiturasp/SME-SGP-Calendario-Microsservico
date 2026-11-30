@@ -4,6 +4,7 @@ from django.contrib.postgres.functions import RandomUUID
 from django.db import models
 from django.db.models.functions import Now
 
+from apps.core.campos import DataSemHora, InteiroEmTexto
 from apps.core.models import ModeloBase
 
 
@@ -169,25 +170,19 @@ class Ue(models.Model):
         db_table = "ue"
 
 
-class FeriadoCalendario(models.Model):
-    """Representa um feriado do calendário."""
+class FeriadoCalendario(ModeloBase):
+    """Tipo de feriado do catálogo usado nos calendários.
+
+    Mapeia a tabela ``feriado_calendario`` que já existe no banco. As regras
+    de negócio ficam no service, não em constraints.
+    """
 
     id = models.BigAutoField(primary_key=True)
     nome = models.CharField(max_length=50)
     abrangencia = models.IntegerField()
-    data_feriado = models.DateTimeField()
-    tipo = models.CharField(max_length=100)
-    ativo = models.BooleanField(default=True)
-    criado_em = models.DateTimeField(db_default=Now())
-    criado_por = models.CharField(max_length=200, null=True, blank=True) # NOSONAR
-    alterado_em = models.DateTimeField(null=True)
-    alterado_por = models.CharField(max_length=200, null=True, blank=True) # NOSONAR
-    criado_rf = models.CharField(max_length=100, null=True, blank=True) # NOSONAR
-    alterado_rf = models.CharField(max_length=100, null=True, blank=True) # NOSONAR
-    codigo_uuid = models.UUIDField(null=True, unique=True)
-    excluido = models.BooleanField(
-        unique=True, default=False, db_default=False
-    )
+    data_feriado = DataSemHora()
+    tipo = InteiroEmTexto(max_length=1)
+    ativo = models.BooleanField(default=True, db_default=True)
 
     class Meta:
         """Configura o mapeamento da tabela."""

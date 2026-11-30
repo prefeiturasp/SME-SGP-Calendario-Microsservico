@@ -184,5 +184,4 @@ SPECTACULAR_SETTINGS = {
             },
         },
     },
-    "SECURITY": [{"ApiKey": []}],
 }
