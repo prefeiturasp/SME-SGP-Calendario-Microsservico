@@ -46,6 +46,28 @@ O calendário tem camadas: SME, DRE e UE. Cada camada superior obriga as
 inferiores a seguir os eventos que criou. Se a SME define um dia como
 não letivo, nenhum calendário de DRE ou UE pode torná-lo letivo.
 
+Tipos de feriado
+----------------
+
+Catálogo dos feriados usados nos calendários (tabela
+``feriado_calendario``). Cadastrar um tipo de feriado não cria evento nem
+vínculo com calendário: os feriados entram nos calendários por outros fluxos,
+e o motor de dias letivos lê os fixos ativos.
+
+- **Campos obrigatórios**: nome (até 50 caracteres), abrangência (Nacional,
+  Estadual ou Municipal), tipo (Fixo ou Móvel), data do feriado e situação.
+- **Fixo** repete o dia e o mês todo ano e é gravado no ano 1900, como no
+  legado. Não pode ser 29/02. **Móvel** guarda a data completa.
+- **Nome único**, sem diferenciar maiúsculas, entre os não excluídos: no Fixo,
+  entre os fixos; no Móvel, no mesmo ano.
+- **Listagem** traz só os ativos e não excluídos.
+- **Vínculo**: tipo de feriado usado por algum evento (``evento.feriado_id``)
+  não pode ser alterado, nem a situação, nem excluído.
+- **Exclusão** é sempre lógica. Em lote, é tudo ou nada: se algum código
+  for recusado, nenhum é excluído e as mensagens trazem o motivo de cada
+  recusa.
+- **Auditoria**: criação e alteração gravam nome, RF e data de quem fez.
+
 Entidades do legado
 -------------------
 
@@ -158,3 +180,5 @@ letivos seja gerada de novo.
    :maxdepth: 1
 
    motor_dias_letivos
+   periodos_escolares
+   evidencias_periodos_escolares

@@ -155,6 +155,8 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+TEST_RUNNER = "apps.calendario.tests.runner.CalendarioTestRunner"
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "apps.core.authentication.AutenticacaoApiKey",
@@ -182,5 +184,4 @@ SPECTACULAR_SETTINGS = {
             },
         },
     },
-    "SECURITY": [{"ApiKey": []}],
 }

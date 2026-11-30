@@ -6,6 +6,8 @@ import django.db.models.functions.datetime
 import uuid
 from django.db import migrations, models
 
+import apps.core.campos
+
 
 class Migration(migrations.Migration):
 
@@ -79,30 +81,20 @@ class Migration(migrations.Migration):
         migrations.CreateModel(
             name="FeriadoCalendario",
             fields=[
-                ("id", models.BigAutoField(primary_key=True, serialize=False)),
-                ("nome", models.CharField(max_length=50)),
-                ("abrangencia", models.IntegerField()),
-                ("data_feriado", models.DateTimeField()),
-                ("tipo", models.CharField(max_length=100)),
-                ("ativo", models.BooleanField(default=True)),
-                (
-                    "criado_em",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
-                ),
-                ("criado_por", models.CharField(max_length=200)),
-                ("alterado_em", models.DateTimeField(null=True)),
-                ("alterado_por", models.CharField(max_length=200, null=True)),
-                ("criado_rf", models.CharField(max_length=100)),
-                ("alterado_rf", models.CharField(max_length=100, null=True)),
-                ("codigo_uuid", models.UUIDField(null=True, unique=True)),
-                (
-                    "excluido",
-                    models.BooleanField(
-                        db_default=False, default=False, unique=True
-                    ),
-                ),
+                ('criado_em', models.DateTimeField(db_default=django.db.models.functions.datetime.Now())),
+                ('criado_por', models.CharField(blank=True, max_length=200, null=True)),
+                ('criado_rf', models.CharField(blank=True, max_length=100, null=True)),
+                ('alterado_em', models.DateTimeField(null=True)),
+                ('alterado_por', models.CharField(blank=True, max_length=200, null=True)),
+                ('alterado_rf', models.CharField(blank=True, max_length=100, null=True)),
+                ('excluido', models.BooleanField(db_default=False, default=False)),
+                ('codigo_uuid', models.UUIDField(db_default=django.contrib.postgres.functions.RandomUUID(), default=uuid.uuid4, unique=True)),
+                ('id', models.BigAutoField(primary_key=True, serialize=False)),
+                ('nome', models.CharField(max_length=50)),
+                ('abrangencia', models.IntegerField()),
+                ('data_feriado', apps.core.campos.DataSemHora()),
+                ('tipo', apps.core.campos.InteiroEmTexto(max_length=1)),
+                ('ativo', models.BooleanField(db_default=True, default=True)),
             ],
             options={
                 "db_table": "feriado_calendario",
