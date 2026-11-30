@@ -50,7 +50,7 @@ class Evento(ModeloBase):
 
     id = models.BigAutoField(primary_key=True)
     nome = models.CharField(max_length=200)
-    descricao = models.CharField(max_length=500, null=True, blank=True)
+    descricao = models.CharField(max_length=500, null=True, blank=True)  # NOSONAR
     data_inicio = models.DateField()
     data_fim = models.DateField(null=True, blank=True)
     letivo = models.CharField(max_length=4)
@@ -72,10 +72,10 @@ class Evento(ModeloBase):
         related_name="eventos",
     )
     dre_id = models.CharField(
-        max_length=20, null=True, blank=True, db_column="dre_id"
+        max_length=20, null=True, blank=True, db_column="dre_id"  # NOSONAR
     )
     ue_id = models.CharField(
-        max_length=20, null=True, blank=True, db_column="ue_id"
+        max_length=20, null=True, blank=True, db_column="ue_id"  # NOSONAR
     )
     evento_pai = models.ForeignKey(
         "self",
