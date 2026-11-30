@@ -13,7 +13,7 @@ from apps.eventos.api.views import (
 urlpatterns: list[URLPattern] = [
     path("", EventoListaView.as_view(), name="eventos-lista"),
     path(
-        "<int:evento_id>/",
+        "<uuid:codigo_uuid>/",
         EventoDetalheView.as_view(),
         name="eventos-detalhe",
     ),

@@ -56,6 +56,7 @@ from apps.motor_dias_letivos.dominio.dados_calendario import (
 from apps.motor_dias_letivos.dominio.resultados import Violacao
 
 MOTOR = "apps.eventos.services"
+CODIGO_EVENTO = UUID("00000000-0000-0000-0000-000000000005")
 USUARIO = UsuarioAuditoria(nome="Fulano de Tal", rf="0000001")
 
 
@@ -177,7 +178,7 @@ class ListarObterTest(ServicoEventoTestCase):
             "tipo_evento_id": 20,
         }
 
-        detalhe = self.servico.obter(5)
+        detalhe = self.servico.obter(CODIGO_EVENTO)
 
         self.assertEqual(detalhe["id"], 5)
         self.assertEqual(detalhe["letivo"], 2)
@@ -196,7 +197,7 @@ class ListarObterTest(ServicoEventoTestCase):
                     "letivo": letivo,
                 }
 
-                self.assertIsNone(self.servico.obter(5)["letivo"])
+                self.assertIsNone(self.servico.obter(CODIGO_EVENTO)["letivo"])
 
     def test_obter_marca_que_nao_pode_alterar(self) -> None:
         """Em aprovação ou de tipo somente leitura, não pode alterar."""
@@ -216,14 +217,16 @@ class ListarObterTest(ServicoEventoTestCase):
                     somente_leitura=somente_leitura
                 )
 
-                self.assertIs(self.servico.obter(5)["pode_alterar"], False)
+                self.assertIs(
+                    self.servico.obter(CODIGO_EVENTO)["pode_alterar"], False
+                )
 
     def test_obter_inexistente(self) -> None:
         """Evento que não existe vira erro de domínio."""
         self.repositorio.obter_detalhe.side_effect = ObjectDoesNotExist
 
         with self.assertRaises(ErroDominio) as ctx:
-            self.servico.obter(5)
+            self.servico.obter(CODIGO_EVENTO)
 
         self.assertEqual(
             ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_ENCONTRADO
@@ -723,7 +726,7 @@ class AlterarTest(ServicoEventoTestCase):
     def setUp(self) -> None:
         """Faz o repositório devolver um evento da UE."""
         super().setUp()
-        self.repositorio.obter_por_id.return_value = {
+        self.repositorio.obter_por_uuid.return_value = {
             "id": 7,
             "tipo_calendario_id": 1,
             "ue_id": "900001",
@@ -731,7 +734,7 @@ class AlterarTest(ServicoEventoTestCase):
 
     def test_sem_usuario_grava_o_sistema(self) -> None:
         """Sem usuário informado, a auditoria registra o sistema."""
-        self.servico.alterar(7, _dados_evento())
+        self.servico.alterar(CODIGO_EVENTO, _dados_evento())
 
         usuario = self.repositorio.atualizar.call_args.args[2]
         self.assertEqual(usuario, SISTEMA)
@@ -739,7 +742,9 @@ class AlterarTest(ServicoEventoTestCase):
     def test_altera_e_avisa_os_dois_escopos(self) -> None:
         """Grava as mudanças e informa o calendário de antes e o de depois."""
         resultado = self.servico.alterar(
-            7, _dados_evento(dre_id="100000", ue_id="900002"), USUARIO
+            CODIGO_EVENTO,
+            _dados_evento(dre_id="100000", ue_id="900002"),
+            USUARIO,
         )
 
         self.assertEqual(
@@ -756,7 +761,7 @@ class AlterarTest(ServicoEventoTestCase):
 
     def test_evento_em_aprovacao_nao_pode_ser_alterado(self) -> None:
         """Evento aguardando aprovação é recusado e nada é gravado."""
-        self.repositorio.obter_por_id.return_value = {
+        self.repositorio.obter_por_uuid.return_value = {
             "id": 7,
             "tipo_calendario_id": 1,
             "ue_id": None,
@@ -764,7 +769,7 @@ class AlterarTest(ServicoEventoTestCase):
         }
 
         with self.assertRaises(ErroDominio) as ctx:
-            self.servico.alterar(7, _dados_evento(), USUARIO)
+            self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
 
         self.assertEqual(
             ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO
@@ -775,7 +780,7 @@ class AlterarTest(ServicoEventoTestCase):
         self,
     ) -> None:
         """Tipo somente leitura impede a alteração do evento."""
-        self.repositorio.obter_por_id.return_value = {
+        self.repositorio.obter_por_uuid.return_value = {
             "id": 7,
             "tipo_evento_id": 20,
             "tipo_calendario_id": 1,
@@ -787,7 +792,7 @@ class AlterarTest(ServicoEventoTestCase):
         )
 
         with self.assertRaises(ErroDominio) as ctx:
-            self.servico.alterar(7, _dados_evento(), USUARIO)
+            self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
 
         self.assertEqual(
             ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO
@@ -796,7 +801,7 @@ class AlterarTest(ServicoEventoTestCase):
 
     def test_altera_evento_aprovado_de_tipo_comum(self) -> None:
         """Evento aprovado, de tipo editável, é alterado."""
-        self.repositorio.obter_por_id.return_value = {
+        self.repositorio.obter_por_uuid.return_value = {
             "id": 7,
             "tipo_evento_id": 20,
             "tipo_calendario_id": 1,
@@ -807,16 +812,16 @@ class AlterarTest(ServicoEventoTestCase):
             somente_leitura=False
         )
 
-        self.servico.alterar(7, _dados_evento(), USUARIO)
+        self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
 
         self.repositorio.atualizar.assert_called_once()
 
     def test_evento_inexistente(self) -> None:
         """Evento que não existe levanta erro e nada é gravado."""
-        self.repositorio.obter_por_id.side_effect = ObjectDoesNotExist
+        self.repositorio.obter_por_uuid.side_effect = ObjectDoesNotExist
 
         with self.assertRaises(ErroDominio) as ctx:
-            self.servico.alterar(7, _dados_evento(), USUARIO)
+            self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
 
         self.assertEqual(
             ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_ENCONTRADO
@@ -829,7 +834,7 @@ class AlterarTest(ServicoEventoTestCase):
         outro = _evento_do_motor(8)
         self.montar.return_value = _calendario(proprio, outro)
 
-        self.servico.alterar(7, _dados_evento(), USUARIO)
+        self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
 
         evento, calendario, _ = self.validar.call_args.args
         self.assertEqual(evento.id, 7)
@@ -842,7 +847,7 @@ class AlterarTest(ServicoEventoTestCase):
         ]
 
         with self.assertRaises(ErroDominio):
-            self.servico.alterar(7, _dados_evento(), USUARIO)
+            self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
 
         self.repositorio.atualizar.assert_not_called()
 
@@ -853,7 +858,7 @@ class AlterarSerieTest(ServicoEventoTestCase):
     def setUp(self) -> None:
         """Faz o repositório devolver uma filha de série com duas seguintes."""
         super().setUp()
-        self.repositorio.obter_por_id.return_value = {
+        self.repositorio.obter_por_uuid.return_value = {
             "id": 7,
             "evento_pai_id": 5,
             "tipo_calendario_id": 1,
@@ -864,7 +869,7 @@ class AlterarSerieTest(ServicoEventoTestCase):
     def test_repassa_a_alteracao_as_seguintes(self) -> None:
         """Os eventos seguintes recebem os campos comuns, sem as datas."""
         resultado = self.servico.alterar(
-            7,
+            CODIGO_EVENTO,
             _dados_evento(
                 nome="Novo nome", alterar_a_recorrencia_completa=True
             ),
@@ -894,14 +899,14 @@ class AlterarSerieTest(ServicoEventoTestCase):
 
     def test_sem_o_pedido_so_o_evento_e_alterado(self) -> None:
         """Sem confirmar a série, as seguintes ficam como estão."""
-        self.servico.alterar(7, _dados_evento(), USUARIO)
+        self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
 
         self.repositorio.listar_ids_da_serie.assert_not_called()
         self.assertEqual(self.repositorio.atualizar.call_count, 1)
 
     def test_evento_fora_de_serie_nao_repassa(self) -> None:
         """Evento sem pai não tem série a alterar."""
-        self.repositorio.obter_por_id.return_value = {
+        self.repositorio.obter_por_uuid.return_value = {
             "id": 7,
             "evento_pai_id": None,
             "tipo_calendario_id": 1,
@@ -909,7 +914,9 @@ class AlterarSerieTest(ServicoEventoTestCase):
         }
 
         resultado = self.servico.alterar(
-            7, _dados_evento(alterar_a_recorrencia_completa=True), USUARIO
+            CODIGO_EVENTO,
+            _dados_evento(alterar_a_recorrencia_completa=True),
+            USUARIO,
         )
 
         self.assertEqual(len(resultado), 1)

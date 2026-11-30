@@ -13,42 +13,73 @@ class Migration(migrations.Migration):
 
     initial = True
 
-    dependencies = [
-    ]
+    dependencies = []
 
     operations = [
         migrations.CreateModel(
-            name='Dre',
+            name="Dre",
             fields=[
-                ('id', models.BigIntegerField(primary_key=True, serialize=False)),
-                ('dre_id', models.CharField(blank=True, max_length=15, null=True)),
-                ('abreviacao', models.CharField(blank=True, max_length=10, null=True)),
-                ('nome', models.CharField(blank=True, max_length=100, null=True)),
-                ('data_atualizacao', models.DateTimeField(blank=True, null=True)),
-                ('codigo_uuid', models.UUIDField(blank=True, null=True, unique=True)),
+                (
+                    "id",
+                    models.BigIntegerField(primary_key=True, serialize=False),
+                ),
+                (
+                    "dre_id",
+                    models.CharField(blank=True, max_length=15, null=True),
+                ),
+                (
+                    "abreviacao",
+                    models.CharField(blank=True, max_length=10, null=True),
+                ),
+                (
+                    "nome",
+                    models.CharField(blank=True, max_length=100, null=True),
+                ),
+                (
+                    "data_atualizacao",
+                    models.DateTimeField(blank=True, null=True),
+                ),
+                (
+                    "codigo_uuid",
+                    models.UUIDField(blank=True, null=True, unique=True),
+                ),
             ],
             options={
-                'db_table': 'dre',
-                'managed': False,
+                "db_table": "dre",
+                "managed": False,
             },
         ),
         migrations.CreateModel(
-            name='Ue',
+            name="Ue",
             fields=[
-                ('id', models.BigIntegerField(primary_key=True, serialize=False)),
-                ('ue_id', models.CharField(blank=True, db_column='ue_id', max_length=15, null=True)),
-                ('nome', models.CharField(blank=True, max_length=200, null=True)),
-                ('tipo_escola', models.SmallIntegerField(null=True)),
-                ('data_atualizacao', models.DateTimeField(blank=True, null=True)),
-                ('codigo_uuid', models.UUIDField(null=True, unique=True)),
+                (
+                    "id",
+                    models.BigIntegerField(primary_key=True, serialize=False),
+                ),
+                (
+                    "ue_id",
+                    models.CharField(
+                        blank=True, db_column="ue_id", max_length=15, null=True
+                    ),
+                ),
+                (
+                    "nome",
+                    models.CharField(blank=True, max_length=200, null=True),
+                ),
+                ("tipo_escola", models.SmallIntegerField(null=True)),
+                (
+                    "data_atualizacao",
+                    models.DateTimeField(blank=True, null=True),
+                ),
+                ("codigo_uuid", models.UUIDField(null=True, unique=True)),
             ],
             options={
-                'db_table': 'ue',
-                'managed': False,
+                "db_table": "ue",
+                "managed": False,
             },
         ),
         migrations.CreateModel(
-            name='FeriadoCalendario',
+            name="FeriadoCalendario",
             fields=[
                 ('criado_em', models.DateTimeField(db_default=django.db.models.functions.datetime.Now())),
                 ('criado_por', models.CharField(blank=True, max_length=200, null=True)),
@@ -66,7 +97,7 @@ class Migration(migrations.Migration):
                 ('ativo', models.BooleanField(db_default=True, default=True)),
             ],
             options={
-                'db_table': 'feriado_calendario',
+                "db_table": "feriado_calendario",
             },
         ),
         migrations.CreateModel(
@@ -99,56 +130,88 @@ class Migration(migrations.Migration):
             options={"db_table": "modalidade"},
         ),
         migrations.CreateModel(
-            name='PeriodoEscolar',
+            name="PeriodoEscolar",
             fields=[
-                ('id', models.BigAutoField(primary_key=True, serialize=False)),
-                ('bimestre', models.IntegerField()),
-                ('periodo_inicio', models.DateTimeField()),
-                ('periodo_fim', models.DateTimeField()),
-                ('criado_em', models.DateTimeField(db_default=django.db.models.functions.datetime.Now())),
-                ('criado_por', models.CharField(max_length=200, null=True)),
-                ('criado_rf', models.CharField(max_length=100, null=True)),
-                ('alterado_em', models.DateTimeField(null=True)),
-                ('alterado_por', models.CharField(max_length=200, null=True)),
-                ('alterado_rf', models.CharField(max_length=100, null=True)),
-                ('codigo_uuid', models.UUIDField(null=True, unique=True)),
+                ("id", models.BigAutoField(primary_key=True, serialize=False)),
+                ("bimestre", models.IntegerField()),
+                ("periodo_inicio", models.DateTimeField()),
+                ("periodo_fim", models.DateTimeField()),
+                (
+                    "criado_em",
+                    models.DateTimeField(
+                        db_default=django.db.models.functions.datetime.Now()
+                    ),
+                ),
+                ("criado_por", models.CharField(max_length=200, null=True)),
+                ("criado_rf", models.CharField(max_length=100, null=True)),
+                ("alterado_em", models.DateTimeField(null=True)),
+                ("alterado_por", models.CharField(max_length=200, null=True)),
+                ("alterado_rf", models.CharField(max_length=100, null=True)),
+                ("codigo_uuid", models.UUIDField(null=True, unique=True)),
             ],
             options={
-                'db_table': 'periodo_escolar',
+                "db_table": "periodo_escolar",
             },
         ),
         migrations.CreateModel(
-            name='PeriodoFechamento',
+            name="PeriodoFechamento",
             fields=[
-                ('id', models.BigAutoField(primary_key=True, serialize=False)),
-                ('ue_id', models.BigIntegerField(null=True)),
-                ('dre_id', models.BigIntegerField(null=True)),
-                ('migrado', models.BooleanField(db_default=False, default=False)),
-                ('criado_em', models.DateTimeField(db_default=django.db.models.functions.datetime.Now())),
-                ('criado_por', models.CharField(max_length=200, null=True)),
-                ('alterado_em', models.DateTimeField(null=True)),
-                ('alterado_por', models.CharField(max_length=200, null=True)),
-                ('criado_rf', models.CharField(max_length=100, null=True)),
-                ('alterado_rf', models.CharField(max_length=100, null=True)),
-                ('aplicacao', models.IntegerField()),
-                ('codigo_uuid', models.UUIDField(null=True, unique=True)),
+                ("id", models.BigAutoField(primary_key=True, serialize=False)),
+                ("ue_id", models.BigIntegerField(null=True)),
+                ("dre_id", models.BigIntegerField(null=True)),
+                (
+                    "migrado",
+                    models.BooleanField(db_default=False, default=False),
+                ),
+                (
+                    "criado_em",
+                    models.DateTimeField(
+                        db_default=django.db.models.functions.datetime.Now()
+                    ),
+                ),
+                ("criado_por", models.CharField(max_length=200, null=True)),
+                ("alterado_em", models.DateTimeField(null=True)),
+                ("alterado_por", models.CharField(max_length=200, null=True)),
+                ("criado_rf", models.CharField(max_length=100, null=True)),
+                ("alterado_rf", models.CharField(max_length=100, null=True)),
+                ("aplicacao", models.IntegerField()),
+                ("codigo_uuid", models.UUIDField(null=True, unique=True)),
             ],
             options={
-                'db_table': 'periodo_fechamento',
+                "db_table": "periodo_fechamento",
             },
         ),
         migrations.CreateModel(
-            name='PeriodoFechamentoBimestre',
+            name="PeriodoFechamentoBimestre",
             fields=[
-                ('id', models.BigAutoField(primary_key=True, serialize=False)),
-                ('inicio_fechamento', models.DateTimeField(blank=True, null=True)),
-                ('final_fechamento', models.DateTimeField()),
-                ('codigo_uuid', models.UUIDField(null=True, unique=True)),
-                ('periodo_escolar', models.ForeignKey(db_column='periodo_escolar_id', null=True, on_delete=django.db.models.deletion.DO_NOTHING, to='calendario.periodoescolar')),
-                ('periodo_fechamento', models.ForeignKey(db_column='periodo_fechamento_id', null=True, on_delete=django.db.models.deletion.DO_NOTHING, to='calendario.periodofechamento')),
+                ("id", models.BigAutoField(primary_key=True, serialize=False)),
+                (
+                    "inicio_fechamento",
+                    models.DateTimeField(blank=True, null=True),
+                ),
+                ("final_fechamento", models.DateTimeField()),
+                ("codigo_uuid", models.UUIDField(null=True, unique=True)),
+                (
+                    "periodo_escolar",
+                    models.ForeignKey(
+                        db_column="periodo_escolar_id",
+                        null=True,
+                        on_delete=django.db.models.deletion.DO_NOTHING,
+                        to="calendario.periodoescolar",
+                    ),
+                ),
+                (
+                    "periodo_fechamento",
+                    models.ForeignKey(
+                        db_column="periodo_fechamento_id",
+                        null=True,
+                        on_delete=django.db.models.deletion.DO_NOTHING,
+                        to="calendario.periodofechamento",
+                    ),
+                ),
             ],
             options={
-                'db_table': 'periodo_fechamento_bimestre',
+                "db_table": "periodo_fechamento_bimestre",
             },
         ),
         migrations.CreateModel(
@@ -221,8 +284,13 @@ class Migration(migrations.Migration):
             options={"db_table": "tipo_calendario"},
         ),
         migrations.AddField(
-            model_name='periodoescolar',
-            name='tipo_calendario',
-            field=models.ForeignKey(db_column='tipo_calendario_id', null=True, on_delete=django.db.models.deletion.DO_NOTHING, to='calendario.tipocalendario'),
+            model_name="periodoescolar",
+            name="tipo_calendario",
+            field=models.ForeignKey(
+                db_column="tipo_calendario_id",
+                null=True,
+                on_delete=django.db.models.deletion.DO_NOTHING,
+                to="calendario.tipocalendario",
+            ),
         ),
     ]

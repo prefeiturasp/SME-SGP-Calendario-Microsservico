@@ -174,17 +174,17 @@ class EventoDetalheView(APIView):
         operation_id="eventos_obter",
         responses={200: EventoDetalheSerializer, 404: RespostaErroSerializer},
     )
-    def get(self, request: Request, evento_id: int) -> Response:
+    def get(self, request: Request, codigo_uuid: UUID) -> Response:
         """Consulta um evento.
 
         Args:
             request: Requisição HTTP.
-            evento_id: Identificador do evento.
+            codigo_uuid: Código UUID do evento.
 
         Returns:
             Resposta 200 com os dados do evento.
         """
-        evento = ServicoEvento().obter(evento_id)
+        evento = ServicoEvento().obter(codigo_uuid)
         return Response(EventoDetalheSerializer(evento).data)
 
     @extend_schema(
@@ -207,19 +207,21 @@ class EventoDetalheView(APIView):
             **ERROS_DE_ESCRITA,
         },
     )
-    def put(self, request: Request, evento_id: int) -> Response:
+    def put(self, request: Request, codigo_uuid: UUID) -> Response:
         """Altera um evento.
 
         Args:
             request: Requisição HTTP com os novos dados.
-            evento_id: Identificador do evento.
+            codigo_uuid: Código UUID do evento.
 
         Returns:
             Resposta 200 com o resultado da operação.
         """
         entrada = EventoEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
-        resultado = ServicoEvento().alterar(evento_id, entrada.validated_data)
+        resultado = ServicoEvento().alterar(
+            codigo_uuid, entrada.validated_data
+        )
         return Response(ResultadoSerializer(resultado, many=True).data)
 
 

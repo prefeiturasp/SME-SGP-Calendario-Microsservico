@@ -5,7 +5,7 @@ Orquestra os repositórios. Não importa do DRF nem do HTTP do Django.
 
 from collections.abc import Mapping, Sequence
 from datetime import date
-from typing import Any
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 from django.core.exceptions import ObjectDoesNotExist
@@ -155,11 +155,11 @@ class ServicoEvento:
         )
         return {**resposta, "pagina_atual": pagina}
 
-    def obter(self, evento_id: int) -> dict[str, object]:
+    def obter(self, codigo_uuid: UUID) -> dict[str, object]:
         """Obtém um evento com os bimestres vinculados.
 
         Args:
-            evento_id: Identificador do evento.
+            codigo_uuid: Código UUID do evento.
 
         Returns:
             Dados do evento.
@@ -168,7 +168,7 @@ class ServicoEvento:
             ErroDominio: Quando o evento não existe.
         """
         try:
-            evento = self._repositorio.obter_detalhe(evento_id)
+            evento = self._repositorio.obter_detalhe(codigo_uuid)
         except ObjectDoesNotExist:
             raise _erro(CodigoErroEvento.EVENTO_NAO_ENCONTRADO) from None
         letivo = str(evento.get("letivo") or "")
@@ -215,14 +215,14 @@ class ServicoEvento:
 
     def alterar(
         self,
-        evento_id: int,
+        codigo_uuid: UUID,
         dados: Mapping[str, Any],
         usuario: UsuarioAuditoria = SISTEMA,
     ) -> list[dict[str, object]]:
         """Altera um evento depois de validá-lo.
 
         Args:
-            evento_id: Identificador do evento.
+            codigo_uuid: Código UUID do evento.
             dados: Novos dados do evento.
             usuario: Usuário responsável; sem usuário, vale o sistema.
 
@@ -236,7 +236,8 @@ class ServicoEvento:
                 precisa de confirmação de data.
         """
         with transaction.atomic():
-            atual = self._obter_ativo(evento_id)
+            atual = self._obter_ativo(codigo_uuid)
+            evento_id = cast(int, atual["id"])
             self._conferir_alteravel(atual)
             campos, status = self._preparar(dados, evento_id)
             self._repositorio.atualizar(
@@ -530,11 +531,11 @@ class ServicoEvento:
                 )
         return resultado
 
-    def _obter_ativo(self, evento_id: int) -> dict[str, object]:
+    def _obter_ativo(self, codigo_uuid: UUID) -> dict[str, object]:
         """Obtém o evento ativo ou falha.
 
         Args:
-            evento_id: Identificador do evento.
+            codigo_uuid: Código UUID do evento.
 
         Returns:
             Dados do evento.
@@ -543,7 +544,7 @@ class ServicoEvento:
             ErroDominio: Quando o evento não existe.
         """
         try:
-            return self._repositorio.obter_por_id(evento_id)
+            return self._repositorio.obter_por_uuid(codigo_uuid)
         except ObjectDoesNotExist:
             raise _erro(CodigoErroEvento.EVENTO_NAO_ENCONTRADO) from None
 

@@ -39,6 +39,8 @@ CORPO = {
     "data_inicio": "2026-03-10",
 }
 
+_CODIGO_EVENTO = "00000000-0000-0000-0000-000000000005"
+
 
 @override_settings(API_KEY="chave-de-teste", API_KEY_HEADER="X-API-Key")
 class ViewsEventoBase(SimpleTestCase):
@@ -64,7 +66,9 @@ class AutenticacaoTest(ViewsEventoBase):
             cliente.get(reverse("eventos-lista")).status_code, 401
         )
         self.assertEqual(
-            cliente.get(reverse("eventos-detalhe", args=[1])).status_code,
+            cliente.get(
+                reverse("eventos-detalhe", args=[_CODIGO_EVENTO])
+            ).status_code,
             401,
         )
 
@@ -277,6 +281,7 @@ class DetalheTest(ViewsEventoBase):
         """Devolve o detalhe do evento."""
         self.servico.obter.return_value = {
             "id": 5,
+            "codigo_uuid": UUID(_CODIGO_EVENTO),
             "nome": "Evento",
             "descricao": None,
             "data_inicio": date(2026, 3, 10),
@@ -301,15 +306,18 @@ class DetalheTest(ViewsEventoBase):
             "alterado_rf": None,
         }
 
-        resposta = self.cliente.get(reverse("eventos-detalhe", args=[5]))
+        resposta = self.cliente.get(
+            reverse("eventos-detalhe", args=[_CODIGO_EVENTO])
+        )
 
         self.assertEqual(resposta.status_code, 200)
         corpo = resposta.json()
         self.assertEqual(corpo["id"], 5)
+        self.assertEqual(corpo["codigo_uuid"], _CODIGO_EVENTO)
         self.assertEqual(corpo["letivo"], 2)
         self.assertIs(corpo["pode_alterar"], True)
         self.assertIsNone(corpo["recorrencia_eventos"])
-        self.servico.obter.assert_called_once_with(5)
+        self.servico.obter.assert_called_once_with(UUID(_CODIGO_EVENTO))
 
     def test_consulta_inexistente_responde_404(self) -> None:
         """Evento que não existe responde 404 no formato padrão."""
@@ -317,12 +325,21 @@ class DetalheTest(ViewsEventoBase):
             CodigoErroEvento.EVENTO_NAO_ENCONTRADO, "Evento não encontrado."
         )
 
-        resposta = self.cliente.get(reverse("eventos-detalhe", args=[5]))
+        resposta = self.cliente.get(
+            reverse("eventos-detalhe", args=[_CODIGO_EVENTO])
+        )
 
         self.assertEqual(resposta.status_code, 404)
         self.assertEqual(
             resposta.json()["codigo"], CodigoErroEvento.EVENTO_NAO_ENCONTRADO
         )
+
+    def test_codigo_que_nao_e_uuid_responde_404(self) -> None:
+        """Código fora do formato UUID não chega ao serviço."""
+        resposta = self.cliente.get(f"{reverse('eventos-lista')}123/")
+
+        self.assertEqual(resposta.status_code, 404)
+        self.servico.obter.assert_not_called()
 
     def test_altera(self) -> None:
         """Altera o evento e devolve o resultado."""
@@ -331,20 +348,20 @@ class DetalheTest(ViewsEventoBase):
         ]
 
         resposta = self.cliente.put(
-            reverse("eventos-detalhe", args=[5]),
+            reverse("eventos-detalhe", args=[_CODIGO_EVENTO]),
             CORPO,
             format="json",
         )
 
         self.assertEqual(resposta.status_code, 200)
         identificador, dados = self.servico.alterar.call_args.args
-        self.assertEqual(identificador, 5)
+        self.assertEqual(identificador, UUID(_CODIGO_EVENTO))
         self.assertEqual(dados["nome"], "Evento de teste")
 
     def test_altera_com_corpo_invalido_responde_400(self) -> None:
         """Corpo inválido é recusado antes do serviço."""
         resposta = self.cliente.put(
-            reverse("eventos-detalhe", args=[5]),
+            reverse("eventos-detalhe", args=[_CODIGO_EVENTO]),
             {},
             format="json",
         )
@@ -359,7 +376,7 @@ class DetalheTest(ViewsEventoBase):
         )
 
         resposta = self.cliente.put(
-            reverse("eventos-detalhe", args=[5]),
+            reverse("eventos-detalhe", args=[_CODIGO_EVENTO]),
             CORPO,
             format="json",
         )

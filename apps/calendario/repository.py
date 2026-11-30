@@ -257,7 +257,7 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
         """
         return self.gerenciador.filter(
             codigo_uuid=codigo_uuid,
-            eventos__isnull=False,
+            evento__isnull=False,
         ).exists()
 
 

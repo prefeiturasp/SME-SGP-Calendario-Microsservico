@@ -21,6 +21,7 @@ from apps.eventos.models import Evento, EventoFechamento, EventoTipo
 
 CAMPOS_LISTA = (
     "id",
+    "codigo_uuid",
     "tipo_calendario_id",
     "nome",
     "tipo_evento_id",
@@ -337,11 +338,28 @@ class RepositorioEvento(RepositorioBase[Evento]):
             "pagina_atual": pagina_atual,
         }
 
-    def obter_detalhe(self, evento_id: int) -> dict[str, object]:
+    def obter_por_uuid(self, codigo_uuid: UUID) -> dict[str, object]:
+        """Obtém um evento ativo pelo código UUID.
+
+        Args:
+            codigo_uuid: Código UUID do evento.
+
+        Returns:
+            Todos os campos do evento.
+
+        Raises:
+            ObjectDoesNotExist: Quando o evento não existe ou foi excluído.
+        """
+        evento = self.gerenciador.values().get(
+            codigo_uuid=codigo_uuid, excluido=False
+        )
+        return cast(dict[str, object], evento)
+
+    def obter_detalhe(self, codigo_uuid: UUID) -> dict[str, object]:
         """Obtém um evento ativo com os bimestres vinculados.
 
         Args:
-            evento_id: Identificador do evento.
+            codigo_uuid: Código UUID do evento.
 
         Returns:
             Todos os campos do evento e a lista de bimestres.
@@ -349,10 +367,10 @@ class RepositorioEvento(RepositorioBase[Evento]):
         Raises:
             ObjectDoesNotExist: Quando o evento não existe ou foi excluído.
         """
-        evento = self.obter_por_id(evento_id)
+        evento = self.obter_por_uuid(codigo_uuid)
         bimestres = (
             EventoFechamento.objects.filter(
-                evento_id=evento_id, excluido=False
+                evento_id=cast(int, evento["id"]), excluido=False
             )
             .exclude(fechamento__periodo_escolar__isnull=True)
             .order_by("fechamento__periodo_escolar__bimestre")

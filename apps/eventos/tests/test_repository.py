@@ -386,7 +386,7 @@ class ObterDetalheTest(RepositorioEventoBase):
                 id=identificador, evento=evento, fechamento=vinculo
             )
 
-        detalhe = self.repositorio.obter_detalhe(evento.id)
+        detalhe = self.repositorio.obter_detalhe(evento.codigo_uuid)
 
         self.assertEqual(detalhe["nome"], "Fechamento")
         self.assertEqual(detalhe["bimestre"], [1, 2])
@@ -414,7 +414,7 @@ class ObterDetalheTest(RepositorioEventoBase):
         )
 
         self.assertEqual(
-            self.repositorio.obter_detalhe(evento.id)["bimestre"], []
+            self.repositorio.obter_detalhe(evento.codigo_uuid)["bimestre"], []
         )
 
     def test_evento_sem_vinculo_tem_lista_vazia(self) -> None:
@@ -422,19 +422,22 @@ class ObterDetalheTest(RepositorioEventoBase):
         evento = self._evento("Simples", "2026-03-01")
 
         self.assertEqual(
-            self.repositorio.obter_detalhe(evento.id)["bimestre"], []
+            self.repositorio.obter_detalhe(evento.codigo_uuid)["bimestre"], []
         )
 
     def test_evento_inexistente_ou_excluido(self) -> None:
         """Levanta erro quando o evento não existe ou foi excluído."""
         excluido = self._evento("Excluido", "2026-03-01", excluido=True)
 
-        for identificador in (0, excluido.id):
+        for codigo in (
+            UUID("00000000-0000-0000-0000-000000000005"),
+            excluido.codigo_uuid,
+        ):
             with (
-                self.subTest(identificador=identificador),
+                self.subTest(codigo=codigo),
                 self.assertRaises(ObjectDoesNotExist),
             ):
-                self.repositorio.obter_detalhe(identificador)
+                self.repositorio.obter_detalhe(codigo)
 
 
 def _dados_tipo(**extras: object) -> dict[str, object]:
