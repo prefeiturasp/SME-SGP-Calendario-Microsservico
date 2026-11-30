@@ -2,8 +2,9 @@
 
 from uuid import uuid4
 
-from django.db import IntegrityError, models
+from django.db import IntegrityError, connection, models
 from django.test import TransactionTestCase
+from django.test.utils import CaptureQueriesContext
 
 from apps.core.auditoria import UsuarioAuditoria
 from apps.core.models import ModeloBase
@@ -114,6 +115,28 @@ class TestRepositorioBase(TransactionTestCase):
         self.assertEqual(atualizado["alterado_por"], "Maria")
         self.assertEqual(atualizado["alterado_rf"], "1234567")
         self.assertIsNotNone(atualizado["alterado_em"])
+
+    def test_atualizar_nao_regrava_a_criacao(self) -> None:
+        """Grava só os campos enviados e a autoria da alteração.
+
+        Regravar ``criado_em`` em coluna ``timestamp`` sem fuso desloca a
+        data de criação pelo fuso horário a cada alteração.
+        """
+        registro = self.repositorio.inserir({"nome": "Anterior"})
+
+        with CaptureQueriesContext(connection) as consultas:
+            self.repositorio.atualizar(
+                registro["id"], {"nome": "Atualizado"}, self.usuario
+            )
+
+        alteracoes = [
+            consulta["sql"]
+            for consulta in consultas.captured_queries
+            if consulta["sql"].upper().startswith("UPDATE")
+        ]
+        self.assertEqual(len(alteracoes), 1)
+        self.assertNotIn("criado_em", alteracoes[0])
+        self.assertIn("alterado_em", alteracoes[0])
 
     def test_atualizar_rejeita_registro_excluido(self) -> None:
         """Não permite atualizar um registro excluído logicamente."""

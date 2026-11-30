@@ -7,23 +7,41 @@ from collections.abc import Mapping
 from uuid import UUID
 
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
 
 from apps.calendario.erros import (
     CODIGO_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
+    CODIGO_FERIADO_BLOQUEADO_POR_EVENTOS,
+    CODIGO_FERIADO_EXCLUSAO_NAO_PERMITIDA,
+    CODIGO_FERIADO_NAO_ENCONTRADO,
+    CODIGO_FERIADO_NOME_DUPLICADO,
     CODIGO_MODALIDADE_INVALIDA,
     CODIGO_NAO_ENCONTRADO,
     CODIGO_NOME_DUPLICADO,
     MENSAGEM_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
+    MENSAGEM_FERIADO_BLOQUEADO_POR_EVENTOS,
+    MENSAGEM_FERIADO_EXCLUSAO_NAO_PERMITIDA,
+    MENSAGEM_FERIADO_NAO_ENCONTRADO,
+    MENSAGEM_FERIADO_NOME_DUPLICADO,
+    MENSAGEM_FERIADO_SELECIONADO_NAO_ENCONTRADO,
     MENSAGEM_MODALIDADE_NAO_ENCONTRADA,
     MENSAGEM_NAO_ENCONTRADO,
     MENSAGEM_NOME_DUPLICADO,
 )
-from apps.calendario.exceptions import TipoCalendarioError
+from apps.calendario.exceptions import (
+    FeriadoCalendarioError,
+    TipoCalendarioError,
+)
 from apps.calendario.repository import (
+    RepositorioFeriadoCalendario,
     RepositorioModalidade,
     RepositorioTipoCalendario,
 )
-from apps.calendario.validators import ValidadorTipoCalendario
+from apps.calendario.validators import (
+    DadosFeriadoCalendarioValidos,
+    ValidadorFeriadoCalendario,
+    ValidadorTipoCalendario,
+)
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.repository import RespostaPaginada
 
@@ -308,3 +326,278 @@ class ServicoModalidade:
             ValueError: Quando os parâmetros de paginação são negativos.
         """
         return self.repositorio.listar(pagina_atual, tamanho_pagina)
+
+
+def _erro_feriado_nao_encontrado() -> FeriadoCalendarioError:
+    """Cria o erro de tipo de feriado inexistente ou excluído.
+
+    Returns:
+        O erro pronto para ser lançado.
+    """
+    return FeriadoCalendarioError(
+        CODIGO_FERIADO_NAO_ENCONTRADO,
+        MENSAGEM_FERIADO_NAO_ENCONTRADO,
+    )
+
+
+def _erro_feriado_com_eventos(nome: object) -> FeriadoCalendarioError:
+    """Cria o erro de tipo de feriado com evento vinculado.
+
+    Args:
+        nome: Nome do tipo de feriado.
+
+    Returns:
+        O erro pronto para ser lançado.
+    """
+    return FeriadoCalendarioError(
+        CODIGO_FERIADO_BLOQUEADO_POR_EVENTOS,
+        MENSAGEM_FERIADO_BLOQUEADO_POR_EVENTOS.format(nome=nome),
+    )
+
+
+class ServicoFeriadoCalendario:
+    """Define os casos de uso do catálogo de tipos de feriado."""
+
+    def __init__(
+        self,
+        repositorio: RepositorioFeriadoCalendario | None = None,
+        validador: ValidadorFeriadoCalendario | None = None,
+    ) -> None:
+        """Configura o repository e o validador usados pelo service.
+
+        Args:
+            repositorio: Persistência dos tipos de feriado.
+            validador: Validação dos campos do tipo de feriado.
+        """
+        self.repositorio = repositorio or RepositorioFeriadoCalendario()
+        self.validador = validador or ValidadorFeriadoCalendario()
+
+    def listar(
+        self,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        nome: str | None = None,
+        abrangencia: int | None = None,
+        tipo: int | None = None,
+    ) -> RespostaPaginada:
+        """Lista uma página dos tipos de feriado ativos.
+
+        Args:
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            nome: Parte do nome, sem diferenciar maiúsculas.
+            abrangencia: Código da abrangência.
+            tipo: Código do tipo.
+
+        Returns:
+            Página de tipos de feriado e metadados da paginação.
+
+        Raises:
+            ValueError: Quando os parâmetros de paginação são negativos.
+        """
+        return self.repositorio.listar(
+            pagina_atual,
+            tamanho_pagina,
+            nome=nome,
+            abrangencia=abrangencia,
+            tipo=tipo,
+        )
+
+    def listar_ativos(self) -> list[dict[str, object]]:
+        """Lista os tipos de feriado ativos para outros services do domínio.
+
+        Usado para inserir feriados nos calendários e cadastrar eventos.
+        Inativos e excluídos nunca são devolvidos.
+
+        Returns:
+            Registros com id, código, nome, abrangência, tipo e data.
+        """
+        return self.repositorio.listar_ativos()
+
+    def obter_por_uuid(self, codigo_uuid: object) -> dict[str, object]:
+        """Obtém um tipo de feriado, ativo ou inativo, com o vínculo.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de feriado.
+
+        Returns:
+            Dados públicos, com a auditoria e ``possui_eventos``.
+
+        Raises:
+            FeriadoCalendarioError: Quando o UUID é inválido ou o registro
+                não existe ou foi excluído.
+        """
+        codigo = self.validador.validar_codigo_uuid(codigo_uuid)
+        try:
+            return self.repositorio.obter_por_uuid(codigo)
+        except ObjectDoesNotExist as erro:
+            raise _erro_feriado_nao_encontrado() from erro
+
+    def inserir(
+        self,
+        dados: Mapping[str, object],
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> dict[str, object]:
+        """Valida e cadastra um tipo de feriado.
+
+        Cadastrar não cria evento nem vínculo com calendário.
+
+        Args:
+            dados: Nome, abrangência, tipo, data do feriado e situação.
+            usuario: Responsável pela criação.
+
+        Returns:
+            Tipo de feriado persistido.
+
+        Raises:
+            FeriadoCalendarioError: Quando um campo é inválido ou o nome
+                está em uso.
+        """
+        validos = self.validador.validar(dados)
+        self._garantir_nome_livre(validos)
+        return self.repositorio.inserir(validos, usuario)
+
+    def atualizar(
+        self,
+        codigo_uuid: object,
+        dados: Mapping[str, object],
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> dict[str, object]:
+        """Valida e altera um tipo de feriado sem evento vinculado.
+
+        A linha fica travada até o fim da transação, para que um evento
+        vinculado ao mesmo tempo não seja ignorado.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de feriado.
+            dados: Nome, abrangência, tipo, data do feriado e situação.
+            usuario: Responsável pela alteração.
+
+        Returns:
+            Tipo de feriado alterado.
+
+        Raises:
+            FeriadoCalendarioError: Quando o registro não existe, tem
+                evento vinculado, um campo é inválido ou o nome está em uso.
+        """
+        codigo = self.validador.validar_codigo_uuid(codigo_uuid)
+        with transaction.atomic():
+            registros = self.repositorio.obter_para_alteracao([codigo])
+            if not registros:
+                raise _erro_feriado_nao_encontrado()
+            if registros[0]["possui_eventos"]:
+                raise _erro_feriado_com_eventos(registros[0]["nome"])
+            validos = self.validador.validar(dados)
+            self._garantir_nome_livre(validos, codigo)
+            return self.repositorio.atualizar_por_uuid(
+                codigo, validos, usuario
+            )
+
+    def excluir(
+        self,
+        codigos_uuid: object,
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> int:
+        """Exclui logicamente um ou vários tipos de feriado.
+
+        A operação é tudo ou nada: se algum código não existir, já estiver
+        excluído ou tiver evento vinculado, nenhum é excluído.
+
+        Args:
+            codigos_uuid: Lista de UUIDs; repetidos contam uma vez.
+            usuario: Responsável pela exclusão.
+
+        Returns:
+            Quantidade de tipos de feriado excluídos.
+
+        Raises:
+            FeriadoCalendarioError: Com um código só, o motivo dele
+                (inexistente ou com eventos). No lote,
+                ``TIPO_FERIADO_EXCLUSAO_NAO_PERMITIDA`` com o motivo de
+                cada recusa.
+        """
+        codigos = self.validador.validar_codigos_uuid(codigos_uuid)
+        with transaction.atomic():
+            encontrados = {
+                registro["codigo_uuid"]: registro
+                for registro in self.repositorio.obter_para_alteracao(codigos)
+            }
+            recusas = self._recusas_da_exclusao(codigos, encontrados)
+            if recusas and len(codigos) == 1:
+                raise recusas[0]
+            if recusas:
+                raise FeriadoCalendarioError(
+                    CODIGO_FERIADO_EXCLUSAO_NAO_PERMITIDA,
+                    [
+                        MENSAGEM_FERIADO_EXCLUSAO_NAO_PERMITIDA,
+                        *dict.fromkeys(
+                            self._motivo_no_lote(recusa) for recusa in recusas
+                        ),
+                    ],
+                )
+            return self.repositorio.excluir_por_uuids(codigos, usuario)
+
+    @staticmethod
+    def _recusas_da_exclusao(
+        codigos: list[UUID],
+        encontrados: Mapping[object, Mapping[str, object]],
+    ) -> list[FeriadoCalendarioError]:
+        """Aponta, na ordem pedida, os códigos que não podem ser excluídos.
+
+        Args:
+            codigos: UUIDs pedidos.
+            encontrados: Registros travados, pelo UUID.
+
+        Returns:
+            Um erro por código recusado.
+        """
+        recusas = []
+        for codigo in codigos:
+            registro = encontrados.get(codigo)
+            if registro is None:
+                recusas.append(_erro_feriado_nao_encontrado())
+            elif registro["possui_eventos"]:
+                recusas.append(_erro_feriado_com_eventos(registro["nome"]))
+        return recusas
+
+    @staticmethod
+    def _motivo_no_lote(recusa: FeriadoCalendarioError) -> str:
+        """Escreve o motivo de uma recusa na mensagem do lote.
+
+        O registro que não existe mais não tem nome a mostrar; a mensagem
+        do lote fala da seleção.
+
+        Args:
+            recusa: Erro de um código recusado.
+
+        Returns:
+            Texto do motivo.
+        """
+        if recusa.codigo == CODIGO_FERIADO_NAO_ENCONTRADO:
+            return MENSAGEM_FERIADO_SELECIONADO_NAO_ENCONTRADO
+        return str(recusa.mensagem)
+
+    def _garantir_nome_livre(
+        self,
+        dados: DadosFeriadoCalendarioValidos,
+        codigo_uuid_desconsiderado: UUID | None = None,
+    ) -> None:
+        """Recusa nome em uso por outro tipo de feriado não excluído.
+
+        Args:
+            dados: Dados já validados.
+            codigo_uuid_desconsiderado: O próprio registro, na alteração.
+
+        Raises:
+            FeriadoCalendarioError: Quando o nome está em uso.
+        """
+        if self.repositorio.existe_com_nome(
+            dados["nome"],
+            dados["tipo"],
+            dados["data_feriado"].year,
+            codigo_uuid_desconsiderado,
+        ):
+            raise FeriadoCalendarioError(
+                CODIGO_FERIADO_NOME_DUPLICADO,
+                MENSAGEM_FERIADO_NOME_DUPLICADO.format(nome=dados["nome"]),
+            )

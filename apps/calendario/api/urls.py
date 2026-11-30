@@ -3,6 +3,9 @@
 from django.urls import path
 
 from apps.calendario.api.views import (
+    FeriadoCalendarioDetalheView,
+    FeriadoCalendarioExclusaoLoteView,
+    FeriadoCalendarioListaView,
     ModalidadesView,
     TipoCalendarioDetalheView,
     TiposCalendarioExcluirView,
@@ -29,5 +32,20 @@ urlpatterns = [
         "modalidades",
         ModalidadesView.as_view(),
         name="modalidade-lista",
+    ),
+    path(
+        "tipos-feriado",
+        FeriadoCalendarioListaView.as_view(),
+        name="tipo-feriado-lista",
+    ),
+    path(
+        "tipos-feriado/exclusao-lote",
+        FeriadoCalendarioExclusaoLoteView.as_view(),
+        name="tipo-feriado-exclusao-lote",
+    ),
+    path(
+        "tipos-feriado/<uuid:codigo_uuid>",
+        FeriadoCalendarioDetalheView.as_view(),
+        name="tipo-feriado-detalhe",
     ),
 ]

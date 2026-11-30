@@ -151,6 +151,12 @@ usuário que executa a ação, que fica gravado na auditoria:
 | PUT | `/api/v1/calendarios/tipos/{codigo_uuid}` | Aberta (provisório) | Altera um tipo de calendário e responde 200 com o registro alterado |
 | DELETE | `/api/v1/calendarios/tipos/{codigo_uuid}` | Aberta (provisório) | Exclui logicamente um tipo de calendário sem eventos e responde 204 sem corpo |
 | GET | `/api/v1/calendarios/modalidades` | Aberta (provisório) | Lista paginada de modalidades (`pagina_atual`, `tamanho_pagina`) |
+| GET | `/api/v1/calendarios/tipos-feriado` | API Key | Lista paginada dos tipos de feriado ativos, com filtros `nome`, `abrangencia` e `tipo` |
+| POST | `/api/v1/calendarios/tipos-feriado` | API Key | Cadastra um tipo de feriado e responde 201 com o registro criado |
+| GET | `/api/v1/calendarios/tipos-feriado/{codigo_uuid}` | API Key | Consulta um tipo de feriado, com vínculo e auditoria |
+| PUT | `/api/v1/calendarios/tipos-feriado/{codigo_uuid}` | API Key | Altera um tipo de feriado sem evento vinculado |
+| DELETE | `/api/v1/calendarios/tipos-feriado/{codigo_uuid}` | API Key | Exclui logicamente um tipo de feriado sem evento vinculado e responde 204 |
+| POST | `/api/v1/calendarios/tipos-feriado/exclusao-lote` | API Key | Exclui logicamente vários tipos de feriado (`codigos_uuid`), tudo ou nada |
 | GET | `/api/v1/health/` | Pública | Retorna `{"status": "ok"}` para liveness e readiness |
 | GET | `/api/v1/eventos/` | API Key | Lista eventos de um calendário, com filtros e paginação |
 | POST | `/api/v1/eventos/` | API Key + usuário | Cadastra um evento, com repetição e cópia para outros calendários |
@@ -166,6 +172,7 @@ usuário que executa a ação, que fica gravado na auditoria:
 
 Os erros seguem o formato `{"codigo", "mensagem", "erros": [...]}`. Quando a data do evento precisa de confirmação, a resposta é `602`; repita o envio com `data_confirmada: true`.
 
+A coleção Postman dos tipos de feriado está em `testes/postman/`.
 
 ## Documentação de domínio
 

@@ -1,0 +1,723 @@
+{
+  "info": {
+    "name": "SME-SGP-Calendario - Tipos de Feriado",
+    "description": "API de tipos de feriado.\n\nAntes de rodar, preencha as variáveis da coleção:\n- `baseUrl`: endereço do microsserviço, por exemplo `http://localhost:<PORT_WEB>`.\n- `apiKey`: API Key do ambiente, obtida pelo canal do time. Não salve o valor no repositório.\n- `feriadoComEventosCodigo`: `codigo_uuid` de um tipo de feriado com evento vinculado (consulte um registro com `possui_eventos = true`). Usado só na pasta Erros.\n\nA pasta Fluxo principal cria os próprios registros com nomes únicos e os exclui no final.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {
+        "key": "key",
+        "value": "X-API-Key",
+        "type": "string"
+      },
+      {
+        "key": "value",
+        "value": "{{apiKey}}",
+        "type": "string"
+      },
+      {
+        "key": "in",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "apiKey",
+      "value": ""
+    },
+    {
+      "key": "feriadoComEventosCodigo",
+      "value": ""
+    },
+    {
+      "key": "feriadoFixoCodigo",
+      "value": ""
+    },
+    {
+      "key": "feriadoFixoNome",
+      "value": ""
+    },
+    {
+      "key": "feriadoMovelCodigo",
+      "value": ""
+    },
+    {
+      "key": "feriadoDuplicadoCodigo",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Fluxo principal",
+      "item": [
+        {
+          "name": "Cadastrar feriado fixo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const corpo = pm.response.json();",
+                  "pm.test('Fixo é gravado no ano 1900', () => pm.expect(corpo.data_feriado).to.eql('1900-12-24'));",
+                  "pm.test('Sem eventos vinculados', () => pm.expect(corpo.possui_eventos).to.be.false);",
+                  "pm.test('Location aponta o registro', () => pm.expect(pm.response.headers.get('Location')).to.include(corpo.codigo_uuid));",
+                  "pm.collectionVariables.set('feriadoFixoCodigo', corpo.codigo_uuid);",
+                  "pm.collectionVariables.set('feriadoFixoNome', corpo.nome);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"QA Fixo {{$timestamp}}\",\n  \"abrangencia\": 1,\n  \"tipo\": 1,\n  \"data_feriado\": \"2026-12-24\",\n  \"ativo\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Consultar feriado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const corpo = pm.response.json();",
+                  "pm.test('Traz auditoria e vínculo', () => {",
+                  "  pm.expect(corpo).to.have.property('criado_em');",
+                  "  pm.expect(corpo).to.have.property('criado_por');",
+                  "  pm.expect(corpo.possui_eventos).to.be.false;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado/{{feriadoFixoCodigo}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado",
+                "{{feriadoFixoCodigo}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Listar com filtros",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const corpo = pm.response.json();",
+                  "pm.test('Formato paginado', () => pm.expect(corpo).to.have.keys('itens', 'tamanho_pagina', 'total_itens', 'pagina_atual'));",
+                  "pm.test('Página começa em 1', () => pm.expect(corpo.pagina_atual).to.eql(1));",
+                  "pm.test('Encontra o feriado cadastrado', () => pm.expect(corpo.itens.map(i => i.codigo_uuid)).to.include(pm.collectionVariables.get('feriadoFixoCodigo')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado?nome={{feriadoFixoNome}}&abrangencia=1&tipo=1&pagina_atual=1&tamanho_pagina=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado"
+              ],
+              "query": [
+                {
+                  "key": "nome",
+                  "value": "{{feriadoFixoNome}}"
+                },
+                {
+                  "key": "abrangencia",
+                  "value": "1"
+                },
+                {
+                  "key": "tipo",
+                  "value": "1"
+                },
+                {
+                  "key": "pagina_atual",
+                  "value": "1"
+                },
+                {
+                  "key": "tamanho_pagina",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Alterar (inativar)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const corpo = pm.response.json();",
+                  "pm.test('Fica inativo', () => pm.expect(corpo.ativo).to.be.false);",
+                  "pm.test('Registra a alteração', () => pm.expect(corpo.alterado_em).to.not.be.null);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"{{feriadoFixoNome}}\",\n  \"abrangencia\": 1,\n  \"tipo\": 1,\n  \"data_feriado\": \"2026-12-24\",\n  \"ativo\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado/{{feriadoFixoCodigo}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado",
+                "{{feriadoFixoCodigo}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Listagem não traz inativos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('Inativo não aparece', () => pm.expect(pm.response.json().itens.map(i => i.codigo_uuid)).to.not.include(pm.collectionVariables.get('feriadoFixoCodigo')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado?nome={{feriadoFixoNome}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado"
+              ],
+              "query": [
+                {
+                  "key": "nome",
+                  "value": "{{feriadoFixoNome}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cadastrar feriado móvel",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const corpo = pm.response.json();",
+                  "pm.test('Móvel mantém o ano', () => pm.expect(corpo.data_feriado).to.eql('2027-02-09'));",
+                  "pm.collectionVariables.set('feriadoMovelCodigo', corpo.codigo_uuid);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"QA Movel {{$timestamp}}\",\n  \"abrangencia\": 1,\n  \"tipo\": 2,\n  \"data_feriado\": \"2027-02-09\",\n  \"ativo\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Excluir em lote",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigos_uuid\": [\"{{feriadoFixoCodigo}}\", \"{{feriadoMovelCodigo}}\"]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado/exclusao-lote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado",
+                "exclusao-lote"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Consultar excluído",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('Código TIPO_FERIADO_NAO_ENCONTRADO', () => pm.expect(pm.response.json().codigo).to.eql('TIPO_FERIADO_NAO_ENCONTRADO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado/{{feriadoFixoCodigo}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado",
+                "{{feriadoFixoCodigo}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Erros",
+      "item": [
+        {
+          "name": "Sem API Key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('Código NOT_AUTHENTICATED', () => pm.expect(pm.response.json().codigo).to.eql('NOT_AUTHENTICATED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cadastro sem campos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "const corpo = pm.response.json();",
+                  "pm.test('Código TIPO_FERIADO_INVALIDO', () => pm.expect(corpo.codigo).to.eql('TIPO_FERIADO_INVALIDO'));",
+                  "pm.test('Uma mensagem por campo obrigatório', () => pm.expect(corpo.mensagens).to.have.lengthOf(5));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Fixo em 29/02",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('Código TIPO_FERIADO_DATA_INVALIDA', () => pm.expect(pm.response.json().codigo).to.eql('TIPO_FERIADO_DATA_INVALIDA'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"QA Bissexto {{$timestamp}}\",\n  \"abrangencia\": 1,\n  \"tipo\": 1,\n  \"data_feriado\": \"2028-02-29\",\n  \"ativo\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cadastrar para testar nome repetido",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('feriadoDuplicadoCodigo', pm.response.json().codigo_uuid);",
+                  "pm.collectionVariables.set('feriadoFixoNome', pm.response.json().nome);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"QA Repetido {{$timestamp}}\",\n  \"abrangencia\": 2,\n  \"tipo\": 1,\n  \"data_feriado\": \"2026-07-08\",\n  \"ativo\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Nome repetido",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('Código TIPO_FERIADO_NOME_DUPLICADO', () => pm.expect(pm.response.json().codigo).to.eql('TIPO_FERIADO_NOME_DUPLICADO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"{{feriadoFixoNome}}\",\n  \"abrangencia\": 2,\n  \"tipo\": 1,\n  \"data_feriado\": \"2026-07-08\",\n  \"ativo\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Excluir o registro de teste",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado/{{feriadoDuplicadoCodigo}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado",
+                "{{feriadoDuplicadoCodigo}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Lote com códigos inexistentes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "const corpo = pm.response.json();",
+                  "pm.test('Código TIPO_FERIADO_EXCLUSAO_NAO_PERMITIDA', () => pm.expect(corpo.codigo).to.eql('TIPO_FERIADO_EXCLUSAO_NAO_PERMITIDA'));",
+                  "pm.test('Explica a recusa', () => pm.expect(corpo.mensagens).to.eql(['Nenhum tipo de feriado foi excluído.', 'Um ou mais tipos de feriado selecionados não existem mais.']));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigos_uuid\": [\"00000000-0000-4000-8000-000000000001\", \"00000000-0000-4000-8000-000000000002\"]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado/exclusao-lote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado",
+                "exclusao-lote"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Alterar feriado com eventos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('Código TIPO_FERIADO_BLOQUEADO_POR_EVENTOS', () => pm.expect(pm.response.json().codigo).to.eql('TIPO_FERIADO_BLOQUEADO_POR_EVENTOS'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "description": "Preencha a variável feriadoComEventosId. A recusa não altera nada.",
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"Natal\",\n  \"abrangencia\": 1,\n  \"tipo\": 1,\n  \"data_feriado\": \"2026-12-25\",\n  \"ativo\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado/{{feriadoComEventosCodigo}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado",
+                "{{feriadoComEventosCodigo}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Excluir feriado com eventos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('Código TIPO_FERIADO_BLOQUEADO_POR_EVENTOS', () => pm.expect(pm.response.json().codigo).to.eql('TIPO_FERIADO_BLOQUEADO_POR_EVENTOS'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "description": "Preencha a variável feriadoComEventosId. A recusa não exclui nada.",
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado/{{feriadoComEventosCodigo}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "calendarios",
+                "tipos-feriado",
+                "{{feriadoComEventosCodigo}}"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -6,6 +6,7 @@ from typing import Any
 from rest_framework import serializers
 
 from apps.calendario.constants import (
+    ABRANGENCIAS_FERIADO_CHOICES,
     DESCRICAO_PERIODO,
     NUMERO_PAGINA_PADRAO,
     NUMERO_REGISTROS_MAXIMO,
@@ -13,6 +14,19 @@ from apps.calendario.constants import (
     PERIODOS_CHOICES,
     TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE,
     TAMANHO_MAXIMO_NOME,
+    TAMANHO_MAXIMO_NOME_FERIADO,
+    TIPOS_FERIADO_CHOICES,
+)
+from apps.calendario.erros import (
+    MENSAGEM_FERIADO_ABRANGENCIA_INVALIDA,
+    MENSAGEM_FERIADO_DATA_FORMATO,
+    MENSAGEM_FERIADO_DATA_OBRIGATORIA,
+    MENSAGEM_FERIADO_NOME_OBRIGATORIO,
+    MENSAGEM_FERIADO_NOME_TAMANHO,
+    MENSAGEM_FERIADO_SELECAO_VAZIA,
+    MENSAGEM_FERIADO_SITUACAO_INVALIDA,
+    MENSAGEM_FERIADO_TIPO_INVALIDO,
+    MENSAGEM_FERIADO_UUID_INVALIDO,
 )
 
 
@@ -184,4 +198,135 @@ class TipoCalendarioExcluirSerializer(serializers.Serializer):
             f"(máximo de {TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE})."
         ),
         required=True,
+    )
+
+
+_AJUDA_ABRANGENCIA_FERIADO = "1 Nacional, 2 Estadual, 3 Municipal."
+_AJUDA_TIPO_FERIADO = "1 Fixo, 2 Móvel."
+
+
+class FeriadoCalendarioItemSerializer(serializers.Serializer):
+    """Campos de um tipo de feriado na listagem."""
+
+    codigo_uuid = serializers.UUIDField(help_text="Código do tipo de feriado.")
+    nome = serializers.CharField()
+    abrangencia = serializers.ChoiceField(
+        choices=ABRANGENCIAS_FERIADO_CHOICES,
+        help_text=_AJUDA_ABRANGENCIA_FERIADO,
+    )
+    tipo = serializers.ChoiceField(
+        choices=TIPOS_FERIADO_CHOICES,
+        help_text=_AJUDA_TIPO_FERIADO,
+    )
+
+
+class FeriadoCalendarioDetalheSerializer(FeriadoCalendarioItemSerializer):
+    """Formato completo de um tipo de feriado, com o vínculo e a auditoria."""
+
+    data_feriado = serializers.DateField(
+        help_text="No Fixo, o ano é sempre 1900 (convenção do legado)."
+    )
+    ativo = serializers.BooleanField()
+    possui_eventos = serializers.BooleanField(
+        help_text=(
+            "Indica evento vinculado. Com vínculo, o tipo de feriado não "
+            "pode ser alterado nem excluído."
+        )
+    )
+    criado_em = serializers.DateTimeField()
+    criado_por = serializers.CharField(allow_null=True)
+    criado_rf = serializers.CharField(allow_null=True)
+    alterado_em = serializers.DateTimeField(allow_null=True)
+    alterado_por = serializers.CharField(allow_null=True)
+    alterado_rf = serializers.CharField(allow_null=True)
+
+
+class FeriadoCalendarioCadastroSerializer(serializers.Serializer):
+    """Valida os dados de cadastro e de alteração de um tipo de feriado."""
+
+    nome = serializers.CharField(
+        max_length=TAMANHO_MAXIMO_NOME_FERIADO,
+        error_messages=_mensagens_erro(
+            MENSAGEM_FERIADO_NOME_OBRIGATORIO,
+            max_length=MENSAGEM_FERIADO_NOME_TAMANHO,
+        ),
+        help_text="Nome do feriado, com até 50 caracteres.",
+    )
+    abrangencia = serializers.ChoiceField(
+        choices=ABRANGENCIAS_FERIADO_CHOICES,
+        error_messages=_mensagens_erro(
+            MENSAGEM_FERIADO_ABRANGENCIA_INVALIDA,
+            invalid_choice=MENSAGEM_FERIADO_ABRANGENCIA_INVALIDA,
+        ),
+        help_text=_AJUDA_ABRANGENCIA_FERIADO,
+    )
+    tipo = serializers.ChoiceField(
+        choices=TIPOS_FERIADO_CHOICES,
+        error_messages=_mensagens_erro(
+            MENSAGEM_FERIADO_TIPO_INVALIDO,
+            invalid_choice=MENSAGEM_FERIADO_TIPO_INVALIDO,
+        ),
+        help_text=_AJUDA_TIPO_FERIADO,
+    )
+    data_feriado = serializers.DateField(
+        error_messages=_mensagens_erro(
+            MENSAGEM_FERIADO_DATA_OBRIGATORIA,
+            invalid=MENSAGEM_FERIADO_DATA_FORMATO,
+        ),
+        help_text=(
+            "Data do feriado (AAAA-MM-DD). No Fixo vale só dia e mês, "
+            "gravados no ano 1900; no Móvel vale a data completa."
+        ),
+    )
+    ativo = serializers.BooleanField(
+        error_messages=_mensagens_erro(
+            MENSAGEM_FERIADO_SITUACAO_INVALIDA,
+            invalid=MENSAGEM_FERIADO_SITUACAO_INVALIDA,
+        ),
+        help_text="Situação: ativo ou inativo.",
+    )
+
+
+class FiltroFeriadoCalendarioSerializer(serializers.Serializer):
+    """Filtros da listagem de tipos de feriado, recebidos na query."""
+
+    nome = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=TAMANHO_MAXIMO_NOME_FERIADO,
+        error_messages={"max_length": MENSAGEM_FERIADO_NOME_TAMANHO},
+        help_text="Parte do nome, sem diferenciar maiúsculas.",
+    )
+    abrangencia = serializers.ChoiceField(
+        choices=ABRANGENCIAS_FERIADO_CHOICES,
+        required=False,
+        error_messages={
+            "invalid_choice": MENSAGEM_FERIADO_ABRANGENCIA_INVALIDA
+        },
+        help_text=_AJUDA_ABRANGENCIA_FERIADO,
+    )
+    tipo = serializers.ChoiceField(
+        choices=TIPOS_FERIADO_CHOICES,
+        required=False,
+        error_messages={"invalid_choice": MENSAGEM_FERIADO_TIPO_INVALIDO},
+        help_text=_AJUDA_TIPO_FERIADO,
+    )
+
+
+class ExclusaoLoteFeriadoCalendarioSerializer(serializers.Serializer):
+    """Códigos dos tipos de feriado a excluir de uma vez."""
+
+    codigos_uuid = serializers.ListField(
+        child=serializers.UUIDField(
+            error_messages={"invalid": MENSAGEM_FERIADO_UUID_INVALIDO},
+        ),
+        allow_empty=False,
+        error_messages=_mensagens_erro(
+            MENSAGEM_FERIADO_SELECAO_VAZIA,
+            empty=MENSAGEM_FERIADO_SELECAO_VAZIA,
+            not_a_list=MENSAGEM_FERIADO_SELECAO_VAZIA,
+        ),
+        help_text=(
+            "Códigos a excluir. Se algum for recusado, nenhum é excluído."
+        ),
     )
