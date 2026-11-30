@@ -189,7 +189,7 @@ class TestRepositorioTipoCalendarioEventos(SimpleTestCase):
         self.assertTrue(resultado)
         gerenciador.filter.assert_called_once_with(
             codigo_uuid=codigo_uuid,
-            eventos__isnull=False,
+            evento__isnull=False,
         )
         registros.exists.assert_called_once_with()
 
