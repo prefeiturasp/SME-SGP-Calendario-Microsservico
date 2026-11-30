@@ -34,10 +34,9 @@ _STATUS = {
     PERIODOS_NAO_CADASTRADOS: 409,
     "PERIODOS_ESCOLARES_INCONSISTENTES": 409,
 }
-_RESPOSTAS_ERRO = {
-    codigo: ErroPeriodoEscolarSerializer
-    for codigo in (400, 401, 403, 404, 409)
-}
+_RESPOSTAS_ERRO = dict.fromkeys(
+    (400, 401, 403, 404, 409), ErroPeriodoEscolarSerializer
+)
 _PARAMETROS = [
     OpenApiParameter(
         "tipo_calendario_uuid",
