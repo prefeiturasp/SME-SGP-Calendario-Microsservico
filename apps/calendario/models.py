@@ -82,15 +82,14 @@ class PeriodoFechamento(models.Model):
     """Representa um período de fechamento do calendário."""
 
     id = models.BigAutoField(primary_key=True)
-    ue_id = models.BigIntegerField(max_length=10, null=True)
-    dre_id = models.BigIntegerField(max_length=10, null=True)
+    ue_id = models.BigIntegerField(null=True)
+    dre_id = models.BigIntegerField(null=True)
     migrado = models.BooleanField(default=False, db_default=False)
     criado_em = models.DateTimeField(db_default=Now())
     criado_por = models.CharField(max_length=200, null=True, blank=True) # NOSONAR
     alterado_em = models.DateTimeField(null=True)
     alterado_por = models.CharField(max_length=200, null=True, blank=True) # NOSONAR
     criado_rf = models.CharField(max_length=100, null=True, blank=True) # NOSONAR
-    excluido = models.BooleanField(default=False, db_default=False)
     alterado_rf = models.CharField(max_length=100, null=True, blank=True) # NOSONAR
     aplicacao = models.IntegerField()
     codigo_uuid = models.UUIDField(null=True, unique=True)
@@ -153,7 +152,7 @@ class Ue(models.Model):
     )
     dre = models.ForeignKey(
         Dre,
-        db_column="id_dre",
+        db_column="dre_id",
         null=True,
         on_delete=models.DO_NOTHING,
     )

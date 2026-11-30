@@ -88,7 +88,12 @@ EXEMPLOS_ALTERACAO = [
 EXEMPLOS_EXCLUSAO = [
     OpenApiExample(
         "Exclusão em lote",
-        value={"ids": [1, 2]},
+        value={
+            "codigos_uuid": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "9b2e7c1d-4a5f-4e8b-a1c3-6d7f8e9a0b1c",
+            ]
+        },
         request_only=True,
     ),
 ]
