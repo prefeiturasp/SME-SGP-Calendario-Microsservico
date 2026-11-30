@@ -34,6 +34,7 @@ class NegocioError(Exception):
         mensagem: str | list[str],
         codigo: str,
         status_code: int = 400,
+        detalhes: list[dict[str, object]] | None = None,
     ) -> None:
         """Guarda a mensagem, o código e o status HTTP do erro.
 
@@ -41,8 +42,10 @@ class NegocioError(Exception):
             mensagem: Texto ou lista de textos exibidos ao usuário.
             codigo: Código do erro, em maiúsculas.
             status_code: Status HTTP da resposta.
+            detalhes: Informações adicionais sobre os erros de validação.
         """
         super().__init__(mensagem)
         self.mensagem = mensagem
         self.codigo = codigo
         self.status_code = status_code
+        self.detalhes = detalhes or []

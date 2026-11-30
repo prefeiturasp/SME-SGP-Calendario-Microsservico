@@ -158,3 +158,5 @@ letivos seja gerada de novo.
    :maxdepth: 1
 
    motor_dias_letivos
+   periodos_escolares
+   evidencias_periodos_escolares

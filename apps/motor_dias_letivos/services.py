@@ -252,4 +252,4 @@ def registrar_mudanca_no_calendario(
     if antes is None and depois is None:
         raise ValueError("Informe ao menos um escopo.")
     escopos = [escopo for escopo in (antes, depois) if escopo is not None]
-    transaction.on_commit(lambda: _regerar(escopos))
+    transaction.on_commit(lambda: _regerar(escopos), robust=True)

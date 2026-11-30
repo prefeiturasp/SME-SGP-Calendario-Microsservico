@@ -1,5 +1,11 @@
 """Exceções das regras do domínio de calendário."""
 
+from apps.core.excecoes import ErroDominio
+
+
+class PeriodoEscolarError(ErroDominio):
+    """Impede a operação com o conjunto de bimestres do calendário."""
+
 
 class TipoCalendarioError(ValueError):
     """Representa uma violação das regras de tipo de calendário."""

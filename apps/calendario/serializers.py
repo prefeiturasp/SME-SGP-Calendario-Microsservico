@@ -1,7 +1,8 @@
 """Serializers do app calendario: validam entrada e formatam saída."""
 
 from collections.abc import Mapping
-from typing import Any
+from datetime import date
+from typing import Any, cast
 
 from rest_framework import serializers
 
@@ -14,6 +15,74 @@ from apps.calendario.constants import (
     TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE,
     TAMANHO_MAXIMO_NOME,
 )
+from apps.core.serializers import ErroSerializer
+from apps.motor_dias_letivos.dominio.dados_calendario import Bimestre
+
+
+class PeriodoEscolarEntradaSerializer(serializers.Serializer):
+    """Campos de entrada de um bimestre."""
+
+    bimestre = serializers.IntegerField()
+    periodo_inicio = serializers.DateField(input_formats=["iso-8601"])
+    periodo_fim = serializers.DateField(input_formats=["iso-8601"])
+
+
+class PeriodosEscolaresEntradaSerializer(serializers.Serializer):
+    """Entrada para cadastro e alteração dos bimestres."""
+
+    periodos = PeriodoEscolarEntradaSerializer(many=True, allow_empty=True)
+
+    def obter_bimestres(self) -> list[Bimestre]:
+        """Retorna os bimestres a partir dos dados validados."""
+        return [
+            Bimestre(
+                cast(int, item["bimestre"]),
+                cast(date, item["periodo_inicio"]),
+                cast(date, item["periodo_fim"]),
+            )
+            for item in self.validated_data["periodos"]
+        ]
+
+
+class PeriodoEscolarSaidaSerializer(serializers.Serializer):
+    """Dados de um bimestre, com datas nulas quando não há cadastro."""
+
+    codigo_uuid = serializers.UUIDField(allow_null=True)
+    bimestre = serializers.IntegerField()
+    periodo_inicio = serializers.DateField(allow_null=True)
+    periodo_fim = serializers.DateField(allow_null=True)
+
+
+class PeriodosEscolaresSaidaSerializer(serializers.Serializer):
+    """Dados dos bimestres e auditoria do calendário."""
+
+    tipo_calendario = serializers.UUIDField()
+    ano_letivo = serializers.IntegerField()
+    quantidade_bimestres = serializers.IntegerField()
+    cadastrado = serializers.BooleanField()
+    periodos = PeriodoEscolarSaidaSerializer(many=True)
+    criado_em = serializers.DateTimeField(allow_null=True)
+    criado_por = serializers.CharField(allow_null=True)
+    criado_rf = serializers.CharField(allow_null=True)
+    alterado_em = serializers.DateTimeField(allow_null=True)
+    alterado_por = serializers.CharField(allow_null=True)
+    alterado_rf = serializers.CharField(allow_null=True)
+
+
+class ViolacaoPeriodoEscolarSerializer(serializers.Serializer):
+    """Erro de validação com indicação do bimestre e do campo."""
+
+    codigo = serializers.CharField()
+    mensagem = serializers.CharField()
+    bimestre = serializers.IntegerField(allow_null=True)
+    campo = serializers.CharField(allow_null=True)
+    bimestre_relacionado = serializers.IntegerField(allow_null=True)
+
+
+class ErroPeriodoEscolarSerializer(ErroSerializer):
+    """Resposta de erro com os detalhes da validação."""
+
+    detalhes = ViolacaoPeriodoEscolarSerializer(many=True, required=False)
 
 
 class ParametrosListagemSerializer(serializers.Serializer):

@@ -92,7 +92,7 @@ def _detalhe(detalhe: object) -> dict[str, Any]:
     return {
         chave: (
             [dia.isoformat() for dia in valor if isinstance(dia, date)]
-            if isinstance(valor, (list, tuple))
+            if isinstance(valor, list | tuple)
             else valor
         )
         for chave, valor in dados.items()
@@ -176,8 +176,11 @@ def tratar_excecao(
         tratados.
     """
     if isinstance(exc, NegocioError):
+        corpo = montar_corpo_erro(exc.codigo, exc.mensagem)
+        if exc.detalhes:
+            corpo["detalhes"] = exc.detalhes
         return Response(
-            montar_corpo_erro(exc.codigo, exc.mensagem),
+            corpo,
             status=exc.status_code,
         )
     if isinstance(exc, ErroDominio):

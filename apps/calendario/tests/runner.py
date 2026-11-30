@@ -1,0 +1,83 @@
+"""Prepara a tabela de períodos escolares no banco de testes."""
+
+from typing import Any
+
+from django.db import connection, models
+from django.test.runner import DiscoverRunner
+
+from apps.calendario.models import PeriodoEscolar
+
+
+class CalendarioTestRunner(DiscoverRunner):
+    """Ajusta a estrutura da tabela para os testes de bimestres."""
+
+    def setup_databases(self, **kwargs: Any) -> Any:
+        """Prepara as colunas e a restrição de datas da tabela de teste."""
+        configuracao = super().setup_databases(**kwargs)
+        try:
+            if (
+                PeriodoEscolar._meta.db_table
+                not in connection.introspection.table_names()
+            ):
+                with connection.schema_editor() as editor:
+                    editor.create_model(PeriodoEscolar)
+            with connection.cursor() as cursor:
+                descricao = connection.introspection.get_table_description(
+                    cursor, PeriodoEscolar._meta.db_table
+                )
+                colunas = {coluna.name for coluna in descricao}
+                restricoes = connection.introspection.get_constraints(
+                    cursor, PeriodoEscolar._meta.db_table
+                )
+                com_fuso: set[str] = set()
+                if connection.vendor == "postgresql":
+                    cursor.execute(
+                        "SELECT attname FROM pg_attribute "
+                        "WHERE attrelid = %s::regclass AND attnum > 0 "
+                        "AND NOT attisdropped AND "
+                        "format_type(atttypid, atttypmod) = "
+                        "'timestamp with time zone'",
+                        [PeriodoEscolar._meta.db_table],
+                    )
+                    com_fuso = {linha[0] for linha in cursor.fetchall()}
+            with connection.schema_editor() as editor:
+                for campo in PeriodoEscolar._meta.local_fields:
+                    if campo.column not in colunas:
+                        editor.add_field(PeriodoEscolar, campo)
+                    elif (
+                        isinstance(campo, models.DateTimeField)
+                        and campo.column in com_fuso
+                    ):
+                        # A migration usa timestamptz, mas a tabela existente
+                        # armazena timestamps sem fuso.
+                        tabela = editor.quote_name(
+                            PeriodoEscolar._meta.db_table
+                        )
+                        coluna = editor.quote_name(campo.column)
+                        tipo = "timestamp without time zone"
+                        editor.execute(
+                            f"ALTER TABLE {tabela} ALTER COLUMN {coluna} "
+                            f"TYPE {tipo} USING {coluna}::{tipo}"
+                        )
+                if "chk_semestre_periodo" not in restricoes:
+                    # Reproduz a restrição de datas da tabela existente.
+                    restricao = models.CheckConstraint(  # type: ignore[call-arg]  # django-stubs 5.0
+                        condition=models.Q(
+                            periodo_inicio__lte=models.F("periodo_fim")
+                        ),
+                        name="chk_semestre_periodo",
+                    )
+                    # O SQLite recria a tabela a partir dos metadados.
+                    originais = PeriodoEscolar._meta.constraints
+                    PeriodoEscolar._meta.constraints = [
+                        *originais,
+                        restricao,
+                    ]
+                    try:
+                        editor.add_constraint(PeriodoEscolar, restricao)
+                    finally:
+                        PeriodoEscolar._meta.constraints = originais
+        except Exception:
+            super().teardown_databases(configuracao, **kwargs)
+            raise
+        return configuracao

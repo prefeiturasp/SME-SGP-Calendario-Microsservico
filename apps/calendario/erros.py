@@ -53,3 +53,10 @@ MENSAGEM_SEMESTRE_OBRIGATORIO: Final = (
 )
 MENSAGEM_SITUACAO_INVALIDA: Final = "A situação deve ser Ativo ou Inativo."
 MENSAGEM_UUID_INVALIDO: Final = "O código UUID informado é inválido."
+
+PERIODOS_JA_CADASTRADOS: Final = "PERIODOS_ESCOLARES_JA_CADASTRADOS"
+PERIODOS_NAO_CADASTRADOS: Final = "PERIODOS_ESCOLARES_NAO_CADASTRADOS"
+BIMESTRES_INVALIDOS: Final = "BIMESTRES_INVALIDOS"
+MENSAGEM_SOBREPOSICAO_BIMESTRES: Final = (
+    "O início do {n}º bimestre deve ser posterior ao fim do {m}º bimestre."
+)
