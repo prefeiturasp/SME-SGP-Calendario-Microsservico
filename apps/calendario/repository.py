@@ -5,9 +5,9 @@ primitivos, nunca instâncias de model.
 """
 
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, datetime, time
 from typing import cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.db import models
 from django.db.models.functions import Lower, Trim
@@ -17,11 +17,14 @@ from apps.calendario.models import (
     FeriadoCalendario,
     Modalidade,
     TipoCalendario,
+    PeriodoEscolar,
 )
+
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import TipoFeriado
 from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento
+from apps.motor_dias_letivos.dominio.dados_calendario import Bimestre
 
 MENSAGEM_PAGINACAO_NEGATIVA = (
     "Os parâmetros de paginação não podem ser negativos."
@@ -254,7 +257,7 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
         """
         return self.gerenciador.filter(
             codigo_uuid=codigo_uuid,
-            evento__isnull=False,
+            eventos__isnull=False,
         ).exists()
 
 
@@ -320,6 +323,143 @@ class RepositorioModalidade:
         registro = self.gerenciador.values().get(codigo_uuid=codigo_uuid)
         return cast(dict[str, object], registro)
 
+      
+class RepositorioPeriodoEscolar:
+    """Consulta e grava os períodos escolares."""
+
+    _CAMPOS_DATA = (
+        "periodo_inicio",
+        "periodo_fim",
+        "criado_em",
+        "alterado_em",
+    )
+
+    def obter_calendario(
+        self, codigo_uuid: UUID, *, bloquear: bool = False
+    ) -> dict[str, object]:
+        """Busca o calendário e permite bloquear o registro para gravação."""
+        registros = TipoCalendario.objects.filter(excluido=False)
+        if bloquear:
+            registros = registros.select_for_update()
+        return cast(
+            dict[str, object],
+            registros.values("id", "codigo_uuid", "ano_letivo", "periodo").get(
+                codigo_uuid=codigo_uuid
+            ),
+        )
+
+    def listar(self, tipo_calendario_id: int) -> list[dict[str, object]]:
+        """Lista os bimestres do calendário em ordem numérica."""
+        campos = (
+            "codigo_uuid",
+            "bimestre",
+            "periodo_inicio",
+            "periodo_fim",
+            "criado_em",
+            "criado_por",
+            "criado_rf",
+            "alterado_em",
+            "alterado_por",
+            "alterado_rf",
+        )
+        registros = list(
+            PeriodoEscolar.objects.filter(
+                tipo_calendario_id=tipo_calendario_id
+            )
+            .order_by("bimestre")
+            .values(*campos)
+        )
+        fuso = timezone.get_default_timezone()
+        for registro in registros:
+            for campo in self._CAMPOS_DATA:
+                valor = registro[campo]
+                if isinstance(valor, datetime):
+                    registro[campo] = (
+                        timezone.make_aware(valor, fuso)
+                        if timezone.is_naive(valor)
+                        else timezone.localtime(valor, fuso)
+                    )
+        return registros
+
+    @staticmethod
+    def _preparar_timestamps(
+        registro: PeriodoEscolar, campos: list[str]
+    ) -> None:
+        """Ajusta as datas para as colunas sem fuso do PostgreSQL.
+
+        O banco armazena o horário local, sem offset. A conversão evita
+        gravar o equivalente em UTC nessas colunas.
+        """
+        for campo in campos:
+            setattr(
+                registro,
+                campo,
+                models.Func(
+                    models.Value(timezone.get_default_timezone_name()),
+                    models.Value(getattr(registro, campo)),
+                    function="timezone",
+                    output_field=models.DateTimeField(),
+                ),
+            )
+
+    def salvar(
+        self,
+        tipo_calendario_id: int,
+        bimestres: list[Bimestre],
+        usuario: UsuarioAuditoria,
+        *,
+        alterar: bool,
+    ) -> None:
+        """Salva os bimestres na transação aberta pelo serviço.
+
+        Na alteração, mantém os identificadores e os dados de criação.
+        """
+        for bimestre in bimestres:
+            if alterar:
+                registro = PeriodoEscolar.objects.get(
+                    tipo_calendario_id=tipo_calendario_id,
+                    bimestre=bimestre.numero,
+                )
+                registro.alterado_em = timezone.now()
+                registro.alterado_por = usuario.nome
+                registro.alterado_rf = usuario.rf
+            else:
+                registro = PeriodoEscolar(
+                    tipo_calendario_id=tipo_calendario_id,
+                    bimestre=bimestre.numero,
+                    codigo_uuid=uuid4(),
+                    criado_em=timezone.now(),
+                    criado_por=usuario.nome,
+                    criado_rf=usuario.rf,
+                )
+            registro.periodo_inicio = timezone.make_aware(
+                datetime.combine(bimestre.inicio, time.min),
+                timezone.get_default_timezone(),
+            )
+            registro.periodo_fim = timezone.make_aware(
+                datetime.combine(bimestre.fim, time.min),
+                timezone.get_default_timezone(),
+            )
+            self._preparar_timestamps(
+                registro,
+                [
+                    "periodo_inicio",
+                    "periodo_fim",
+                    "alterado_em" if alterar else "criado_em",
+                ],
+            )
+            if alterar:
+                registro.save(
+                    update_fields=[
+                        "periodo_inicio",
+                        "periodo_fim",
+                        "alterado_em",
+                        "alterado_por",
+                        "alterado_rf",
+                    ]
+                )
+            else:
+                registro.save()
 
 CAMPOS_ITEM_FERIADO = ("codigo_uuid", "nome", "abrangencia", "tipo")
 CAMPOS_PUBLICOS_FERIADO = (

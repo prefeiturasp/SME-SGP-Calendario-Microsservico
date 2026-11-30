@@ -1,5 +1,6 @@
 """Testes dos repositórios do app calendario."""
 
+from datetime import date
 from unittest.mock import create_autospec
 from uuid import UUID, uuid4
 
@@ -13,6 +14,7 @@ from apps.calendario.repository import (
 )
 from apps.core.auditoria import UsuarioAuditoria
 from apps.core.repository import RepositorioBase
+from apps.eventos.models import Evento, EventoTipo
 
 
 class TestRepositorioTipoCalendario(TransactionTestCase):
@@ -137,6 +139,38 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
 
         self.assertFalse(resultado)
 
+    def test_possui_eventos_respeita_relacao_atual_inclusive_excluidos(
+        self,
+    ) -> None:
+        """Considera também os eventos excluídos do calendário."""
+        calendario = TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Calendário com evento",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        self.assertFalse(
+            self.repositorio.possui_eventos(calendario.codigo_uuid)
+        )
+        tipo = EventoTipo.objects.create(
+            descricao="Feriado",
+            local_ocorrencia=3,
+            tipo_data=1,
+            letivo=1,
+            codigo=4,
+        )
+        Evento.objects.create(
+            tipo_calendario=calendario,
+            tipo_evento=tipo,
+            nome="Evento excluído",
+            data_inicio=date(2026, 5, 1),
+            letivo="1",
+            excluido=True,
+        )
+        self.assertTrue(
+            self.repositorio.possui_eventos(calendario.codigo_uuid)
+        )
+
 
 class TestRepositorioTipoCalendarioEventos(SimpleTestCase):
     """Valida a consulta ORM de eventos vinculados ao tipo."""
@@ -155,7 +189,7 @@ class TestRepositorioTipoCalendarioEventos(SimpleTestCase):
         self.assertTrue(resultado)
         gerenciador.filter.assert_called_once_with(
             codigo_uuid=codigo_uuid,
-            evento__isnull=False,
+            eventos__isnull=False,
         )
         registros.exists.assert_called_once_with()
 
