@@ -157,6 +157,12 @@ usuário que executa a ação, que fica gravado na auditoria:
 | DELETE | `/api/v1/eventos/` | API Key + usuário | Exclui eventos em lote |
 | GET | `/api/v1/eventos/<id>/` | API Key | Consulta um evento |
 | PUT | `/api/v1/eventos/<id>/` | API Key + usuário | Altera um evento, com opção de repassar à série |
+| GET | `/api/v1/tipos-de-evento/` | Aberta (provisório) | Lista paginada de tipos de evento (`pagina_atual`, `tamanho_pagina`) |
+| POST | `/api/v1/tipos-de-evento/` | Aberta (provisório) | Cadastra um tipo de evento e responde 201 com o registro criado |
+| GET | `/api/v1/tipos-de-evento/{codigo_uuid}/` | Aberta (provisório) | Consulta um tipo de evento pelo código |
+| PUT | `/api/v1/tipos-de-evento/{codigo_uuid}/` | Aberta (provisório) | Altera um tipo de evento e responde 200 com o registro alterado |
+| DELETE | `/api/v1/tipos-de-evento/` | Aberta (provisório) | Exclui logicamente um ou mais tipos de evento sem eventos por uuids enviados no corpo e responde 204 sem corpo |
+
 
 Os erros seguem o formato `{"codigo", "mensagem", "erros": [...]}`. Quando a data do evento precisa de confirmação, a resposta é `602`; repita o envio com `data_confirmada: true`.
 
