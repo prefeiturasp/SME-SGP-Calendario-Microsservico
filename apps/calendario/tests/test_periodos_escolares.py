@@ -6,7 +6,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from django.core.exceptions import FieldDoesNotExist
-from django.db import IntegrityError, models, transaction
+from django.db import IntegrityError, connection, models, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -56,6 +56,14 @@ class PeriodosBase(TestCase):
 
     def setUp(self) -> None:
         """Cria um calendário sem bimestres."""
+        if connection.vendor == "sqlite":
+            preparar_timestamps = patch.object(
+                RepositorioPeriodoEscolar,
+                "_preparar_timestamps",
+                autospec=True,
+            )
+            preparar_timestamps.start()
+            self.addCleanup(preparar_timestamps.stop)
         self.calendario = TipoCalendario.objects.create(
             ano_letivo=2026,
             nome="Calendário 2026",
