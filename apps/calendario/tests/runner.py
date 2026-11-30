@@ -4,6 +4,7 @@ from typing import Any
 
 from django.db import connection, models
 from django.test.runner import DiscoverRunner
+from psycopg2 import sql
 
 from apps.calendario.models import PeriodoEscolar
 
@@ -50,15 +51,18 @@ class CalendarioTestRunner(DiscoverRunner):
                     ):
                         # A migration usa timestamptz, mas a tabela existente
                         # armazena timestamps sem fuso.
-                        tabela = editor.quote_name(
-                            PeriodoEscolar._meta.db_table
+                        comando = sql.SQL(
+                            "ALTER TABLE {tabela} ALTER COLUMN {coluna} "
+                            "TYPE timestamp without time zone "
+                            "USING {coluna}::timestamp without time zone"
+                        ).format(
+                            tabela=sql.Identifier(
+                                PeriodoEscolar._meta.db_table
+                            ),
+                            coluna=sql.Identifier(campo.column),
                         )
-                        coluna = editor.quote_name(campo.column)
-                        tipo = "timestamp without time zone"
-                        editor.execute(
-                            f"ALTER TABLE {tabela} ALTER COLUMN {coluna} "
-                            f"TYPE {tipo} USING {coluna}::{tipo}"
-                        )
+                        with connection.cursor() as cursor:
+                            cursor.execute(comando)
                 if "chk_semestre_periodo" not in restricoes:
                     # Reproduz a restrição de datas da tabela existente.
                     restricao = models.CheckConstraint(  # type: ignore[call-arg]  # django-stubs 5.0

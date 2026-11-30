@@ -9,6 +9,7 @@ from uuid import uuid4
 from django.db import connection
 from django.test import TransactionTestCase
 from django.utils import timezone
+from psycopg2 import sql
 
 from apps.calendario.models import PeriodoEscolar, TipoCalendario
 from apps.calendario.serializers import PeriodosEscolaresSaidaSerializer
@@ -32,14 +33,15 @@ class CompatibilidadePeriodosTest(TransactionTestCase):
             periodo=1,
         )
         esquema = "teste_periodos_" + uuid4().hex
-        identificador = connection.ops.quote_name(esquema)
+        identificador = sql.Identifier(esquema)
         with connection.cursor() as cursor:
             cursor.execute("SHOW search_path")
             anterior = cursor.fetchone()[0]
-            cursor.execute(f"CREATE SCHEMA {identificador}")
+            cursor.execute(sql.SQL("CREATE SCHEMA {}").format(identificador))
             cursor.execute(
-                "SELECT set_config('search_path', %s, false)",
-                [f"{identificador},{anterior}"],
+                "SELECT set_config('search_path', "
+                "quote_ident(%s) || ',' || %s, false)",
+                [esquema, anterior],
             )
         try:
             self._criar_tabela_legada()
@@ -91,7 +93,9 @@ class CompatibilidadePeriodosTest(TransactionTestCase):
                 cursor.execute(
                     "SELECT set_config('search_path', %s, false)", [anterior]
                 )
-                cursor.execute(f"DROP SCHEMA {identificador} CASCADE")
+                cursor.execute(
+                    sql.SQL("DROP SCHEMA {} CASCADE").format(identificador)
+                )
 
     def test_repository_grava_datas_e_auditoria_no_horario_local(self) -> None:
         """Grava datas e auditoria no horário local nas colunas sem fuso."""
