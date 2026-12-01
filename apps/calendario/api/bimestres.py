@@ -7,7 +7,7 @@ from uuid import UUID
 from django.urls import reverse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework.permissions import BasePermission, IsAuthenticated
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -24,7 +24,7 @@ from apps.calendario.serializers import (
     PeriodosEscolaresSaidaSerializer,
 )
 from apps.calendario.services import ServicoPeriodoEscolar
-from apps.core.auditoria import UsuarioAuditoria
+from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.excecoes import ErroDominio, NegocioError
 from apps.core.usuario_requisicao import obter_usuario
 
@@ -35,7 +35,7 @@ _STATUS = {
     "PERIODOS_ESCOLARES_INCONSISTENTES": 409,
 }
 _RESPOSTAS_ERRO = dict.fromkeys(
-    (400, 401, 403, 404, 409), ErroPeriodoEscolarSerializer
+    (400, 401, 404, 409), ErroPeriodoEscolarSerializer
 )
 _PARAMETROS = [
     OpenApiParameter(
@@ -48,50 +48,7 @@ _PARAMETROS = [
         ),
         required=True,
     ),
-    OpenApiParameter(
-        "X-Usuario-Permissoes",
-        str,
-        OpenApiParameter.HEADER,
-        description="Permissões validadas pelo BFF: PE_C, PE_I, PE_A.",
-        required=True,
-    ),
-    OpenApiParameter(
-        "X-Usuario-Nome",
-        str,
-        OpenApiParameter.HEADER,
-        description="Nome validado pelo BFF; obrigatório no POST e PUT.",
-    ),
-    OpenApiParameter(
-        "X-Usuario-RF",
-        str,
-        OpenApiParameter.HEADER,
-        description="RF validado pelo BFF; obrigatório no POST e PUT.",
-    ),
 ]
-
-
-class PermissaoBimestres(BasePermission):
-    """Verifica as permissões do usuário informadas pelo BFF.
-
-    A API Key autentica o BFF, que deve validar o usuário e substituir
-    os headers de contexto antes de encaminhar a requisição.
-    """
-
-    message = "Usuário sem permissão para esta operação de períodos escolares."
-    code = "ACESSO_NEGADO"
-
-    def has_permission(self, request: Request, view: APIView) -> bool:
-        """Exige consulta e a permissão de cadastro ou alteração."""
-        permissoes = {
-            item.strip()
-            for item in request.headers.get("X-Usuario-Permissoes", "").split(
-                ","
-            )
-        }
-        exigida = {"POST": "PE_I", "PUT": "PE_A"}.get(
-            request.method or "GET", "PE_C"
-        )
-        return {"PE_C", exigida}.issubset(permissoes)
 
 
 @contextmanager
@@ -159,16 +116,11 @@ def _detalhar_entrada(
 
 
 def _usuario(request: Request) -> UsuarioAuditoria:
-    """Lê o nome e o RF do contexto validado pelo BFF."""
-    usuario = obter_usuario(request)
-    if (
-        usuario is None
-        or not usuario.nome
-        or len(usuario.nome) > 200
-        or len(usuario.rf) > 200
-    ):
+    """Usa o usuário informado ou a auditoria padrão do sistema."""
+    usuario = obter_usuario(request) or SISTEMA
+    if len(usuario.nome) > 200 or len(usuario.rf) > 100:
         raise NegocioError(
-            "Informe nome e RF válidos no contexto do usuário.",
+            "Nome ou RF do usuário excedem o tamanho permitido.",
             "USUARIO_AUDITORIA_INVALIDO",
         )
     return usuario
@@ -181,7 +133,7 @@ def _usuario(request: Request) -> UsuarioAuditoria:
 class BimestresView(APIView):
     """Endpoints de consulta, cadastro e alteração de bimestres."""
 
-    permission_classes = [IsAuthenticated, PermissaoBimestres]
+    permission_classes = [IsAuthenticated]
 
     @extend_schema(
         summary="Consultar bimestres do calendário",
@@ -196,6 +148,10 @@ class BimestresView(APIView):
 
     @extend_schema(
         summary="Cadastrar bimestres do calendário",
+        description=(
+            "Usa o usuário informado nos headers para auditoria. "
+            "Quando não informado, registra Sistema / 0."
+        ),
         operation_id="bimestres_cadastrar",
         request=PeriodosEscolaresEntradaSerializer,
         responses={**_RESPOSTAS_ERRO, 201: PeriodosEscolaresSaidaSerializer},
@@ -206,6 +162,10 @@ class BimestresView(APIView):
 
     @extend_schema(
         summary="Alterar bimestres do calendário",
+        description=(
+            "Usa o usuário informado nos headers para auditoria. "
+            "Quando não informado, registra Sistema / 0."
+        ),
         operation_id="bimestres_alterar",
         request=PeriodosEscolaresEntradaSerializer,
         responses={**_RESPOSTAS_ERRO, 200: PeriodosEscolaresSaidaSerializer},
