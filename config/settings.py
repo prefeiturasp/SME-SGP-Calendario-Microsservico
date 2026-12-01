@@ -10,6 +10,8 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
+from corsheaders.defaults import default_headers
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -43,6 +45,7 @@ API_KEY_HEADER = os.environ.get("API_KEY_HEADER", "X-API-Key")
 
 INSTALLED_APPS = [
     "django.contrib.staticfiles",
+    "corsheaders",
     "rest_framework",
     "drf_spectacular",
     "apps.core",
@@ -53,9 +56,19 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
 ]
+
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+CORS_ALLOW_CREDENTIALS = _ler_booleano("CORS_ALLOW_CREDENTIALS", "true")
+CORS_ALLOW_HEADERS = (*default_headers, API_KEY_HEADER.lower())
+CORS_EXPOSE_HEADERS = ["Content-Disposition", "X-Mensagem"]
 
 ROOT_URLCONF = "config.urls"
 
@@ -142,15 +155,17 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+TEST_RUNNER = "apps.calendario.tests.runner.CalendarioTestRunner"
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "apps.core.authentication.AutenticacaoApiKey",
     ],
+    "EXCEPTION_HANDLER": "apps.core.api.excecoes.tratar_excecao",
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
-    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
-    "EXCEPTION_HANDLER": "apps.core.api.excecoes.tratar_excecao",
+    "DEFAULT_SCHEMA_CLASS": "apps.core.schema.AutoSchema",
     "UNAUTHENTICATED_USER": None,
     "UNAUTHENTICATED_TOKEN": None,
 }
@@ -169,5 +184,4 @@ SPECTACULAR_SETTINGS = {
             },
         },
     },
-    "SECURITY": [{"ApiKey": []}],
 }

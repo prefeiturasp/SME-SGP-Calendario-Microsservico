@@ -1,1 +1,1488 @@
 """Testes dos services do app eventos."""
+
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import date
+from typing import Any
+from unittest.mock import MagicMock, call, create_autospec, patch
+from uuid import UUID
+
+from django.core.exceptions import ObjectDoesNotExist
+from django.test import SimpleTestCase, TestCase
+
+from apps.core.auditoria import SISTEMA, UsuarioAuditoria
+from apps.core.constants import (
+    PAGINA_PADRAO_PAGINACAO,
+    QUANTIDADE_REGISTROS_MAXIMO,
+    QUANTIDADE_REGISTROS_PADRAO,
+    CodigoTipoEvento,
+    LocalOcorrencia,
+    StatusEvento,
+    TipoData,
+)
+from apps.core.excecoes import ErroDominio
+from apps.eventos.constants import (
+    MENSAGEM_EVENTO_ALTERADO,
+    MENSAGEM_EVENTO_CADASTRADO,
+)
+from apps.eventos.erros import (
+    CODIGO_TIPO_EVENTO_CAMPO_OBRIGATORIO,
+    CODIGO_TIPO_EVENTO_CODIGO_UUID_INVALIDO,
+    CODIGO_TIPO_EVENTO_DESCRICAO_DUPLICADA,
+    CODIGO_TIPO_EVENTO_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
+    CODIGO_TIPO_EVENTO_LETIVO_INVALIDO,
+    CODIGO_TIPO_EVENTO_LOCAL_OCORRENCIA_INVALIDO,
+    CODIGO_TIPO_EVENTO_NAO_ENCONTRADO,
+    CODIGO_TIPO_EVENTO_PAGINA_INVALIDA,
+    CODIGO_TIPO_EVENTO_TAMANHO_PAGINA_INVALIDA,
+    CODIGO_TIPO_EVENTO_TIPO_DATA_INVALIDO,
+    CodigoErroEvento,
+)
+from apps.eventos.exceptions import TipoEventoError
+from apps.eventos.repository import RepositorioTipoEvento
+from apps.eventos.services import ServicoEvento, ServicoTipoEvento
+from apps.eventos.validators import ValidadorTipoEvento
+from apps.motor_dias_letivos.constants import CodigoViolacao
+from apps.motor_dias_letivos.dominio.dados_calendario import (
+    Bimestre,
+    Calendario,
+)
+from apps.motor_dias_letivos.dominio.dados_calendario import (
+    Evento as EventoDominio,
+)
+from apps.motor_dias_letivos.dominio.dados_calendario import (
+    TipoCalendario as TipoCalendarioDominio,
+)
+from apps.motor_dias_letivos.dominio.resultados import Violacao
+
+MOTOR = "apps.eventos.services"
+CODIGO_EVENTO = UUID("00000000-0000-0000-0000-000000000005")
+USUARIO = UsuarioAuditoria(nome="Fulano de Tal", rf="0000001")
+
+
+def _tipo(**alteracoes: Any) -> dict[str, Any]:
+    """Monta um tipo de evento comum, não letivo e de data única."""
+    tipo = {
+        "id": 20,
+        "codigo": CodigoTipoEvento.ORGANIZACAO_ESCOLAR,
+        "tipo_data": TipoData.UNICO,
+        "local_ocorrencia": LocalOcorrencia.TODOS,
+        "letivo": 2,
+    }
+    tipo.update(alteracoes)
+    return tipo
+
+
+def _dados_evento(**alteracoes: Any) -> dict[str, Any]:
+    """Monta os dados de um evento válido da SME."""
+    dados = {
+        "nome": "Evento de teste",
+        "descricao": "",
+        "data_inicio": date(2026, 3, 10),
+        "data_fim": None,
+        "tipo_calendario_id": 1,
+        "tipo_evento_id": 20,
+        "feriado_id": None,
+        "dre_id": None,
+        "ue_id": None,
+        "letivo": None,
+        "bimestre": [],
+        "data_confirmada": False,
+    }
+    dados.update(alteracoes)
+    return dados
+
+
+def _calendario(*eventos: EventoDominio) -> Calendario:
+    """Monta um calendário simples com um bimestre."""
+    return Calendario(
+        tipo=TipoCalendarioDominio(
+            id=1, ano_letivo=2026, periodo=1, modalidade=1, semestre=None
+        ),
+        ue_codigo=None,
+        bimestres=(Bimestre(1, date(2026, 2, 1), date(2026, 4, 30)),),
+        eventos=tuple(eventos),
+        feriados_fixos=(),
+    )
+
+
+class ServicoEventoTestCase(TestCase):
+    """Prepara o serviço com repositórios e motor substituídos."""
+
+    def setUp(self) -> None:
+        """Cria os repositórios falsos e as substituições do motor."""
+        self.repositorio = MagicMock()
+        self.repositorio_tipo = MagicMock()
+        self.repositorio_tipo.obter_por_id.return_value = _tipo()
+        self.repositorio.inserir.return_value = {"id": 7}
+        self.servico = ServicoEvento(self.repositorio, self.repositorio_tipo)
+        self.calendario = _calendario()
+        self.montar = self._substituir("montar_calendario")
+        self.montar.return_value = self.calendario
+        self.validar = self._substituir("validar_evento")
+        self.validar.return_value = []
+        self.aprovacao = self._substituir("exige_aprovacao")
+        self.aprovacao.return_value = False
+
+    def _substituir(self, nome: str) -> MagicMock:
+        """Substitui um nome importado no serviço até o fim do teste."""
+        patcher = patch(f"{MOTOR}.{nome}")
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+
+class ListarObterTest(ServicoEventoTestCase):
+    """Confere a lista e o detalhe."""
+
+    def test_listar_repassa_filtro_e_paginacao(self) -> None:
+        """Separa a paginação do filtro e conta a página a partir de 1."""
+        self.repositorio.listar_filtrado.return_value = {
+            "itens": [],
+            "pagina_atual": 1,
+        }
+
+        resposta = self.servico.listar(
+            {"tipo_calendario_id": 1, "pagina_atual": 2, "tamanho_pagina": 30}
+        )
+
+        self.assertEqual(resposta, {"itens": [], "pagina_atual": 2})
+        self.repositorio.listar_filtrado.assert_called_once_with(
+            {"tipo_calendario_id": 1}, 1, 30
+        )
+
+    def test_listar_usa_padroes_e_limita_o_tamanho(self) -> None:
+        """Sem paginação vale o padrão; o tamanho nunca passa do máximo."""
+        self.servico.listar({"tipo_calendario_id": 1})
+        self.servico.listar(
+            {"tipo_calendario_id": 1, "tamanho_pagina": 10_000}
+        )
+
+        self.assertEqual(
+            self.repositorio.listar_filtrado.call_args_list,
+            [
+                call(
+                    {"tipo_calendario_id": 1}, 0, QUANTIDADE_REGISTROS_PADRAO
+                ),
+                call(
+                    {"tipo_calendario_id": 1}, 0, QUANTIDADE_REGISTROS_MAXIMO
+                ),
+            ],
+        )
+
+    def test_obter_devolve_o_detalhe_com_os_campos_de_apoio(self) -> None:
+        """Soma ao que o repositório traz o letivo numérico e as permissões."""
+        self.repositorio.obter_detalhe.return_value = {
+            "id": 5,
+            "letivo": "2",
+            "status": StatusEvento.APROVADO,
+            "tipo_evento_id": 20,
+        }
+
+        detalhe = self.servico.obter(CODIGO_EVENTO)
+
+        self.assertEqual(detalhe["id"], 5)
+        self.assertEqual(detalhe["letivo"], 2)
+        self.assertIs(detalhe["pode_alterar"], True)
+        self.assertIs(
+            detalhe["pode_alterar_excluir_por_perfil_abrangencia"], True
+        )
+        self.assertIsNone(detalhe["recorrencia_eventos"])
+
+    def test_obter_letivo_nao_numerico_vira_nulo(self) -> None:
+        """Letivo ausente ou fora do padrão não vira número."""
+        for letivo in (None, "", "x"):
+            with self.subTest(letivo=letivo):
+                self.repositorio.obter_detalhe.return_value = {
+                    "id": 5,
+                    "letivo": letivo,
+                }
+
+                self.assertIsNone(self.servico.obter(CODIGO_EVENTO)["letivo"])
+
+    def test_obter_marca_que_nao_pode_alterar(self) -> None:
+        """Em aprovação ou de tipo somente leitura, não pode alterar."""
+        casos = (
+            (StatusEvento.AGUARDANDO_APROVACAO, False),
+            (StatusEvento.APROVADO, True),
+        )
+        for status, somente_leitura in casos:
+            with self.subTest(status=status, somente_leitura=somente_leitura):
+                self.repositorio.obter_detalhe.return_value = {
+                    "id": 5,
+                    "letivo": "1",
+                    "status": status,
+                    "tipo_evento_id": 20,
+                }
+                self.repositorio_tipo.obter_por_id.return_value = _tipo(
+                    somente_leitura=somente_leitura
+                )
+
+                self.assertIs(
+                    self.servico.obter(CODIGO_EVENTO)["pode_alterar"], False
+                )
+
+    def test_obter_inexistente(self) -> None:
+        """Evento que não existe vira erro de domínio."""
+        self.repositorio.obter_detalhe.side_effect = ObjectDoesNotExist
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.obter(CODIGO_EVENTO)
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_ENCONTRADO
+        )
+
+
+class CriarTest(ServicoEventoTestCase):
+    """Confere o cadastro de eventos."""
+
+    def test_sem_usuario_grava_o_sistema(self) -> None:
+        """Sem usuário informado, a auditoria registra o sistema."""
+        self.servico.criar(_dados_evento())
+
+        usuario = self.repositorio.inserir.call_args.args[1]
+        self.assertEqual(usuario, SISTEMA)
+
+    def test_cria_evento_valido(self) -> None:
+        """Grava com os campos normalizados e avisa o calendário."""
+        resultado = self.servico.criar(_dados_evento(), USUARIO)
+
+        self.assertEqual(
+            resultado,
+            [{"mensagem": MENSAGEM_EVENTO_CADASTRADO, "sucesso": True}],
+        )
+        gravado, usuario = self.repositorio.inserir.call_args.args
+        self.assertEqual(usuario, USUARIO)
+        self.assertEqual(gravado["status"], StatusEvento.APROVADO)
+        self.assertFalse(gravado["migrado"])
+        self.assertIsNotNone(gravado["codigo_uuid"])
+        self.assertEqual(gravado["data_fim"], date(2026, 3, 10))
+        self.assertEqual(gravado["letivo"], "2")
+        self.assertIsNone(gravado["descricao"])
+        self.assertIsNone(gravado["ue_id"])
+
+    def test_calendario_inexistente_recusa_o_evento(self) -> None:
+        """Sem o tipo de calendário, o evento não é gravado."""
+        self.montar.side_effect = ErroDominio(
+            "CALENDARIO_NAO_ENCONTRADO", "Calendário não encontrado."
+        )
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.criar(_dados_evento(), USUARIO)
+
+        self.assertEqual(ctx.exception.codigo, "CALENDARIO_NAO_ENCONTRADO")
+        self.repositorio.inserir.assert_not_called()
+
+    def test_monta_calendario_da_ue_do_evento(self) -> None:
+        """O calendário é montado com a UE informada."""
+        self.servico.criar(
+            _dados_evento(dre_id="100000", ue_id="900001"), USUARIO
+        )
+
+        self.montar.assert_called_once_with(1, "900001")
+
+    def test_envia_ao_motor_o_evento_com_os_dados_do_tipo(self) -> None:
+        """O evento do motor leva tipo, letivo, datas e escopo."""
+        self.servico.criar(
+            _dados_evento(dre_id="100000", ue_id="900001"), USUARIO
+        )
+
+        evento, calendario, confirmada = self.validar.call_args.args
+        self.assertEqual(
+            evento,
+            EventoDominio(
+                id=None,
+                tipo_codigo=CodigoTipoEvento.ORGANIZACAO_ESCOLAR,
+                tipo_letivo=2,
+                tipo_local_ocorrencia=LocalOcorrencia.TODOS,
+                letivo=2,
+                inicio=date(2026, 3, 10),
+                fim=date(2026, 3, 10),
+                dre_codigo="100000",
+                ue_codigo="900001",
+            ),
+        )
+        self.assertIs(calendario, self.calendario)
+        self.assertFalse(confirmada)
+
+    def test_exige_aprovacao_grava_aguardando(self) -> None:
+        """Quando o motor pede aprovação, o status é aguardando."""
+        self.aprovacao.return_value = True
+
+        self.servico.criar(_dados_evento(), USUARIO)
+
+        gravado = self.repositorio.inserir.call_args.args[0]
+        self.assertEqual(gravado["status"], StatusEvento.AGUARDANDO_APROVACAO)
+
+    def test_tipo_de_data_unica_ignora_data_final_informada(self) -> None:
+        """No tipo de data única a data final é a inicial."""
+        self.servico.criar(_dados_evento(data_fim=date(2026, 3, 20)), USUARIO)
+
+        gravado = self.repositorio.inserir.call_args.args[0]
+        self.assertEqual(gravado["data_fim"], date(2026, 3, 10))
+
+    def test_tipo_de_inicio_e_fim_mantem_a_data_final(self) -> None:
+        """No tipo de início e fim a data final informada é gravada."""
+        self.repositorio_tipo.obter_por_id.return_value = _tipo(
+            tipo_data=TipoData.INICIO_FIM
+        )
+
+        self.servico.criar(_dados_evento(data_fim=date(2026, 3, 20)), USUARIO)
+
+        gravado = self.repositorio.inserir.call_args.args[0]
+        self.assertEqual(gravado["data_fim"], date(2026, 3, 20))
+
+    def test_letivo_informado_vale_para_tipo_nao_informativo(self) -> None:
+        """O letivo do payload é gravado, como texto."""
+        self.repositorio_tipo.obter_por_id.return_value = _tipo(letivo=3)
+
+        self.servico.criar(_dados_evento(letivo=1), USUARIO)
+
+        self.assertEqual(
+            self.repositorio.inserir.call_args.args[0]["letivo"], "1"
+        )
+
+    def test_letivo_do_tipo_quando_nao_informado(self) -> None:
+        """Sem letivo no payload vale o do tipo."""
+        self.repositorio_tipo.obter_por_id.return_value = _tipo(letivo=3)
+
+        self.servico.criar(_dados_evento(), USUARIO)
+
+        self.assertEqual(
+            self.repositorio.inserir.call_args.args[0]["letivo"], "3"
+        )
+
+    def test_tipo_informativo_grava_o_letivo_do_tipo(self) -> None:
+        """O letivo informado é ignorado nos tipos informativos."""
+        self.repositorio_tipo.obter_por_id.return_value = _tipo(letivo=4)
+
+        self.servico.criar(_dados_evento(letivo=1), USUARIO)
+
+        self.assertEqual(
+            self.repositorio.inserir.call_args.args[0]["letivo"], "4"
+        )
+
+    def test_regras_proprias_recusam_antes_do_motor(self) -> None:
+        """Violação das regras próprias vira erro e nada é gravado."""
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.criar(_dados_evento(nome=""), USUARIO)
+
+        self.assertEqual(ctx.exception.codigo, CodigoErroEvento.VALIDACAO)
+        self.assertEqual(
+            [d.codigo for d in ctx.exception.detalhes],
+            [CodigoErroEvento.CAMPO_OBRIGATORIO],
+        )
+        self.montar.assert_not_called()
+        self.repositorio.inserir.assert_not_called()
+
+    def test_sem_tipo_informado_nao_busca_o_tipo(self) -> None:
+        """Tipo ausente é erro de campo obrigatório, sem consultar o banco."""
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.criar(_dados_evento(tipo_evento_id=None), USUARIO)
+
+        self.assertEqual(ctx.exception.codigo, CodigoErroEvento.VALIDACAO)
+        self.repositorio_tipo.obter_por_id.assert_not_called()
+
+    def test_tipo_inexistente(self) -> None:
+        """Tipo que não existe levanta erro próprio."""
+        self.repositorio_tipo.obter_por_id.side_effect = ObjectDoesNotExist
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.criar(_dados_evento(), USUARIO)
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.TIPO_EVENTO_NAO_ENCONTRADO
+        )
+        self.assertEqual(
+            ctx.exception.mensagem, "O tipo de evento informado não existe."
+        )
+
+    def test_violacao_do_motor_vira_validacao(self) -> None:
+        """Violações do motor chegam como detalhes do erro."""
+        violacao = Violacao(CodigoViolacao.FERIADO_SEM_LIBERACAO, "Feriado.")
+        self.validar.return_value = [violacao]
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.criar(_dados_evento(), USUARIO)
+
+        self.assertEqual(ctx.exception.codigo, CodigoErroEvento.VALIDACAO)
+        self.assertEqual(ctx.exception.detalhes, [violacao])
+        self.repositorio.inserir.assert_not_called()
+
+    def test_liberacao_fora_do_periodo_pede_confirmacao(self) -> None:
+        """Só a liberação fora do período pede confirmação da data."""
+        self.validar.return_value = [
+            Violacao(CodigoViolacao.LIBERACAO_FORA_DO_PERIODO, "Confirme.")
+        ]
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.criar(_dados_evento(), USUARIO)
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.CONFIRMACAO_NECESSARIA
+        )
+
+    def test_liberacao_com_outra_violacao_e_validacao(self) -> None:
+        """Com outra violação junto, o erro é de validação."""
+        self.validar.return_value = [
+            Violacao(CodigoViolacao.LIBERACAO_FORA_DO_PERIODO, "Confirme."),
+            Violacao(CodigoViolacao.FORA_DO_BIMESTRE, "Fora."),
+        ]
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.criar(_dados_evento(), USUARIO)
+
+        self.assertEqual(ctx.exception.codigo, CodigoErroEvento.VALIDACAO)
+
+    def test_data_confirmada_chega_ao_motor(self) -> None:
+        """A confirmação do usuário é repassada ao motor."""
+        self.servico.criar(_dados_evento(data_confirmada=True), USUARIO)
+
+        self.assertTrue(self.validar.call_args.args[2])
+
+
+def _serie(**alteracoes: Any) -> dict[str, Any]:
+    """Monta o pedido de repetição às terças-feiras."""
+    pedido = {
+        "data_inicio": date(2026, 3, 10),
+        "data_fim": date(2026, 3, 24),
+        "padrao": 1,
+        "padrao_recorrencia_mensal": None,
+        "dia_de_ocorrencia": None,
+        "dias_da_semana": [2],
+        "repete_a_cada": 1,
+    }
+    pedido.update(alteracoes)
+    return pedido
+
+
+class SerieTest(ServicoEventoTestCase):
+    """Confere a repetição do evento no cadastro."""
+
+    def _datas_gravadas(self) -> list[date]:
+        """Datas de início dos eventos gravados, na ordem."""
+        return [
+            chamada.args[0]["data_inicio"]
+            for chamada in self.repositorio.inserir.call_args_list
+        ]
+
+    def test_cria_as_ocorrencias_ligadas_ao_primeiro_evento(self) -> None:
+        """Cada data da série vira um evento filho do original."""
+        resultado = self.servico.criar(
+            _dados_evento(recorrencia_eventos=_serie()), USUARIO
+        )
+
+        self.assertEqual(
+            resultado,
+            [
+                {"mensagem": MENSAGEM_EVENTO_CADASTRADO, "sucesso": True},
+                {
+                    "mensagem": "2 evento(s) recorrente(s) cadastrado(s).",
+                    "sucesso": True,
+                },
+            ],
+        )
+        self.assertEqual(
+            self._datas_gravadas(),
+            [date(2026, 3, 10), date(2026, 3, 17), date(2026, 3, 24)],
+        )
+        pais = [
+            chamada.args[0]["evento_pai_id"]
+            for chamada in self.repositorio.inserir.call_args_list
+        ]
+        self.assertEqual(pais, [None, 7, 7])
+
+    def test_data_recusada_e_pulada_e_informada(self) -> None:
+        """Uma data inválida não impede as outras."""
+        violacao = Violacao(CodigoViolacao.FERIADO_SEM_LIBERACAO, "Feriado.")
+        self.validar.side_effect = [[], [violacao], []]
+
+        resultado = self.servico.criar(
+            _dados_evento(recorrencia_eventos=_serie()), USUARIO
+        )
+
+        self.assertEqual(
+            resultado[1:],
+            [
+                {
+                    "mensagem": "1 evento(s) recorrente(s) cadastrado(s).",
+                    "sucesso": True,
+                },
+                {"mensagem": "17/03/2026 - Feriado.", "sucesso": False},
+            ],
+        )
+        self.assertEqual(
+            self._datas_gravadas(), [date(2026, 3, 10), date(2026, 3, 24)]
+        )
+
+    def test_data_recusada_pelas_regras_do_evento(self) -> None:
+        """A recusa sem violações do motor usa a mensagem do erro."""
+        self.validar.side_effect = [
+            [],
+            [Violacao(CodigoViolacao.FERIADO_SEM_LIBERACAO, "Feriado.")] * 2,
+            [],
+        ]
+
+        resultado = self.servico.criar(
+            _dados_evento(recorrencia_eventos=_serie()), USUARIO
+        )
+
+        self.assertEqual(resultado[2]["mensagem"], "17/03/2026 - Feriado.")
+
+    def test_ocorrencia_nao_herda_a_confirmacao_da_data(self) -> None:
+        """Cada data da série é validada sem a confirmação do original."""
+        self.servico.criar(
+            _dados_evento(data_confirmada=True, recorrencia_eventos=_serie()),
+            USUARIO,
+        )
+
+        confirmacoes = [
+            chamada.args[2] for chamada in self.validar.call_args_list
+        ]
+        self.assertEqual(confirmacoes, [True, False, False])
+
+    def test_sem_data_final_vai_ate_o_fim_do_ultimo_bimestre(self) -> None:
+        """Sem término informado, usa o último dia do último bimestre."""
+        self.servico.criar(
+            _dados_evento(recorrencia_eventos=_serie(data_fim=None)), USUARIO
+        )
+
+        datas = self._datas_gravadas()
+        self.assertEqual(datas[-1], date(2026, 4, 28))
+        self.assertEqual(len(datas), 8)
+
+    def test_sem_bimestres_e_sem_data_final_e_recusado(self) -> None:
+        """Sem período escolar não há como limitar a série."""
+        self.montar.return_value = replace(self.calendario, bimestres=())
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.criar(
+                _dados_evento(recorrencia_eventos=_serie(data_fim=None)),
+                USUARIO,
+            )
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.RECORRENCIA_INVALIDA
+        )
+        self.repositorio.inserir.assert_not_called()
+
+    def test_evento_com_periodo_nao_se_repete(self) -> None:
+        """Só evento de data única pode se repetir."""
+        self.repositorio_tipo.obter_por_id.return_value = _tipo(
+            tipo_data=TipoData.INICIO_FIM
+        )
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.criar(
+                _dados_evento(
+                    data_fim=date(2026, 3, 12),
+                    recorrencia_eventos=_serie(),
+                ),
+                USUARIO,
+            )
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.RECORRENCIA_INVALIDA
+        )
+        self.repositorio.inserir.assert_not_called()
+
+    def test_regra_invalida_desfaz_o_cadastro(self) -> None:
+        """Uma repetição mal formada recusa o pedido todo."""
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.criar(
+                _dados_evento(recorrencia_eventos=_serie(dias_da_semana=[])),
+                USUARIO,
+            )
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.RECORRENCIA_INVALIDA
+        )
+        self.repositorio.inserir.assert_not_called()
+
+    def test_repeticao_mensal_no_dia(self) -> None:
+        """O padrão mensal chega à regra com o dia pedido."""
+        pedido = _serie(
+            data_fim=date(2026, 4, 30),
+            padrao=2,
+            padrao_recorrencia_mensal=0,
+            dia_de_ocorrencia=15,
+            dias_da_semana=[],
+        )
+
+        self.servico.criar(_dados_evento(recorrencia_eventos=pedido), USUARIO)
+
+        self.assertEqual(
+            self._datas_gravadas(),
+            [date(2026, 3, 10), date(2026, 3, 15), date(2026, 4, 15)],
+        )
+
+    def test_so_o_original_quando_nenhuma_data_sobra(self) -> None:
+        """Série só com a data do original não cria novos eventos."""
+        pedido = _serie(data_fim=date(2026, 3, 10))
+
+        resultado = self.servico.criar(
+            _dados_evento(recorrencia_eventos=pedido), USUARIO
+        )
+
+        self.assertEqual(
+            resultado[1]["mensagem"],
+            "0 evento(s) recorrente(s) cadastrado(s).",
+        )
+        self.assertEqual(self.repositorio.inserir.call_count, 1)
+
+
+class CopiaTest(ServicoEventoTestCase):
+    """Confere a cópia do evento para outros calendários."""
+
+    def _destinos(self) -> list[dict[str, Any]]:
+        """Dois calendários de destino."""
+        return [
+            {"tipo_calendario_id": 2, "nome_calendario": "Calendario Dois"},
+            {"tipo_calendario_id": 3, "nome_calendario": "Calendario Tres"},
+        ]
+
+    def test_copia_para_cada_destino(self) -> None:
+        """Grava uma cópia em cada calendário e avisa cada escopo."""
+        resultado = self.servico.criar(
+            _dados_evento(tipos_calendario_para_copiar=self._destinos()),
+            USUARIO,
+        )
+
+        self.assertEqual(
+            resultado[1:],
+            [
+                {
+                    "mensagem": "Evento copiado para o calendário "
+                    "'Calendario Dois'.",
+                    "sucesso": True,
+                },
+                {
+                    "mensagem": "Evento copiado para o calendário "
+                    "'Calendario Tres'.",
+                    "sucesso": True,
+                },
+            ],
+        )
+        calendarios = [
+            chamada.args[0]["tipo_calendario_id"]
+            for chamada in self.repositorio.inserir.call_args_list
+        ]
+        self.assertEqual(calendarios, [1, 2, 3])
+
+    def test_destino_recusado_nao_impede_os_outros(self) -> None:
+        """A recusa de um calendário é informada e os demais seguem."""
+        violacao = Violacao(
+            CodigoViolacao.FORA_DO_BIMESTRE, "Fora do bimestre."
+        )
+        self.validar.side_effect = [[], [violacao], []]
+
+        resultado = self.servico.criar(
+            _dados_evento(tipos_calendario_para_copiar=self._destinos()),
+            USUARIO,
+        )
+
+        self.assertEqual(
+            resultado[1],
+            {
+                "mensagem": "Erro ao copiar para o calendário "
+                "'Calendario Dois'. Fora do bimestre.",
+                "sucesso": False,
+            },
+        )
+        self.assertTrue(resultado[2]["sucesso"])
+        self.assertEqual(self.repositorio.inserir.call_count, 2)
+
+    def test_copia_nao_herda_a_confirmacao_da_data(self) -> None:
+        """Cada destino é validado sem a confirmação do original."""
+        self.servico.criar(
+            _dados_evento(
+                data_confirmada=True,
+                tipos_calendario_para_copiar=self._destinos()[:1],
+            ),
+            USUARIO,
+        )
+
+        confirmacoes = [
+            chamada.args[2] for chamada in self.validar.call_args_list
+        ]
+        self.assertEqual(confirmacoes, [True, False])
+
+    def test_falha_no_original_nao_copia(self) -> None:
+        """Se o original é recusado, nenhuma cópia é feita."""
+        with self.assertRaises(ErroDominio):
+            self.servico.criar(
+                _dados_evento(
+                    nome="", tipos_calendario_para_copiar=self._destinos()
+                ),
+                USUARIO,
+            )
+
+        self.repositorio.inserir.assert_not_called()
+
+
+class AlterarTest(ServicoEventoTestCase):
+    """Confere a alteração de eventos."""
+
+    def setUp(self) -> None:
+        """Faz o repositório devolver um evento da UE."""
+        super().setUp()
+        self.repositorio.obter_por_uuid.return_value = {
+            "id": 7,
+            "tipo_calendario_id": 1,
+            "ue_id": "900001",
+        }
+
+    def test_sem_usuario_grava_o_sistema(self) -> None:
+        """Sem usuário informado, a auditoria registra o sistema."""
+        self.servico.alterar(CODIGO_EVENTO, _dados_evento())
+
+        usuario = self.repositorio.atualizar.call_args.args[2]
+        self.assertEqual(usuario, SISTEMA)
+
+    def test_altera_e_avisa_os_dois_escopos(self) -> None:
+        """Grava as mudanças e informa o calendário de antes e o de depois."""
+        resultado = self.servico.alterar(
+            CODIGO_EVENTO,
+            _dados_evento(dre_id="100000", ue_id="900002"),
+            USUARIO,
+        )
+
+        self.assertEqual(
+            resultado,
+            [{"mensagem": MENSAGEM_EVENTO_ALTERADO, "sucesso": True}],
+        )
+        identificador, gravado, usuario = (
+            self.repositorio.atualizar.call_args.args
+        )
+        self.assertEqual(identificador, 7)
+        self.assertEqual(gravado["ue_id"], "900002")
+        self.assertEqual(gravado["status"], StatusEvento.APROVADO)
+        self.assertEqual(usuario, USUARIO)
+
+    def test_evento_em_aprovacao_nao_pode_ser_alterado(self) -> None:
+        """Evento aguardando aprovação é recusado e nada é gravado."""
+        self.repositorio.obter_por_uuid.return_value = {
+            "id": 7,
+            "tipo_calendario_id": 1,
+            "ue_id": None,
+            "status": StatusEvento.AGUARDANDO_APROVACAO,
+        }
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO
+        )
+        self.repositorio.atualizar.assert_not_called()
+
+    def test_evento_de_tipo_somente_leitura_nao_pode_ser_alterado(
+        self,
+    ) -> None:
+        """Tipo somente leitura impede a alteração do evento."""
+        self.repositorio.obter_por_uuid.return_value = {
+            "id": 7,
+            "tipo_evento_id": 20,
+            "tipo_calendario_id": 1,
+            "ue_id": None,
+            "status": StatusEvento.APROVADO,
+        }
+        self.repositorio_tipo.obter_por_id.return_value = _tipo(
+            somente_leitura=True
+        )
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO
+        )
+        self.repositorio.atualizar.assert_not_called()
+
+    def test_altera_evento_aprovado_de_tipo_comum(self) -> None:
+        """Evento aprovado, de tipo editável, é alterado."""
+        self.repositorio.obter_por_uuid.return_value = {
+            "id": 7,
+            "tipo_evento_id": 20,
+            "tipo_calendario_id": 1,
+            "ue_id": None,
+            "status": StatusEvento.APROVADO,
+        }
+        self.repositorio_tipo.obter_por_id.return_value = _tipo(
+            somente_leitura=False
+        )
+
+        self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
+
+        self.repositorio.atualizar.assert_called_once()
+
+    def test_evento_inexistente(self) -> None:
+        """Evento que não existe levanta erro e nada é gravado."""
+        self.repositorio.obter_por_uuid.side_effect = ObjectDoesNotExist
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_ENCONTRADO
+        )
+        self.repositorio.atualizar.assert_not_called()
+
+    def test_o_proprio_evento_sai_do_calendario_validado(self) -> None:
+        """O evento alterado não é validado contra ele mesmo."""
+        proprio = _evento_do_motor(7)
+        outro = _evento_do_motor(8)
+        self.montar.return_value = _calendario(proprio, outro)
+
+        self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
+
+        evento, calendario, _ = self.validar.call_args.args
+        self.assertEqual(evento.id, 7)
+        self.assertEqual(calendario.eventos, (outro,))
+
+    def test_violacao_do_motor_nao_grava(self) -> None:
+        """Se o motor recusa, o evento não é alterado."""
+        self.validar.return_value = [
+            Violacao(CodigoViolacao.DATA_TRAVADA_PELA_SME, "Travada.")
+        ]
+
+        with self.assertRaises(ErroDominio):
+            self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
+
+        self.repositorio.atualizar.assert_not_called()
+
+
+class AlterarSerieTest(ServicoEventoTestCase):
+    """Confere a alteração da série de um evento."""
+
+    def setUp(self) -> None:
+        """Faz o repositório devolver uma filha de série com duas seguintes."""
+        super().setUp()
+        self.repositorio.obter_por_uuid.return_value = {
+            "id": 7,
+            "evento_pai_id": 5,
+            "tipo_calendario_id": 1,
+            "ue_id": None,
+        }
+        self.repositorio.listar_ids_da_serie.return_value = [8, 9]
+
+    def test_repassa_a_alteracao_as_seguintes(self) -> None:
+        """Os eventos seguintes recebem os campos comuns, sem as datas."""
+        resultado = self.servico.alterar(
+            CODIGO_EVENTO,
+            _dados_evento(
+                nome="Novo nome", alterar_a_recorrencia_completa=True
+            ),
+            USUARIO,
+        )
+
+        self.assertEqual(
+            resultado,
+            [
+                {"mensagem": MENSAGEM_EVENTO_ALTERADO, "sucesso": True},
+                {
+                    "mensagem": "2 evento(s) da série alterado(s).",
+                    "sucesso": True,
+                },
+            ],
+        )
+        self.repositorio.listar_ids_da_serie.assert_called_once_with(
+            5, 7, date(2026, 3, 10)
+        )
+        chamadas = self.repositorio.atualizar.call_args_list
+        self.assertEqual([c.args[0] for c in chamadas], [7, 8, 9])
+        repassado = chamadas[1].args[1]
+        self.assertEqual(repassado["nome"], "Novo nome")
+        self.assertNotIn("data_inicio", repassado)
+        self.assertNotIn("status", repassado)
+        self.assertEqual(chamadas[2].args[2], USUARIO)
+
+    def test_sem_o_pedido_so_o_evento_e_alterado(self) -> None:
+        """Sem confirmar a série, as seguintes ficam como estão."""
+        self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
+
+        self.repositorio.listar_ids_da_serie.assert_not_called()
+        self.assertEqual(self.repositorio.atualizar.call_count, 1)
+
+    def test_evento_fora_de_serie_nao_repassa(self) -> None:
+        """Evento sem pai não tem série a alterar."""
+        self.repositorio.obter_por_uuid.return_value = {
+            "id": 7,
+            "evento_pai_id": None,
+            "tipo_calendario_id": 1,
+            "ue_id": None,
+        }
+
+        resultado = self.servico.alterar(
+            CODIGO_EVENTO,
+            _dados_evento(alterar_a_recorrencia_completa=True),
+            USUARIO,
+        )
+
+        self.assertEqual(len(resultado), 1)
+        self.repositorio.listar_ids_da_serie.assert_not_called()
+
+
+class ExcluirTest(ServicoEventoTestCase):
+    """Confere a exclusão de eventos."""
+
+    def test_sem_usuario_exclui_como_sistema(self) -> None:
+        """Sem usuário informado, a auditoria registra o sistema."""
+        self.repositorio.listar_por_uuids.return_value = [
+            {"id": 1, "tipo_calendario_id": 1, "ue_id": None}
+        ]
+        self.repositorio.excluir.return_value = 1
+
+        self.servico.excluir([UUID("00000000-0000-0000-0000-000000000001")])
+
+        self.repositorio.excluir.assert_called_once_with([1], SISTEMA)
+
+    def test_exclui_os_eventos_encontrados(self) -> None:
+        """Exclui todos os eventos ativos encontrados pelos códigos UUID."""
+        self.repositorio.listar_por_uuids.return_value = [
+            {"id": 1, "tipo_calendario_id": 1, "ue_id": None},
+            {"id": 2, "tipo_calendario_id": 1, "ue_id": "900001"},
+            {"id": 3, "tipo_calendario_id": 1, "ue_id": "900001"},
+        ]
+        self.repositorio.excluir.return_value = 3
+
+        quantidade = self.servico.excluir(
+            [UUID("00000000-0000-0000-0000-000000000001")], USUARIO
+        )
+
+        self.assertEqual(quantidade, 3)
+        self.repositorio.excluir.assert_called_once_with([1, 2, 3], USUARIO)
+
+    def test_nenhum_evento_encontrado(self) -> None:
+        """Sem nenhum evento ativo, levanta erro e nada é excluído."""
+        self.repositorio.listar_por_uuids.return_value = []
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.excluir(
+                [UUID("00000000-0000-0000-0000-000000000001")], USUARIO
+            )
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_ENCONTRADO
+        )
+        self.repositorio.excluir.assert_not_called()
+
+
+def _evento_do_motor(identificador: int) -> EventoDominio:
+    """Monta um evento do motor, não letivo e da SME."""
+    return EventoDominio(
+        id=identificador,
+        tipo_codigo=CodigoTipoEvento.ORGANIZACAO_ESCOLAR,
+        tipo_letivo=2,
+        tipo_local_ocorrencia=LocalOcorrencia.TODOS,
+        letivo=2,
+        inicio=date(2026, 3, 1),
+        fim=date(2026, 3, 1),
+        dre_codigo=None,
+        ue_codigo=None,
+    )
+
+
+class ComMotorRealTest(TestCase):
+    """Confere o fluxo com as validações reais do motor."""
+
+    def setUp(self) -> None:
+        """Prepara o serviço com repositórios falsos e calendário simples."""
+        self.repositorio = MagicMock()
+        self.repositorio_tipo = MagicMock()
+        self.repositorio_tipo.obter_por_id.return_value = _tipo()
+        self.servico = ServicoEvento(self.repositorio, self.repositorio_tipo)
+
+    def _executar(self, dados: dict[str, Any]) -> list[dict[str, object]]:
+        """Cadastra o evento com o calendário simples."""
+        with patch(f"{MOTOR}.montar_calendario", return_value=_calendario()):
+            return self.servico.criar(dados, USUARIO)
+
+    def test_evento_dentro_do_bimestre_e_aceito(self) -> None:
+        """Evento não letivo no bimestre passa e fica aprovado."""
+        self._executar(_dados_evento())
+
+        gravado = self.repositorio.inserir.call_args.args[0]
+        self.assertEqual(gravado["status"], StatusEvento.APROVADO)
+
+    def test_evento_letivo_fora_do_bimestre_e_recusado(self) -> None:
+        """Evento letivo fora do bimestre é recusado pelo motor."""
+        self.repositorio_tipo.obter_por_id.return_value = _tipo(letivo=1)
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self._executar(_dados_evento(data_inicio=date(2026, 8, 3)))
+
+        self.assertEqual(ctx.exception.codigo, CodigoErroEvento.VALIDACAO)
+        self.assertIn(
+            CodigoViolacao.FORA_DO_BIMESTRE,
+            [d.codigo for d in ctx.exception.detalhes],
+        )
+
+
+UUID_TIPO = UUID("e7412d9c-e17d-481a-9726-c1a531f42a3f")
+UUID_OUTRO = UUID("a7412d9c-e17d-481a-9726-c1a531f42a3f")
+
+
+def _dados(**alteracoes: object) -> dict[str, object]:
+    """Monta o payload de cadastro de um tipo de evento."""
+    dados: dict[str, object] = {
+        "descricao": "Reunião",
+        "local_ocorrencia": 1,
+        "letivo": 1,
+        "concomitancia": True,
+        "tipo_data": 1,
+        "dependencia": False,
+        "ativo": True,
+    }
+    dados.update(alteracoes)
+    return dados
+
+
+def _registro(**alteracoes: object) -> dict[str, object]:
+    """Monta um tipo de evento no formato devolvido pelo repositório."""
+    dados: dict[str, object] = {
+        **_dados(),
+        "codigo_uuid": UUID_TIPO,
+        "possui_eventos": False,
+    }
+    dados.update(alteracoes)
+    return dados
+
+
+class ServicoTestCase(SimpleTestCase):
+    """Base com o repositório isolado."""
+
+    def setUp(self) -> None:
+        """Cria o service com o repositório simulado."""
+        self.repositorio = create_autospec(
+            RepositorioTipoEvento, instance=True
+        )
+        self.servico = ServicoTipoEvento(self.repositorio)
+        self.usuario = UsuarioAuditoria(nome="Maria", rf="1234567")
+
+    def afirmar_erro(
+        self,
+        codigo: str,
+        chamada: Callable[..., object],
+        *args: object,
+        **kwargs: object,
+    ) -> None:
+        """Confirma que a chamada lança TipoEventoError com o código."""
+        with self.assertRaises(TipoEventoError) as contexto:
+            chamada(*args, **kwargs)
+        self.assertEqual(contexto.exception.codigo, codigo)
+
+
+class TestConstrutor(SimpleTestCase):
+    """Valida as dependências padrão do service."""
+
+    def test_cria_dependencias_padrao(self) -> None:
+        """Instancia repositório e validador quando não informados."""
+        servico = ServicoTipoEvento()
+
+        self.assertIsInstance(servico.repositorio, RepositorioTipoEvento)
+        self.assertIsNotNone(servico.validador)
+
+
+class TestListar(ServicoTestCase):
+    """Valida a listagem de tipos de evento."""
+
+    def test_repassa_paginacao_padrao_sem_filtros(self) -> None:
+        """Consulta o repositório com filtros vazios."""
+        self.servico.listar()
+
+        self.repositorio.listar_com_filtros.assert_called_once_with(
+            pagina_atual=PAGINA_PADRAO_PAGINACAO,
+            tamanho_pagina=QUANTIDADE_REGISTROS_PADRAO,
+            filtros={},
+        )
+
+    def test_devolve_resposta_do_repositorio(self) -> None:
+        """Retorna a página sem transformá-la."""
+        pagina = {
+            "itens": [],
+            "tamanho_pagina": 10,
+            "total_itens": 0,
+            "pagina_atual": 0,
+        }
+        self.repositorio.listar_com_filtros.return_value = pagina
+
+        self.assertEqual(self.servico.listar(0, 10), pagina)
+
+    def test_normaliza_descricao_e_monta_filtros(self) -> None:
+        """Remove espaços extras e inclui os filtros informados."""
+        self.servico.listar(
+            2,
+            5,
+            {
+                "descricao__icontains": "  reunião   pedagógica ",
+                "local_ocorrencia": 3,
+                "letivo": 2,
+            },
+        )
+
+        self.repositorio.listar_com_filtros.assert_called_once_with(
+            pagina_atual=2,
+            tamanho_pagina=5,
+            filtros={
+                "descricao__icontains": "reunião pedagógica",
+                "local_ocorrencia": 3,
+                "letivo": 2,
+            },
+        )
+
+    def test_descricao_so_com_espacos_nao_filtra(self) -> None:
+        """Ignora descrição vazia após a normalização."""
+        self.servico.listar(filtros={"descricao__icontains": "   "})
+
+        self.assertEqual(
+            self.repositorio.listar_com_filtros.call_args.kwargs["filtros"],
+            {},
+        )
+
+    def test_pagina_invalida(self) -> None:
+        """Recusa página negativa sem consultar o repositório."""
+        self.afirmar_erro(
+            CODIGO_TIPO_EVENTO_PAGINA_INVALIDA,
+            self.servico.listar,
+            pagina_atual=-1,
+        )
+        self.repositorio.listar_com_filtros.assert_not_called()
+
+    def test_tamanho_pagina_invalido(self) -> None:
+        """Recusa tamanho de página zero."""
+        self.afirmar_erro(
+            CODIGO_TIPO_EVENTO_TAMANHO_PAGINA_INVALIDA,
+            self.servico.listar,
+            tamanho_pagina=0,
+        )
+
+    def test_filtros_invalidos(self) -> None:
+        """Valida local de ocorrência e letivo informados."""
+        self.afirmar_erro(
+            CODIGO_TIPO_EVENTO_LOCAL_OCORRENCIA_INVALIDO,
+            self.servico.listar,
+            filtros={"local_ocorrencia": 99},
+        )
+        self.afirmar_erro(
+            CODIGO_TIPO_EVENTO_LETIVO_INVALIDO,
+            self.servico.listar,
+            filtros={"letivo": 99},
+        )
+
+
+class TestInserir(ServicoTestCase):
+    """Valida o cadastro de tipos de evento."""
+
+    def setUp(self) -> None:
+        """Configura retornos padrão do repositório."""
+        super().setUp()
+        self.repositorio.existe_com_descricao.return_value = False
+        self.repositorio.inserir_devolve_por_uuid.return_value = _registro()
+
+    def test_insere_normalizando_descricao(self) -> None:
+        """Persiste os dados validados com a descrição normalizada."""
+        resultado = self.servico.inserir(
+            _dados(descricao="  Reunião   Pedagógica "), self.usuario
+        )
+
+        self.assertEqual(resultado, _registro())
+        self.repositorio.existe_com_descricao.assert_called_once_with(
+            "Reunião Pedagógica"
+        )
+        dados = self.repositorio.inserir_devolve_por_uuid.call_args.kwargs[
+            "dados"
+        ]
+        self.assertEqual(
+            dados,
+            {
+                "descricao": "Reunião Pedagógica",
+                "local_ocorrencia": 1,
+                "letivo": 1,
+                "concomitancia": True,
+                "tipo_data": 1,
+                "dependencia": False,
+                "ativo": True,
+                "codigo": 0,
+            },
+        )
+        self.assertEqual(
+            self.repositorio.inserir_devolve_por_uuid.call_args.kwargs[
+                "usuario"
+            ],
+            self.usuario,
+        )
+
+    def test_usa_sistema_como_usuario_padrao(self) -> None:
+        """Atribui a autoria ao sistema por padrão."""
+        self.servico.inserir(_dados())
+
+        self.assertIs(
+            self.repositorio.inserir_devolve_por_uuid.call_args.kwargs[
+                "usuario"
+            ],
+            SISTEMA,
+        )
+
+    def test_descricao_duplicada(self) -> None:
+        """Recusa descrição já existente sem persistir."""
+        self.repositorio.existe_com_descricao.return_value = True
+
+        self.afirmar_erro(
+            CODIGO_TIPO_EVENTO_DESCRICAO_DUPLICADA,
+            self.servico.inserir,
+            _dados(),
+        )
+        self.repositorio.inserir_devolve_por_uuid.assert_not_called()
+
+    def test_campos_invalidos(self) -> None:
+        """Recusa valores fora dos domínios permitidos."""
+        casos = {
+            CODIGO_TIPO_EVENTO_LOCAL_OCORRENCIA_INVALIDO: {
+                "local_ocorrencia": 99
+            },
+            CODIGO_TIPO_EVENTO_LETIVO_INVALIDO: {"letivo": 99},
+            CODIGO_TIPO_EVENTO_TIPO_DATA_INVALIDO: {"tipo_data": 99},
+        }
+        for codigo, alteracao in casos.items():
+            with self.subTest(codigo=codigo):
+                self.afirmar_erro(
+                    codigo, self.servico.inserir, _dados(**alteracao)
+                )
+        self.repositorio.inserir_devolve_por_uuid.assert_not_called()
+
+    def test_campos_obrigatorios_ausentes(self) -> None:
+        """Exige local de ocorrência, letivo e tipo de data."""
+        for campo in ("local_ocorrencia", "letivo", "tipo_data"):
+            with self.subTest(campo=campo):
+                dados = _dados()
+                del dados[campo]
+                self.afirmar_erro(
+                    CODIGO_TIPO_EVENTO_CAMPO_OBRIGATORIO,
+                    self.servico.inserir,
+                    dados,
+                )
+
+    def test_descricao_vazia_ou_em_branco(self) -> None:
+        """Recusa descrição sem conteúdo após a normalização."""
+        for descricao in ("", "    "):
+            with (
+                self.subTest(descricao=descricao),
+                self.assertRaises(TipoEventoError),
+            ):
+                self.servico.inserir(_dados(descricao=descricao))
+
+
+class TestObterPorCodigoUuid(ServicoTestCase):
+    """Valida a consulta por UUID."""
+
+    def test_obtem_registro(self) -> None:
+        """Devolve o registro do repositório."""
+        self.repositorio.obter_por_uuid.return_value = _registro()
+
+        resultado = self.servico.obter_por_codigo_uuid(str(UUID_TIPO))
+
+        self.assertEqual(resultado, _registro())
+        self.repositorio.obter_por_uuid.assert_called_once_with(
+            codigo_uuid=UUID_TIPO
+        )
+
+    def test_uuid_invalido(self) -> None:
+        """Recusa UUID malformado sem consultar o repositório."""
+        self.afirmar_erro(
+            CODIGO_TIPO_EVENTO_CODIGO_UUID_INVALIDO,
+            self.servico.obter_por_codigo_uuid,
+            "nao-e-uuid",
+        )
+        self.repositorio.obter_por_uuid.assert_not_called()
+
+    def test_nao_encontrado(self) -> None:
+        """Traduz a ausência do registro em erro de domínio."""
+        self.repositorio.obter_por_uuid.side_effect = ObjectDoesNotExist
+
+        self.afirmar_erro(
+            CODIGO_TIPO_EVENTO_NAO_ENCONTRADO,
+            self.servico.obter_por_codigo_uuid,
+            UUID_TIPO,
+        )
+
+    def test_repropaga_erro_original_quando_validador_nao_lanca(self) -> None:
+        """Re-lança ObjectDoesNotExist se o validador não interromper."""
+        validador = create_autospec(ValidadorTipoEvento, instance=True)
+        validador.validar_codigos_uuid.return_value = [UUID_TIPO]
+        servico = ServicoTipoEvento(self.repositorio, validador)
+        self.repositorio.obter_por_uuid.side_effect = ObjectDoesNotExist
+
+        with self.assertRaises(ObjectDoesNotExist):
+            servico.obter_por_codigo_uuid(UUID_TIPO)
+
+        validador.mensagem_evento_nao_encontrado.assert_called_once_with(
+            existente=False
+        )
+
+
+class TestAtualizar(ServicoTestCase):
+    """Valida a atualização de tipos de evento."""
+
+    def setUp(self) -> None:
+        """Configura o registro atual e a ausência de duplicidade."""
+        super().setUp()
+        self.repositorio.obter_por_uuid.return_value = _registro(
+            descricao="Antiga"
+        )
+        self.repositorio.existe_com_descricao.return_value = False
+
+    def test_atualiza_e_ignora_proprio_registro_na_duplicidade(self) -> None:
+        """Persiste a alteração desconsiderando o próprio UUID."""
+        dados = _dados(descricao="  Nova   descrição ")
+
+        self.servico.atualizar(UUID_TIPO, dados, self.usuario)
+
+        self.repositorio.existe_com_descricao.assert_called_once_with(
+            "Nova descrição", UUID_TIPO
+        )
+        self.repositorio.atualizar_por_uuid.assert_called_once_with(
+            codigo_uuid=UUID_TIPO, dados=dados, usuario=self.usuario
+        )
+
+    def test_devolve_registro_anterior(self) -> None:
+        """Retorna o registro lido antes da alteração."""
+        resultado = self.servico.atualizar(UUID_TIPO, _dados())
+
+        self.assertEqual(resultado, _registro(descricao="Antiga"))
+
+    def test_nao_encontrado(self) -> None:
+        """Não altera quando o tipo não existe."""
+        self.repositorio.obter_por_uuid.side_effect = ObjectDoesNotExist
+
+        self.afirmar_erro(
+            CODIGO_TIPO_EVENTO_NAO_ENCONTRADO,
+            self.servico.atualizar,
+            UUID_TIPO,
+            _dados(),
+        )
+        self.repositorio.atualizar_por_uuid.assert_not_called()
+
+    def test_descricao_duplicada(self) -> None:
+        """Recusa descrição usada por outro tipo."""
+        self.repositorio.existe_com_descricao.return_value = True
+
+        self.afirmar_erro(
+            CODIGO_TIPO_EVENTO_DESCRICAO_DUPLICADA,
+            self.servico.atualizar,
+            UUID_TIPO,
+            _dados(),
+        )
+        self.repositorio.atualizar_por_uuid.assert_not_called()
+
+    def test_uuid_invalido(self) -> None:
+        """Recusa UUID malformado."""
+        self.afirmar_erro(
+            CODIGO_TIPO_EVENTO_CODIGO_UUID_INVALIDO,
+            self.servico.atualizar,
+            "invalido",
+            _dados(),
+        )
+
+    def test_dados_invalidos(self) -> None:
+        """Valida os campos antes de persistir."""
+        self.afirmar_erro(
+            CODIGO_TIPO_EVENTO_LETIVO_INVALIDO,
+            self.servico.atualizar,
+            UUID_TIPO,
+            _dados(letivo=99),
+        )
+        self.repositorio.atualizar_por_uuid.assert_not_called()
+
+    def test_com_eventos_preserva_campos_protegidos_e_aplica_ativo(
+        self,
+    ) -> None:
+        """Mantém os valores atuais, exceto ``ativo``, quando há eventos."""
+        self.repositorio.obter_por_uuid.return_value = _registro(
+            descricao="Antiga", possui_eventos=True, ativo=True
+        )
+
+        self.servico.atualizar(
+            UUID_TIPO, _dados(descricao="Outra", letivo=2, ativo=False)
+        )
+
+        # Validação usa a descrição atual preservada.
+        self.repositorio.existe_com_descricao.assert_called_once_with(
+            "Antiga", UUID_TIPO
+        )
+
+    def test_preparar_dados_atualizacao_sem_eventos(self) -> None:
+        """Usa integralmente os dados recebidos quando não há eventos."""
+        dados = _dados(descricao="Nova")
+
+        resultado = ServicoTipoEvento._preparar_dados_atualizacao(
+            dados, _registro(), possui_eventos=False
+        )
+
+        self.assertEqual(resultado, dados)
+
+    def test_preparar_dados_atualizacao_com_eventos(self) -> None:
+        """Preserva o registro atual e só altera ``ativo``."""
+        atual = _registro(descricao="Atual", letivo=1, ativo=True)
+
+        resultado = ServicoTipoEvento._preparar_dados_atualizacao(
+            _dados(descricao="Outra", letivo=2, ativo=False),
+            atual,
+            possui_eventos=True,
+        )
+
+        self.assertEqual(resultado["descricao"], "Atual")
+        self.assertEqual(resultado["letivo"], 1)
+        self.assertIs(resultado["ativo"], False)
+
+
+class TestExcluir(ServicoTestCase):
+    """Valida a exclusão de tipos de evento."""
+
+    def test_excluir_delega_ao_repositorio(self) -> None:
+        """Repassa identificadores e usuário ao repositório."""
+        self.repositorio.excluir.return_value = 2
+
+        resultado = self.servico.excluir([1, 2], self.usuario)
+
+        self.assertEqual(resultado, 2)
+        self.repositorio.excluir.assert_called_once_with(
+            identificadores=[1, 2], usuario=self.usuario
+        )
+
+    def test_excluir_por_codigos_uuid(self) -> None:
+        """Exclui após validar UUIDs e ausência de eventos."""
+        self.repositorio.possui_eventos.return_value = False
+        self.repositorio.excluir_por_uuids.return_value = 2
+
+        resultado = self.servico.excluir_por_codigos_uuid(
+            [str(UUID_TIPO), UUID_OUTRO], self.usuario
+        )
+
+        self.assertEqual(resultado, 2)
+        self.repositorio.possui_eventos.assert_called_once_with(
+            codigos_uuid=[UUID_TIPO, UUID_OUTRO]
+        )
+        self.repositorio.excluir_por_uuids.assert_called_once_with(
+            codigos_uuid=[UUID_TIPO, UUID_OUTRO], usuario=self.usuario
+        )
+
+    def test_bloqueia_exclusao_com_eventos(self) -> None:
+        """Recusa a exclusão quando há eventos vinculados."""
+        self.repositorio.possui_eventos.return_value = True
+
+        self.afirmar_erro(
+            CODIGO_TIPO_EVENTO_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
+            self.servico.excluir_por_codigos_uuid,
+            [UUID_TIPO],
+        )
+        self.repositorio.excluir_por_uuids.assert_not_called()
+
+    def test_uuid_invalido(self) -> None:
+        """Recusa UUID malformado."""
+        self.afirmar_erro(
+            CODIGO_TIPO_EVENTO_CODIGO_UUID_INVALIDO,
+            self.servico.excluir_por_codigos_uuid,
+            ["invalido"],
+        )
+        self.repositorio.possui_eventos.assert_not_called()

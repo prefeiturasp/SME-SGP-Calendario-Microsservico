@@ -6,7 +6,7 @@ from typing import cast
 
 from django.test import SimpleTestCase
 
-from apps.core.constants import EventoLetivo, Periodo, TipoEvento
+from apps.core.constants import CodigoTipoEvento, EventoLetivo, Periodo
 from apps.motor_dias_letivos.constants import Aviso, Motivo
 from apps.motor_dias_letivos.dominio.classificacao_dias import (
     Efeito,
@@ -67,13 +67,15 @@ class EfeitoDoEventoTest(SimpleTestCase):
     def test_reuniao_pedagogica_sempre_tira(self) -> None:
         """Tira o dia na Reunião Pedagógica, qualquer que seja o letivo."""
         reuniao = evento(
-            TipoEvento.REUNIAO_PEDAGOGICA, DIA, letivo=EventoLetivo.SIM
+            CodigoTipoEvento.REUNIAO_PEDAGOGICA, DIA, letivo=EventoLetivo.SIM
         )
         self.assertEqual(efeito_do_evento(reuniao), Efeito.TIRA_O_DIA)
 
     def test_recreio_nas_ferias_nao_altera(self) -> None:
         """Não altera no Recreio nas Férias, mesmo não letivo."""
-        recreio = evento(TipoEvento.RECREIO_NAS_FERIAS, DIA, escopo="SME")
+        recreio = evento(
+            CodigoTipoEvento.RECREIO_NAS_FERIAS, DIA, escopo="SME"
+        )
         self.assertEqual(efeito_do_evento(recreio), Efeito.NAO_ALTERA)
 
     def test_evento_da_dre_nao_altera(self) -> None:
@@ -86,7 +88,7 @@ class EfeitoDoEventoTest(SimpleTestCase):
         for letivo in (EventoLetivo.SIM, EventoLetivo.NAO, 0, 4):
             with self.subTest(letivo=letivo):
                 registro = evento(
-                    TipoEvento.FECHAMENTO_BIMESTRE, DIA, letivo=letivo
+                    CodigoTipoEvento.FECHAMENTO_BIMESTRE, DIA, letivo=letivo
                 )
                 self.assertEqual(efeito_do_evento(registro), Efeito.NAO_ALTERA)
 
@@ -95,7 +97,7 @@ class EfeitoDoEventoTest(SimpleTestCase):
         for letivo in (EventoLetivo.SIM, EventoLetivo.NAO, 0, 3, 4):
             with self.subTest(letivo=letivo):
                 reposicao = evento(
-                    TipoEvento.REPOSICAO_DE_AULA, DIA, letivo=letivo
+                    CodigoTipoEvento.REPOSICAO_DE_AULA, DIA, letivo=letivo
                 )
                 self.assertEqual(
                     efeito_do_evento(reposicao), Efeito.NAO_ALTERA
@@ -112,7 +114,7 @@ class EfeitoDoEventoTest(SimpleTestCase):
         ):
             with self.subTest(letivo=letivo):
                 registro = evento(
-                    TipoEvento.CONSELHO_DE_CLASSE, DIA, letivo=letivo
+                    CodigoTipoEvento.CONSELHO_DE_CLASSE, DIA, letivo=letivo
                 )
                 self.assertEqual(efeito_do_evento(registro), esperado)
 
@@ -120,7 +122,9 @@ class EfeitoDoEventoTest(SimpleTestCase):
         """Aplica a regra do tipo independentemente da letividade gravada."""
         for letivo in (EventoLetivo.SIM, EventoLetivo.NAO, 0, 4):
             with self.subTest(letivo=letivo):
-                registro = evento(TipoEvento.SONDAGEM, DIA, letivo=letivo)
+                registro = evento(
+                    CodigoTipoEvento.SONDAGEM, DIA, letivo=letivo
+                )
                 self.assertEqual(efeito_do_evento(registro), Efeito.NAO_ALTERA)
 
 
@@ -136,7 +140,7 @@ def nao_letivo(dia: date, *, id: int, escopo: str = "UE") -> Evento:
 
 def liberacao(dia: date, *, id: int, ue: str = "094765") -> Evento:
     """Cria uma Liberação Excepcional da UE."""
-    return evento(TipoEvento.LIBERACAO_EXCEPCIONAL, dia, ue=ue, id=id)
+    return evento(CodigoTipoEvento.LIBERACAO_EXCEPCIONAL, dia, ue=ue, id=id)
 
 
 def resultado(cal: Calendario) -> ResultadoCalendario:
@@ -185,9 +189,9 @@ class SemEventoTest(SimpleTestCase):
     def test_reunioes_informativas_preservam_dia_util_e_sabado(self) -> None:
         """Preserva o dia útil e o sábado mesmo com letividades divergentes."""
         for tipo in (
-            TipoEvento.REUNIAO_DE_APM,
-            TipoEvento.REUNIAO_DE_CONSELHO_DE_ESCOLA,
-            TipoEvento.REUNIAO_DE_RESPONSAVEIS,
+            CodigoTipoEvento.REUNIAO_DE_APM,
+            CodigoTipoEvento.REUNIAO_DE_CONSELHO_DE_ESCOLA,
+            CodigoTipoEvento.REUNIAO_DE_RESPONSAVEIS,
         ):
             with self.subTest(tipo=tipo):
                 reuniao = evento(OUTROS, DIA, letivo=EventoLetivo.NAO)
@@ -211,7 +215,7 @@ class SemEventoTest(SimpleTestCase):
         for data, letivo, esperado in casos:
             with self.subTest(data=data):
                 reposicao = evento(
-                    TipoEvento.REPOSICAO_DE_AULA, data, letivo=letivo
+                    CodigoTipoEvento.REPOSICAO_DE_AULA, data, letivo=letivo
                 )
                 self.assertEqual(
                     dia_de(calendario(reposicao), data).dia_letivo, esperado
@@ -243,7 +247,7 @@ class SemEventoTest(SimpleTestCase):
         """Conta a reposição da UE autorizada pela SME na data bloqueada."""
         suspensao = evento(SUSPENSAO_DE_ATIVIDADES, DIA, escopo="SME")
         autorizacao = evento(
-            TipoEvento.LIBERACAO_EXCEPCIONAL, DIA, escopo="SME"
+            CodigoTipoEvento.LIBERACAO_EXCEPCIONAL, DIA, escopo="SME"
         )
         dia = dia_de(
             calendario(suspensao, autorizacao, letivo(DIA, id=1)), DIA
@@ -453,7 +457,9 @@ class NaoLetivoDaUeTest(SimpleTestCase):
 
     def test_reuniao_pedagogica(self) -> None:
         """Não conta o dia da Reunião Pedagógica."""
-        reuniao = evento(TipoEvento.REUNIAO_PEDAGOGICA, DIA, letivo=NAO, id=3)
+        reuniao = evento(
+            CodigoTipoEvento.REUNIAO_PEDAGOGICA, DIA, letivo=NAO, id=3
+        )
         self.assertEqual(dia_de(calendario(reuniao), DIA).evento_id, 3)
 
     def test_evento_da_dre_nao_altera(self) -> None:

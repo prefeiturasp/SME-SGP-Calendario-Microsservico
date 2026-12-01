@@ -50,7 +50,9 @@ class BancoSimulado:
             dre_da_ue: Linha com a DRE da UE.
         """
         self.linhas = {
-            queries.SQL_TIPO_CALENDARIO: [TIPO_CALENDARIO] if tipo is None else tipo,
+            queries.SQL_TIPO_CALENDARIO: (
+                [TIPO_CALENDARIO] if tipo is None else tipo
+            ),
             queries.SQL_BIMESTRES: (
                 BIMESTRES_95 if bimestres is None else bimestres
             ),

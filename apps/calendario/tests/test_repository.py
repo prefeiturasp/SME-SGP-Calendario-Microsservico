@@ -1,5 +1,6 @@
 """Testes dos repositórios do app calendario."""
 
+from datetime import date
 from unittest.mock import create_autospec
 from uuid import UUID, uuid4
 
@@ -13,6 +14,7 @@ from apps.calendario.repository import (
 )
 from apps.core.auditoria import UsuarioAuditoria
 from apps.core.repository import RepositorioBase
+from apps.eventos.models import Evento, EventoTipo
 
 
 class TestRepositorioTipoCalendario(TransactionTestCase):
@@ -73,6 +75,31 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
         with self.assertRaises(TipoCalendario.DoesNotExist):
             self.repositorio.obter_por_uuid(codigo_uuid)
 
+    def test_exclui_por_lista_de_uuids(self) -> None:
+        """Marca como excluídos somente os tipos informados."""
+        primeiro = TipoCalendario.objects.create(
+            ano_letivo=2027,
+            nome="Calendário 2027",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        segundo = TipoCalendario.objects.create(
+            ano_letivo=2028,
+            nome="Calendário 2028",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+
+        quantidade = self.repositorio.excluir_por_uuids(
+            [primeiro.codigo_uuid], self.usuario
+        )
+
+        self.assertEqual(quantidade, 1)
+        primeiro.refresh_from_db()
+        segundo.refresh_from_db()
+        self.assertTrue(primeiro.excluido)
+        self.assertFalse(segundo.excluido)
+
     def test_existe_com_nome_ignora_caixa_espacos_e_excluidos(self) -> None:
         """Compara o nome normalizado somente entre registros ativos."""
         TipoCalendario.objects.create(
@@ -111,6 +138,38 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
         )
 
         self.assertFalse(resultado)
+
+    def test_possui_eventos_respeita_relacao_atual_inclusive_excluidos(
+        self,
+    ) -> None:
+        """Considera também os eventos excluídos do calendário."""
+        calendario = TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Calendário com evento",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        self.assertFalse(
+            self.repositorio.possui_eventos(calendario.codigo_uuid)
+        )
+        tipo = EventoTipo.objects.create(
+            descricao="Feriado",
+            local_ocorrencia=3,
+            tipo_data=1,
+            letivo=1,
+            codigo=4,
+        )
+        Evento.objects.create(
+            tipo_calendario=calendario,
+            tipo_evento=tipo,
+            nome="Evento excluído",
+            data_inicio=date(2026, 5, 1),
+            letivo="1",
+            excluido=True,
+        )
+        self.assertTrue(
+            self.repositorio.possui_eventos(calendario.codigo_uuid)
+        )
 
 
 class TestRepositorioTipoCalendarioEventos(SimpleTestCase):

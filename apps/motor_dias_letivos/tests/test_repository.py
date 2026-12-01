@@ -9,10 +9,10 @@ from django.test import SimpleTestCase, TestCase
 
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
+    CodigoTipoEvento,
     EventoLetivo,
     LocalOcorrencia,
     StatusEvento,
-    TipoEvento,
     TipoFeriado,
 )
 from apps.core.excecoes import ErroDominio
@@ -41,7 +41,7 @@ DRE = "108100"
 USUARIO = UsuarioAuditoria(nome="Maria", rf="1234567")
 REUNIAO = (
     10,
-    TipoEvento.REUNIAO_PEDAGOGICA,
+    CodigoTipoEvento.REUNIAO_PEDAGOGICA,
     EventoLetivo.NAO,
     LocalOcorrencia.SME,
     EventoLetivo.NAO,
@@ -131,7 +131,7 @@ class MontarCalendarioTest(SimpleTestCase):
             (
                 Evento(
                     id=10,
-                    tipo_codigo=TipoEvento.REUNIAO_PEDAGOGICA,
+                    tipo_codigo=CodigoTipoEvento.REUNIAO_PEDAGOGICA,
                     tipo_letivo=EventoLetivo.NAO,
                     tipo_local_ocorrencia=LocalOcorrencia.SME,
                     letivo=EventoLetivo.NAO,
