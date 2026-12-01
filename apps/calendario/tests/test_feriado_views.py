@@ -122,15 +122,21 @@ class RotasTest(FeriadoViewsTest):
         """A rota do detalhe só aceita o código UUID."""
         self.assertEqual(self.cliente.get(f"{URL_LISTA}/7").status_code, 404)
 
-    def test_exige_api_key(self) -> None:
-        """Sem chave ou com chave errada a resposta é 401 padronizado."""
-        sem_chave = APIClient().get(URL_LISTA)
-        chave_errada = APIClient(headers={"X-API-Key": "errada"}).get(
-            URL_LISTA
-        )
+    def test_atende_sem_api_key(self) -> None:
+        """Sem chave, cada rota responde pela regra de negócio, não com 401."""
+        sem_chave = APIClient()
 
-        self.assert_erro(sem_chave, 401, "NOT_AUTHENTICATED")
-        self.assert_erro(chave_errada, 401, "AUTHENTICATION_FAILED")
+        self.assertEqual(sem_chave.get(URL_LISTA).status_code, 200)
+        self.assert_erro(
+            sem_chave.get(url_detalhe(uuid4())),
+            404,
+            CODIGO_FERIADO_NAO_ENCONTRADO,
+        )
+        self.assert_erro(
+            sem_chave.post(URL_LOTE, {}, format="json"),
+            400,
+            TIPO_FERIADO_INVALIDO,
+        )
 
 
 class ListarTest(FeriadoViewsTest):
@@ -480,8 +486,8 @@ class ExcluirTest(FeriadoViewsTest):
 class DocumentacaoTest(FeriadoViewsTest):
     """Contrato publicado no OpenAPI."""
 
-    def test_schema_documenta_os_endpoints_com_api_key(self) -> None:
-        """Os três caminhos aparecem com seus métodos e a API Key."""
+    def test_schema_documenta_os_endpoints_sem_autenticacao(self) -> None:
+        """Os três caminhos aparecem com seus métodos e sem exigir chave."""
         caminhos = (
             APIClient().get(reverse("schema"), {"format": "json"}).json()
         )["paths"]
@@ -496,6 +502,4 @@ class DocumentacaoTest(FeriadoViewsTest):
             (URL_LOTE, "post"),
         ):
             with self.subTest(caminho=caminho, metodo=metodo):
-                self.assertEqual(
-                    caminhos[caminho][metodo]["security"], [{"ApiKey": []}]
-                )
+                self.assertNotIn("security", caminhos[caminho][metodo])
