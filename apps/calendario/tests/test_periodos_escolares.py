@@ -399,13 +399,12 @@ class PeriodosApiTest(PeriodosBase):
     """Testes HTTP de consulta, cadastro e alteração de bimestres."""
 
     def setUp(self) -> None:
-        """Autentica o cliente com as permissões de bimestres."""
+        """Autentica o cliente e informa o usuário para auditoria."""
         super().setUp()
         self.url = f"/api/v1/bimestres/calendarios/{self.uuid}"
         self.cliente = APIClient()
         self.cabecalhos = {
             "HTTP_X_API_KEY": "chave-de-teste",
-            "HTTP_X_USUARIO_PERMISSOES": "PE_C, PE_I, PE_A",
             "HTTP_X_USUARIO_NOME": "Maria",
             "HTTP_X_USUARIO_RF": "1234567",
         }
@@ -444,27 +443,79 @@ class PeriodosApiTest(PeriodosBase):
             atualizado.data["periodos"][0]["periodo_fim"], "2026-04-29"
         )
 
-    def test_exige_api_key_e_permissoes_separadas(self) -> None:
-        """Exige API Key e as permissões de cada operação."""
-        self.cliente.credentials()
-        self.assertEqual(self.cliente.get(self.url).status_code, 401)
-        self.cliente.credentials(
-            **{**self.cabecalhos, "HTTP_X_USUARIO_PERMISSOES": "PE_C"}
-        )
-        self.assertEqual(self.cliente.get(self.url).status_code, 200)
-        self.assertEqual(
-            self.cliente.post(self.url, payload(), format="json").status_code,
-            403,
-        )
-        self.assertEqual(
-            self.cliente.put(self.url, payload(), format="json").status_code,
-            403,
-        )
-        self.cliente.credentials(
-            **{**self.cabecalhos, "HTTP_X_USUARIO_PERMISSOES": "PE_I,PE_A"}
-        )
-        self.assertEqual(self.cliente.get(self.url).status_code, 403)
+    def test_exige_api_key_em_todas_as_operacoes(self) -> None:
+        """Recusa consulta e escrita sem chave válida, mesmo com usuário."""
+        for cabecalhos in (
+            {},
+            {
+                "HTTP_X_USUARIO_NOME": "Maria",
+                "HTTP_X_USUARIO_RF": "1234567",
+                "HTTP_X_USUARIO_PERMISSOES": "PE_C,PE_I,PE_A",
+            },
+            {**self.cabecalhos, "HTTP_X_API_KEY": "invalida"},
+        ):
+            with self.subTest(cabecalhos=cabecalhos):
+                self.cliente.credentials(**cabecalhos)
+                self.assertEqual(self.cliente.get(self.url).status_code, 401)
+                for operacao in (self.cliente.post, self.cliente.put):
+                    self.assertEqual(
+                        operacao(
+                            self.url, payload(), format="json"
+                        ).status_code,
+                        401,
+                    )
         self.assertFalse(PeriodoEscolar.objects.exists())
+
+    def test_fluxo_apenas_com_api_key_usa_auditoria_padrao(self) -> None:
+        """Consulta, cadastra e altera sem exigir headers de usuário."""
+        self.cliente.credentials(HTTP_X_API_KEY="chave-de-teste")
+        consulta = self.cliente.get(self.url)
+        self.assertEqual(consulta.status_code, 200)
+        self.assertFalse(consulta.data["cadastrado"])
+        criado = self.cliente.post(self.url, payload(), format="json")
+        self.assertEqual(criado.status_code, 201, criado.data)
+        self.assertEqual(criado.data["criado_por"], "Sistema")
+        self.assertEqual(criado.data["criado_rf"], "0")
+        dados = payload()
+        dados["periodos"][0]["periodo_fim"] = "2026-04-29"
+        alterado = self.cliente.put(self.url, dados, format="json")
+        self.assertEqual(alterado.status_code, 200, alterado.data)
+        self.assertEqual(alterado.data["alterado_por"], "Sistema")
+        self.assertEqual(alterado.data["alterado_rf"], "0")
+        self.assertEqual(alterado.data["criado_em"], criado.data["criado_em"])
+        self.assertEqual(
+            [p["codigo_uuid"] for p in alterado.data["periodos"]],
+            [p["codigo_uuid"] for p in criado.data["periodos"]],
+        )
+        self.assertEqual(self.cliente.get(self.url).data, alterado.data)
+
+    def test_alteracao_sem_usuario_preserva_autor_da_criacao(self) -> None:
+        """Mantém o criador quando a alteração usa a auditoria padrão."""
+        criado = self.cliente.post(self.url, payload(), format="json")
+        self.assertEqual(criado.status_code, 201)
+        self.cliente.credentials(HTTP_X_API_KEY="chave-de-teste")
+        alterado = self.cliente.put(self.url, payload(), format="json")
+        self.assertEqual(alterado.status_code, 200)
+        self.assertEqual(alterado.data["criado_por"], "Maria")
+        self.assertEqual(alterado.data["criado_rf"], "1234567")
+        self.assertEqual(alterado.data["alterado_por"], "Sistema")
+        self.assertEqual(alterado.data["alterado_rf"], "0")
+
+    def test_schema_documenta_api_key_sem_headers_de_usuario(self) -> None:
+        """Documenta a chave e o UUID sem exigir contexto de usuário."""
+        schema = self.cliente.get(reverse("schema"), {"format": "json"})
+        self.assertEqual(schema.status_code, 200)
+        operacoes = schema.json()["paths"][
+            "/api/v1/bimestres/calendarios/{tipo_calendario_uuid}"
+        ]
+        for metodo in ("get", "post", "put"):
+            with self.subTest(metodo=metodo):
+                operacao = operacoes[metodo]
+                self.assertIn({"ApiKey": []}, operacao["security"])
+                self.assertEqual(
+                    {p["name"] for p in operacao["parameters"]},
+                    {"tipo_calendario_uuid"},
+                )
 
     def test_validacao_de_domino_devolve_bimestre_e_campo(self) -> None:
         """Informa o bimestre e o campo do erro de validação."""
@@ -503,15 +554,11 @@ class PeriodosApiTest(PeriodosBase):
             self.assertEqual(resposta.status_code, 400, resposta.data)
         self.assertFalse(PeriodoEscolar.objects.exists())
 
-    def test_contexto_auditoria_obrigatorio_sem_aceitar_autor_do_payload(
-        self,
-    ) -> None:
-        """Rejeita nome ou RF inválidos no contexto do usuário."""
+    def test_auditoria_opcional_respeita_limites_das_colunas(self) -> None:
+        """Rejeita nome ou RF maiores que as colunas antes de gravar."""
         for nome, rf in (
-            ("", "123"),
-            ("Maria", ""),
             ("x" * 201, "123"),
-            ("Maria", "1" * 201),
+            ("Maria", "1" * 101),
         ):
             self.cliente.credentials(
                 **{
@@ -520,14 +567,48 @@ class PeriodosApiTest(PeriodosBase):
                     "HTTP_X_USUARIO_RF": rf,
                 }
             )
-            resposta = self.cliente.post(
-                self.url, {**payload(), "criado_por": "Forjado"}, format="json"
-            )
-            self.assertEqual(resposta.status_code, 400)
-            self.assertEqual(
-                resposta.data["codigo"], "USUARIO_AUDITORIA_INVALIDO"
-            )
+            for operacao in (self.cliente.post, self.cliente.put):
+                resposta = operacao(self.url, payload(), format="json")
+                self.assertEqual(resposta.status_code, 400)
+                self.assertEqual(
+                    resposta.data["codigo"], "USUARIO_AUDITORIA_INVALIDO"
+                )
         self.assertFalse(PeriodoEscolar.objects.exists())
+
+    def test_sem_rf_usa_auditoria_padrao_ignorando_autor_do_payload(
+        self,
+    ) -> None:
+        """Sem RF, usa Sistema mesmo com nome ou autoria no corpo."""
+        for metodo, rf, status in (("post", "", 201), ("put", "   ", 200)):
+            with self.subTest(rf=rf):
+                self.cliente.credentials(
+                    HTTP_X_API_KEY="chave-de-teste",
+                    HTTP_X_USUARIO_NOME="Maria",
+                    HTTP_X_USUARIO_RF=rf,
+                )
+                dados = {
+                    **payload(),
+                    "criado_por": "Forjado",
+                    "criado_rf": "9999999",
+                }
+                operacao = getattr(self.cliente, metodo)
+                resposta = operacao(self.url, dados, format="json")
+                self.assertEqual(resposta.status_code, status)
+                self.assertEqual(resposta.data["criado_por"], "Sistema")
+                self.assertEqual(resposta.data["criado_rf"], "0")
+                if metodo == "put":
+                    self.assertEqual(resposta.data["alterado_por"], "Sistema")
+                    self.assertEqual(resposta.data["alterado_rf"], "0")
+
+    def test_rf_sem_nome_e_aceito_pelo_helper_compartilhado(self) -> None:
+        """Grava o RF informado sem tornar o nome obrigatório."""
+        self.cliente.credentials(
+            HTTP_X_API_KEY="chave-de-teste", HTTP_X_USUARIO_RF="1234567"
+        )
+        resposta = self.cliente.post(self.url, payload(), format="json")
+        self.assertEqual(resposta.status_code, 201, resposta.data)
+        self.assertEqual(resposta.data["criado_por"], "")
+        self.assertEqual(resposta.data["criado_rf"], "1234567")
 
     def test_nao_encontrado_e_conflitos(self) -> None:
         """Retorna 404 para calendário inexistente e 409 para conflitos."""
