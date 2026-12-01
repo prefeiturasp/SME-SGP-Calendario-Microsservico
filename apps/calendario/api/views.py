@@ -786,15 +786,6 @@ _EXEMPLO_FILTRO_INVALIDO = OpenApiExample(
     response_only=True,
 )
 
-_EXEMPLO_SEM_API_KEY = OpenApiExample(
-    "Sem API Key",
-    value=montar_corpo_erro(
-        "NOT_AUTHENTICATED",
-        "As credenciais de autenticação não foram fornecidas.",
-    ),
-    response_only=True,
-)
-
 _EXEMPLO_FERIADO_NAO_ENCONTRADO = OpenApiExample(
     "Tipo de feriado não encontrado",
     value=montar_corpo_erro(
@@ -838,12 +829,6 @@ _EXEMPLO_LOTE_RECUSADO = OpenApiExample(
         ],
     ),
     response_only=True,
-)
-
-_RESPOSTA_SEM_API_KEY = OpenApiResponse(
-    response=ErroSerializer,
-    description="API Key ausente ou inválida.",
-    examples=[_EXEMPLO_SEM_API_KEY],
 )
 
 _RESPOSTA_FERIADO_NAO_ENCONTRADO = OpenApiResponse(
@@ -912,8 +897,11 @@ def _validar_cadastro_feriado(request: Request) -> dict[str, object]:
 class FeriadoCalendarioListaView(APIView):
     """Lista e cadastra tipos de feriado.
 
-    Protegida pela API Key do serviço, como o padrão do projeto.
+    Aberta, sem autenticação, até a integração do Bearer token.
     """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
 
     @extend_schema(
         tags=[_TAG_FERIADO],
@@ -942,9 +930,9 @@ class FeriadoCalendarioListaView(APIView):
                     _EXEMPLO_FILTRO_INVALIDO,
                 ],
             ),
-            401: _RESPOSTA_SEM_API_KEY,
         },
         operation_id="tipos_feriado_listar",
+        auth=[],
     )
     def get(self, request: Request) -> Response:
         """Valida a paginação e os filtros e devolve a página pedida.
@@ -1002,7 +990,6 @@ class FeriadoCalendarioListaView(APIView):
                 description="Dados inválidos.",
                 examples=[_EXEMPLO_FERIADO_INVALIDO],
             ),
-            401: _RESPOSTA_SEM_API_KEY,
             409: OpenApiResponse(
                 response=ErroSerializer,
                 description="Outro tipo de feriado já usa o nome.",
@@ -1010,6 +997,7 @@ class FeriadoCalendarioListaView(APIView):
             ),
         },
         operation_id="tipos_feriado_cadastrar",
+        auth=[],
     )
     def post(self, request: Request) -> Response:
         """Valida os dados e cadastra o tipo de feriado pelo service.
@@ -1035,7 +1023,13 @@ class FeriadoCalendarioListaView(APIView):
 
 
 class FeriadoCalendarioDetalheView(APIView):
-    """Consulta, altera e exclui um tipo de feriado pelo código."""
+    """Consulta, altera e exclui um tipo de feriado pelo código.
+
+    Aberta, sem autenticação, até a integração do Bearer token.
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
 
     @extend_schema(
         tags=[_TAG_FERIADO],
@@ -1052,10 +1046,10 @@ class FeriadoCalendarioDetalheView(APIView):
                 description="Tipo de feriado encontrado.",
                 examples=[_EXEMPLO_DETALHE_FERIADO],
             ),
-            401: _RESPOSTA_SEM_API_KEY,
             404: _RESPOSTA_FERIADO_NAO_ENCONTRADO,
         },
         operation_id="tipos_feriado_obter",
+        auth=[],
     )
     def get(self, request: Request, codigo_uuid: UUID) -> Response:
         """Devolve o tipo de feriado do código informado.
@@ -1092,7 +1086,6 @@ class FeriadoCalendarioDetalheView(APIView):
                 description="Dados inválidos.",
                 examples=[_EXEMPLO_FERIADO_INVALIDO],
             ),
-            401: _RESPOSTA_SEM_API_KEY,
             404: _RESPOSTA_FERIADO_NAO_ENCONTRADO,
             409: OpenApiResponse(
                 response=ErroSerializer,
@@ -1104,6 +1097,7 @@ class FeriadoCalendarioDetalheView(APIView):
             ),
         },
         operation_id="tipos_feriado_alterar",
+        auth=[],
     )
     def put(self, request: Request, codigo_uuid: UUID) -> Response:
         """Valida os dados e altera o tipo de feriado pelo service.
@@ -1131,7 +1125,6 @@ class FeriadoCalendarioDetalheView(APIView):
         request=None,
         responses={
             204: OpenApiResponse(description="Tipo de feriado excluído."),
-            401: _RESPOSTA_SEM_API_KEY,
             404: _RESPOSTA_FERIADO_NAO_ENCONTRADO,
             409: OpenApiResponse(
                 response=ErroSerializer,
@@ -1140,6 +1133,7 @@ class FeriadoCalendarioDetalheView(APIView):
             ),
         },
         operation_id="tipos_feriado_excluir",
+        auth=[],
     )
     def delete(self, request: Request, codigo_uuid: UUID) -> Response:
         """Exclui logicamente o tipo de feriado do código informado.
@@ -1157,7 +1151,13 @@ class FeriadoCalendarioDetalheView(APIView):
 
 
 class FeriadoCalendarioExclusaoLoteView(APIView):
-    """Exclui vários tipos de feriado de uma vez."""
+    """Exclui vários tipos de feriado de uma vez.
+
+    Aberta, sem autenticação, até a integração do Bearer token.
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
 
     @extend_schema(
         tags=[_TAG_FERIADO],
@@ -1175,7 +1175,6 @@ class FeriadoCalendarioExclusaoLoteView(APIView):
                 response=ErroSerializer,
                 description="Seleção vazia ou código inválido.",
             ),
-            401: _RESPOSTA_SEM_API_KEY,
             409: OpenApiResponse(
                 response=ErroSerializer,
                 description="Algum tipo de feriado foi recusado.",
@@ -1183,6 +1182,7 @@ class FeriadoCalendarioExclusaoLoteView(APIView):
             ),
         },
         operation_id="tipos_feriado_excluir_lote",
+        auth=[],
     )
     def post(self, request: Request) -> Response:
         """Exclui logicamente os tipos de feriado enviados.
