@@ -1345,11 +1345,14 @@ class TestAtualizar(ServicoTestCase):
             codigo_uuid=UUID_TIPO, dados=dados, usuario=self.usuario
         )
 
-    def test_devolve_registro_anterior(self) -> None:
-        """Retorna o registro lido antes da alteração."""
+    def test_devolve_registro_atualizado(self) -> None:
+        """Retorna o registro atualizado devolvido pelo repositório."""
+        atualizado = _registro(descricao="Nova")
+        self.repositorio.atualizar_por_uuid.return_value = atualizado
+
         resultado = self.servico.atualizar(UUID_TIPO, _dados())
 
-        self.assertEqual(resultado, _registro(descricao="Antiga"))
+        self.assertEqual(resultado, atualizado)
 
     def test_nao_encontrado(self) -> None:
         """Não altera quando o tipo não existe."""
