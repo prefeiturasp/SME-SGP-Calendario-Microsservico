@@ -890,23 +890,20 @@ class ServicoTipoEvento:
         }
         dados_persistencia = self.validador.validar(dados_tratados)
 
-        if dados_tratados != registro_atual:
-            existe_duplicacao = self.repositorio.existe_com_descricao(
-                self._limpa_espacos_em_branco_descricao(
-                    dados_persistencia["descricao"]
-                ),
-                codigo_uuid_verificado,
-            )
+        existe_duplicacao = self.repositorio.existe_com_descricao(
+            self._limpa_espacos_em_branco_descricao(
+                dados_persistencia["descricao"]
+            ),
+            codigo_uuid_verificado,
+        )
 
-            self.validador.mensagem_descricao_duplicada(existe_duplicacao)
+        self.validador.mensagem_descricao_duplicada(existe_duplicacao)
 
-            self.repositorio.atualizar_por_uuid(
-                codigo_uuid=codigo_uuid_verificado,
-                dados=dados,
-                usuario=usuario,
-            )
-
-        return registro_atual
+        return self.repositorio.atualizar_por_uuid(
+            codigo_uuid=codigo_uuid_verificado,
+            dados=dados,
+            usuario=usuario,
+        )
 
     def excluir(
         self,
