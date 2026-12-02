@@ -101,7 +101,7 @@ class Evento(ModeloBase):
         ordering = ["data_inicio", "id"]
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(ue_id__isnull=True)
+                check=models.Q(ue_id__isnull=True)
                 | models.Q(dre_id__isnull=False),
                 name="evento_escopo_ck",
             ),

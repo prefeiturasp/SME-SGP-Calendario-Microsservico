@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock, call, create_autospec, patch
 from uuid import UUID
 
@@ -41,7 +41,7 @@ from apps.eventos.erros import (
 from apps.eventos.exceptions import TipoEventoError
 from apps.eventos.repository import RepositorioTipoEvento
 from apps.eventos.services import ServicoEvento, ServicoTipoEvento
-from apps.eventos.validators import ValidadorTipoEvento
+from apps.eventos.validators import ValidadorTipoEvento, ViolacaoCampo
 from apps.motor_dias_letivos.constants import CodigoViolacao
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Bimestre,
@@ -369,7 +369,12 @@ class CriarTest(ServicoEventoTestCase):
 
         self.assertEqual(ctx.exception.codigo, CodigoErroEvento.VALIDACAO)
         self.assertEqual(
-            [d.codigo for d in ctx.exception.detalhes],
+            [
+                detalhe.codigo
+                for detalhe in cast(
+                    list[ViolacaoCampo], ctx.exception.detalhes
+                )
+            ],
             [CodigoErroEvento.CAMPO_OBRIGATORIO],
         )
         self.montar.assert_not_called()
@@ -1015,7 +1020,10 @@ class ComMotorRealTest(TestCase):
         self.assertEqual(ctx.exception.codigo, CodigoErroEvento.VALIDACAO)
         self.assertIn(
             CodigoViolacao.FORA_DO_BIMESTRE,
-            [d.codigo for d in ctx.exception.detalhes],
+            [
+                detalhe.codigo
+                for detalhe in cast(list[Violacao], ctx.exception.detalhes)
+            ],
         )
 
 

@@ -101,7 +101,9 @@ class RepositorioTipoEvento(RepositorioBase[EventoTipo]):
             Tipos ativos e não excluídos, em ordem de identificador.
         """
         tipos = self.gerenciador.filter(ativo=True, excluido=False)
-        return list(tipos.order_by("id").values())
+        return cast(
+            list[dict[str, object]], list(tipos.order_by("id").values())
+        )
 
     def _registros_enriquecidos(self) -> models.QuerySet[EventoTipo]:
         """Monta a consulta comum dos retornos públicos do repository.
@@ -393,7 +395,9 @@ class RepositorioEvento(RepositorioBase[Evento]):
         eventos = self.gerenciador.filter(
             codigo_uuid__in=codigos_uuid, excluido=False
         )
-        return list(eventos.order_by("id").values())
+        return cast(
+            list[dict[str, object]], list(eventos.order_by("id").values())
+        )
 
     def listar_ids_da_serie(
         self, evento_pai_id: int, excluir_id: int, a_partir_de: date
@@ -471,8 +475,16 @@ class RepositorioEvento(RepositorioBase[Evento]):
         dres = Dre.objects.filter(dre_id__in=codigos_dre)
         ues = Ue.objects.filter(ue_id__in=codigos_ue)
         return {
-            "dre": dict(dres.values_list("dre_id", "nome")),
-            "ue": dict(ues.values_list("ue_id", "nome")),
+            "dre": {
+                codigo: nome
+                for codigo, nome in dres.values_list("dre_id", "nome")
+                if codigo is not None
+            },
+            "ue": {
+                codigo: nome
+                for codigo, nome in ues.values_list("ue_id", "nome")
+                if codigo is not None
+            },
         }
 
     def _montar_item(

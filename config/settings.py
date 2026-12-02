@@ -43,6 +43,45 @@ ALLOWED_HOSTS = [
 API_KEY = os.environ.get("API_KEY", "")
 API_KEY_HEADER = os.environ.get("API_KEY_HEADER", "X-API-Key")
 
+RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
+RABBITMQ_EXCHANGE = os.environ.get(
+    "RABBITMQ_EXCHANGE", "sme.sgp.calendario.eventos"
+)
+RABBITMQ_EXCHANGE_TYPE = os.environ.get("RABBITMQ_EXCHANGE_TYPE", "direct")
+RABBITMQ_QUEUE = os.environ.get(
+    "RABBITMQ_QUEUE", "sme.sgp.calendario.integrador.outbox"
+)
+RABBITMQ_ROUTING_KEY = os.environ.get(
+    "RABBITMQ_ROUTING_KEY", "calendario.outbox.disponivel"
+)
+RABBITMQ_DEAD_LETTER_EXCHANGE = os.environ.get(
+    "RABBITMQ_DEAD_LETTER_EXCHANGE", "sme.sgp.calendario.erros"
+)
+RABBITMQ_DEAD_LETTER_QUEUE = os.environ.get(
+    "RABBITMQ_DEAD_LETTER_QUEUE",
+    "sme.sgp.calendario.integrador.outbox.dlq",
+)
+RABBITMQ_DEAD_LETTER_ROUTING_KEY = os.environ.get(
+    "RABBITMQ_DEAD_LETTER_ROUTING_KEY", "calendario.outbox.erro"
+)
+RABBITMQ_CONNECTION_TIMEOUT = float(
+    os.environ.get("RABBITMQ_CONNECTION_TIMEOUT", "5")
+)
+RABBITMQ_BLOCKED_CONNECTION_TIMEOUT = float(
+    os.environ.get("RABBITMQ_BLOCKED_CONNECTION_TIMEOUT", "10")
+)
+RABBITMQ_HEARTBEAT = int(os.environ.get("RABBITMQ_HEARTBEAT", "60"))
+RABBITMQ_PUBLICATION_ATTEMPTS = int(
+    os.environ.get("RABBITMQ_PUBLICATION_ATTEMPTS", "3")
+)
+RABBITMQ_RETRY_INITIAL_DELAY = float(
+    os.environ.get("RABBITMQ_RETRY_INITIAL_DELAY", "0.2")
+)
+RABBITMQ_RETRY_MAX_DELAY = float(
+    os.environ.get("RABBITMQ_RETRY_MAX_DELAY", "1")
+)
+RABBITMQ_CA_CERTIFICATE = os.environ.get("RABBITMQ_CA_CERTIFICATE", "")
+
 INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "corsheaders",

@@ -25,6 +25,20 @@ class RegistroTeste(ModeloBase):
 class TestRepositorioBase(TransactionTestCase):
     """Valida as operações comuns de persistência."""
 
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Cria a tabela do model exclusivo desta suíte."""
+        super().setUpClass()
+        with connection.schema_editor() as editor:
+            editor.create_model(RegistroTeste)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        """Remove a tabela do model exclusivo desta suíte."""
+        with connection.schema_editor() as editor:
+            editor.delete_model(RegistroTeste)
+        super().tearDownClass()
+
     def setUp(self) -> None:
         """Cria o repositório e o usuário usados em cada teste."""
         self.repositorio = RepositorioBase(RegistroTeste)
