@@ -22,7 +22,9 @@ def _requisicao(**headers: str) -> Request:
     Returns:
         Requisição do DRF.
     """
-    return Request(APIRequestFactory().get("/", **headers))
+    requisicao = APIRequestFactory().get("/")
+    requisicao.META.update(headers)
+    return Request(requisicao)
 
 
 class ObterUsuarioTest(SimpleTestCase):

@@ -1,5 +1,7 @@
 """Testes da documentação OpenAPI."""
 
+from typing import Any, cast
+
 from django.test import SimpleTestCase
 from django.urls import reverse
 
@@ -7,9 +9,9 @@ from django.urls import reverse
 class CorpoEmDeleteTest(SimpleTestCase):
     """Confere o corpo da requisição nos DELETE documentados."""
 
-    def _schema(self) -> dict:
+    def _schema(self) -> dict[str, Any]:
         resposta = self.client.get(reverse("schema"), {"format": "json"})
-        return resposta.json()
+        return cast(dict[str, Any], resposta.json())
 
     def test_exclusao_em_lote_documenta_o_corpo(self) -> None:
         """A exclusão em lote mostra onde informar os identificadores."""

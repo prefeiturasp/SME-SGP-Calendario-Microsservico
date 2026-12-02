@@ -250,7 +250,10 @@ class ServicoEvento:
                 "evento_pai_id"
             ):
                 resultado += self._alterar_serie(
-                    evento_id, atual["evento_pai_id"], campos, usuario
+                    evento_id,
+                    cast(int, atual["evento_pai_id"]),
+                    campos,
+                    usuario,
                 )
         return resultado
 
@@ -591,6 +594,8 @@ class ServicoEvento:
         violacoes = ValidadorEvento().validar(dados, tipo)
         if violacoes:
             raise _erro(CodigoErroEvento.VALIDACAO, violacoes)
+        if tipo is None:
+            raise _erro(CodigoErroEvento.TIPO_EVENTO_NAO_ENCONTRADO)
         campos = self._campos(dados, tipo)
         evento = self._evento_do_motor(evento_id, campos, tipo)
         if calendario is None:

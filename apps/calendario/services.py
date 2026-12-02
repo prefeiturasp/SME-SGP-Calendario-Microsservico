@@ -36,8 +36,8 @@ from apps.calendario.erros import (
 )
 from apps.calendario.exceptions import (
     FeriadoCalendarioError,
-    TipoCalendarioError,
     PeriodoEscolarError,
+    TipoCalendarioError,
 )
 from apps.calendario.repository import (
     RepositorioFeriadoCalendario,
@@ -341,6 +341,7 @@ class ServicoModalidade:
         """
         return self.repositorio.listar(pagina_atual, tamanho_pagina)
 
+
 class ServicoPeriodoEscolar:
     """Consulta, cadastro e alteração dos bimestres de um calendário."""
 
@@ -523,6 +524,7 @@ class ServicoPeriodoEscolar:
                 for campo in campos
             },
         }
+
 
 def _erro_feriado_nao_encontrado() -> FeriadoCalendarioError:
     """Cria o erro de tipo de feriado inexistente ou excluído.

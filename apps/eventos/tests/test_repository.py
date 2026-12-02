@@ -1,6 +1,7 @@
 """Testes do repository do app eventos."""
 
 from datetime import date
+from typing import cast
 from uuid import UUID, uuid4
 
 from django.core.exceptions import ObjectDoesNotExist
@@ -23,7 +24,7 @@ from apps.core.constants import (
     LocalOcorrencia,
     TipoData,
 )
-from apps.core.repository import RepositorioBase
+from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento, EventoFechamento, EventoTipo
 from apps.eventos.repository import (
     CAMPOS_PUBLICOS_TIPO_EVENTO,
@@ -104,8 +105,12 @@ class RepositorioEventoBase(TestCase):
         self.repositorio = RepositorioEvento()
 
     def _evento(
-        self, nome: str, inicio: str, fim: str | None = None, **campos
-    ):
+        self,
+        nome: str,
+        inicio: str,
+        fim: str | None = None,
+        **campos: object,
+    ) -> Evento:
         """Cria um evento no calendário de teste."""
         valores = {
             "nome": nome,
@@ -119,14 +124,21 @@ class RepositorioEventoBase(TestCase):
         valores.update(campos)
         return Evento.objects.create(**valores)
 
-    def _listar(self, pagina: int = 0, tamanho: int = 50, **filtro):
+    def _listar(
+        self, pagina: int = 0, tamanho: int = 50, **filtro: object
+    ) -> RespostaPaginada:
         """Lista os eventos do calendário de teste com o filtro dado."""
         filtro.setdefault("tipo_calendario_id", self.calendario.id)
         return self.repositorio.listar_filtrado(filtro, pagina, tamanho)
 
-    def _nomes(self, **filtro) -> list[str]:
+    def _nomes(
+        self, pagina: int = 0, tamanho: int = 50, **filtro: object
+    ) -> list[str]:
         """Devolve só os nomes dos eventos listados."""
-        return [item["nome"] for item in self._listar(**filtro)["itens"]]
+        return [
+            cast(str, item["nome"])
+            for item in self._listar(pagina, tamanho, **filtro)["itens"]
+        ]
 
 
 class ListarFiltradoTest(RepositorioEventoBase):

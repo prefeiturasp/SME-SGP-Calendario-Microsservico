@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, is_dataclass
 from datetime import date
 from http import HTTPStatus
-from typing import Any
+from typing import Any, cast
 
 from django.core.exceptions import ObjectDoesNotExist
 from rest_framework.exceptions import ValidationError
@@ -128,14 +128,23 @@ def _erro_validacao(exc: ValidationError) -> Response:
         Resposta 400 com um item de erro por mensagem.
     """
     detalhe = exc.detail
-    por_campo = detalhe if isinstance(detalhe, dict) else {None: detalhe}
-    erros = []
-    for campo, mensagens in por_campo.items():
+    por_campo: Mapping[object, object]
+    if isinstance(detalhe, Mapping):
+        por_campo = cast(Mapping[object, object], detalhe)
+    else:
+        por_campo = {None: detalhe}
+    erros: list[dict[str, object]] = []
+    for campo_bruto, mensagens in por_campo.items():
+        campo = str(campo_bruto) if campo_bruto is not None else None
         lista = mensagens if isinstance(mensagens, list) else [mensagens]
-        erros.extend(
-            {"campo": campo, "codigo": item.code, "mensagem": str(item)}
-            for item in lista
-        )
+        for item in lista:
+            erros.append(
+                {
+                    "campo": campo,
+                    "codigo": str(getattr(item, "code", "invalid")),
+                    "mensagem": str(item),
+                }
+            )
     return Response(
         montar_corpo_erro_detalhado(
             "VALIDACAO", "Existem campos inválidos.", erros

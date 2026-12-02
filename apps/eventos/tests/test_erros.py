@@ -57,4 +57,4 @@ class CodigosDeErroTest(SimpleTestCase):
         }
         for codigo in set(CodigoErroEvento) - proprios:
             with self.subTest(codigo=codigo):
-                self.assertNotIn(codigo.value, STATUS_POR_CODIGO)
+                self.assertNotIn(str(codigo), STATUS_POR_CODIGO)
