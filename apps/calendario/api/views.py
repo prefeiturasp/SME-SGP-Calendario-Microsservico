@@ -1150,7 +1150,7 @@ class FeriadoCalendarioDetalheView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class FeriadoCalendarioExclusaoLoteView(APIView):
+class FeriadoCalendarioExcluirView(APIView):
     """Exclui vários tipos de feriado de uma vez.
 
     Aberta, sem autenticação, até a integração do Bearer token.
@@ -1184,8 +1184,8 @@ class FeriadoCalendarioExclusaoLoteView(APIView):
         operation_id="tipos_feriado_excluir_lote",
         auth=[],
     )
-    def post(self, request: Request) -> Response:
-        """Exclui logicamente os tipos de feriado enviados.
+    def delete(self, request: Request) -> Response:
+        """Exclui logicamente os tipos de feriado enviados no corpo.
 
         Args:
             request: Requisição HTTP com a lista ``codigos_uuid``.
