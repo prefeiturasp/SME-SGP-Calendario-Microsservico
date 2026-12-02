@@ -322,7 +322,7 @@
             }
           ],
           "request": {
-            "method": "POST",
+            "method": "DELETE",
             "header": [
               {
                 "key": "Content-Type",
@@ -334,7 +334,7 @@
               "raw": "{\n  \"codigos_uuid\": [\"{{feriadoFixoCodigo}}\", \"{{feriadoMovelCodigo}}\"]\n}"
             },
             "url": {
-              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado/exclusao-lote",
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado/excluir",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -343,7 +343,7 @@
                 "v1",
                 "calendarios",
                 "tipos-feriado",
-                "exclusao-lote"
+                "excluir"
               ]
             }
           }
@@ -619,7 +619,7 @@
             }
           ],
           "request": {
-            "method": "POST",
+            "method": "DELETE",
             "header": [
               {
                 "key": "Content-Type",
@@ -631,7 +631,7 @@
               "raw": "{\n  \"codigos_uuid\": [\"00000000-0000-4000-8000-000000000001\", \"00000000-0000-4000-8000-000000000002\"]\n}"
             },
             "url": {
-              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado/exclusao-lote",
+              "raw": "{{baseUrl}}/api/v1/calendarios/tipos-feriado/excluir",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -640,7 +640,7 @@
                 "v1",
                 "calendarios",
                 "tipos-feriado",
-                "exclusao-lote"
+                "excluir"
               ]
             }
           }
