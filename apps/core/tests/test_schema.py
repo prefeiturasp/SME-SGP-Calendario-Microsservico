@@ -30,6 +30,7 @@ class CorpoEmDeleteTest(SimpleTestCase):
         self.assertEqual(
             sorted(deletes),
             [
+                "/api/v1/calendarios/tipos-feriado/excluir",
                 "/api/v1/calendarios/tipos/excluir",
                 "/api/v1/eventos/",
                 "/api/v1/eventos/tipos-de-evento/excluir/",
