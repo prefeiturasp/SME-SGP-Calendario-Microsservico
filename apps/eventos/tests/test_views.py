@@ -89,7 +89,7 @@ class ListarTest(ViewsEventoBase):
 
         resposta = self.cliente.get(
             reverse("eventos-lista"),
-            {"tipo_calendario_id": 1, "data_inicio": "2026-03-01"},
+            {"tipo_calendario_id": "1", "data_inicio": "2026-03-01"},
         )
 
         self.assertEqual(resposta.status_code, 200)

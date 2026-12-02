@@ -1,7 +1,7 @@
 """Testes dos validators do app eventos."""
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from django.test import SimpleTestCase
@@ -171,7 +171,8 @@ class RegrasDoTipoTest(SimpleTestCase):
         """O Fechamento de Bimestre exige ao menos um bimestre."""
         tipo = _tipo(codigo=CodigoTipoEvento.FECHAMENTO_BIMESTRE)
 
-        for ausente in ([], None):
+        ausentes: tuple[list[int] | None, ...] = ([], None)
+        for ausente in ausentes:
             self.assertEqual(
                 _codigos(_dados_evento(bimestre=ausente), tipo),
                 [(CodigoErroEvento.BIMESTRE_OBRIGATORIO, "bimestre")],
@@ -201,9 +202,9 @@ class RegrasDoTipoTest(SimpleTestCase):
 class NivelDeCadastroTest(SimpleTestCase):
     """Nível do evento contra o local de ocorrência do tipo."""
 
-    SME = {}
-    DRE = {"dre_id": "100000"}
-    UE = {"dre_id": "100000", "ue_id": "900001"}
+    SME: dict[str, str] = {}
+    DRE: dict[str, str] = {"dre_id": "100000"}
+    UE: dict[str, str] = {"dre_id": "100000", "ue_id": "900001"}
 
     def test_tabela_de_niveis_permitidos(self) -> None:
         """Cada local aceita só os níveis da tabela."""
@@ -324,9 +325,11 @@ class TestValidarParametrosListagem(ValidadorTestCase):
         }
         argumentos.update(filtros)
         self.validador.validar_parametros_listagem(
-            pagina,
-            tamanho,
-            **argumentos,  # type: ignore[arg-type]
+            cast(int, pagina),
+            cast(int, tamanho),
+            descricao=cast(str, argumentos["descricao"]),
+            local_ocorrencia=cast(int | None, argumentos["local_ocorrencia"]),
+            letivo=cast(int | None, argumentos["letivo"]),
         )
 
     def test_aceita_parametros_validos(self) -> None:

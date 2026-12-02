@@ -16,10 +16,9 @@ from django.utils import timezone
 from apps.calendario.models import (
     FeriadoCalendario,
     Modalidade,
-    TipoCalendario,
     PeriodoEscolar,
+    TipoCalendario,
 )
-
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import TipoFeriado
 from apps.core.repository import RepositorioBase, RespostaPaginada
@@ -323,7 +322,7 @@ class RepositorioModalidade:
         registro = self.gerenciador.values().get(codigo_uuid=codigo_uuid)
         return cast(dict[str, object], registro)
 
-      
+
 class RepositorioPeriodoEscolar:
     """Consulta e grava os períodos escolares."""
 
@@ -460,6 +459,7 @@ class RepositorioPeriodoEscolar:
                 )
             else:
                 registro.save()
+
 
 CAMPOS_ITEM_FERIADO = ("codigo_uuid", "nome", "abrangencia", "tipo")
 CAMPOS_PUBLICOS_FERIADO = (

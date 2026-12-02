@@ -1,13 +1,15 @@
 """Operações de persistência compartilhadas entre os apps."""
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import TypedDict, cast
+from uuid import UUID
 
 from django.db import models
 from django.utils import timezone
 
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
-from apps.core.models import ModeloBase
+from apps.core.models import ModeloBase, Outbox, SituacaoOutbox
 
 
 class RespostaPaginada(TypedDict):
@@ -190,3 +192,144 @@ class RepositorioBase[ModeloT: ModeloBase]:
             filtros["excluido"] = False
         registro = self.gerenciador.values().get(**filtros)
         return cast(dict[str, object], registro)
+
+
+class RepositorioOutbox:
+    """Persiste mensagens e controla o estado de publicação da outbox."""
+
+    def __init__(self) -> None:
+        """Configura o gerenciador do model da outbox."""
+        self.gerenciador = Outbox.objects
+
+    def inserir(self, dados: Mapping[str, object]) -> dict[str, object]:
+        """Insere uma mensagem pendente para sincronização.
+
+        Args:
+            dados: Conteúdo imutável e metadados da mensagem.
+
+        Returns:
+            Mensagem persistida no formato de dicionário.
+        """
+        mensagem = self.gerenciador.create(**dados)
+        return self._obter_dados(mensagem.transaction_id)
+
+    def listar_pendentes(
+        self,
+        limite: int,
+        referencia: datetime | None = None,
+    ) -> list[dict[str, object]]:
+        """Lista mensagens pendentes cuja tentativa está liberada.
+
+        Args:
+            limite: Quantidade máxima de mensagens retornadas.
+            referencia: Instante usado para avaliar a próxima tentativa.
+
+        Returns:
+            Mensagens elegíveis, das mais antigas para as mais recentes.
+
+        Raises:
+            ValueError: Quando o limite é negativo.
+        """
+        if limite < 0:
+            raise ValueError("O limite de mensagens não pode ser negativo.")
+        instante = referencia or timezone.now()
+        mensagens = (
+            self.gerenciador.filter(situacao=SituacaoOutbox.PENDENTE)
+            .filter(
+                models.Q(proxima_tentativa_em__isnull=True)
+                | models.Q(proxima_tentativa_em__lte=instante)
+            )
+            .order_by("criado_em", "transaction_id")
+            .values()[:limite]
+        )
+        return cast(list[dict[str, object]], list(mensagens))
+
+    def marcar_publicada(
+        self,
+        transaction_id: UUID,
+        publicado_em: datetime | None = None,
+    ) -> dict[str, object]:
+        """Registra a confirmação da publicação pelo broker.
+
+        Args:
+            transaction_id: Identificador da mensagem confirmada.
+            publicado_em: Instante da confirmação.
+
+        Returns:
+            Mensagem atualizada no formato de dicionário.
+
+        Raises:
+            Outbox.DoesNotExist: Quando a mensagem pendente não existe.
+        """
+        quantidade = self.gerenciador.filter(
+            transaction_id=transaction_id,
+            situacao=SituacaoOutbox.PENDENTE,
+        ).update(
+            situacao=SituacaoOutbox.PUBLICADA,
+            publicado_em=publicado_em or timezone.now(),
+            proxima_tentativa_em=None,
+            ultimo_erro=None,
+        )
+        self._exigir_atualizacao(quantidade)
+        return self._obter_dados(transaction_id)
+
+    def registrar_falha(
+        self,
+        transaction_id: UUID,
+        ultimo_erro: str,
+        proxima_tentativa_em: datetime | None,
+    ) -> dict[str, object]:
+        """Registra uma tentativa de publicação sem sucesso.
+
+        Args:
+            transaction_id: Identificador da mensagem não publicada.
+            ultimo_erro: Descrição da falha devolvida pela mensageria.
+            proxima_tentativa_em: Instante a partir do qual pode haver retry.
+
+        Returns:
+            Mensagem atualizada no formato de dicionário.
+
+        Raises:
+            Outbox.DoesNotExist: Quando a mensagem pendente não existe.
+        """
+        quantidade = self.gerenciador.filter(
+            transaction_id=transaction_id,
+            situacao=SituacaoOutbox.PENDENTE,
+        ).update(
+            tentativas=models.F("tentativas") + 1,
+            proxima_tentativa_em=proxima_tentativa_em,
+            ultimo_erro=ultimo_erro,
+            publicado_em=None,
+        )
+        self._exigir_atualizacao(quantidade)
+        return self._obter_dados(transaction_id)
+
+    def _obter_dados(self, transaction_id: UUID) -> dict[str, object]:
+        """Obtém uma mensagem pelo identificador transacional.
+
+        Args:
+            transaction_id: Identificador imutável da mensagem.
+
+        Returns:
+            Mensagem persistida no formato de dicionário.
+
+        Raises:
+            Outbox.DoesNotExist: Quando a mensagem não existe.
+        """
+        mensagem = self.gerenciador.values().get(transaction_id=transaction_id)
+        return cast(dict[str, object], mensagem)
+
+    @staticmethod
+    def _exigir_atualizacao(quantidade: int) -> None:
+        """Exige que uma mensagem pendente tenha sido atualizada.
+
+        Args:
+            quantidade: Número de linhas modificadas pela operação.
+
+        Raises:
+            Outbox.DoesNotExist: Quando nenhuma linha foi modificada.
+        """
+        if quantidade == 0:
+            raise Outbox.DoesNotExist(
+                "A mensagem pendente da outbox não foi encontrada."
+            )

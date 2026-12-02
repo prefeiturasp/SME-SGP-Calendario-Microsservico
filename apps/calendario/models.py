@@ -67,25 +67,17 @@ class PeriodoEscolar(models.Model):
     periodo_fim = models.DateTimeField()
     criado_em = models.DateTimeField(db_default=Now())
     criado_por = models.CharField(
-        max_length=200,
-        null=True,   # NOSONAR
-        blank=True
+        max_length=200, null=True, blank=True  # NOSONAR
     )
     criado_rf = models.CharField(
-        max_length=100,
-        null=True,   # NOSONAR
-        blank=True
+        max_length=100, null=True, blank=True  # NOSONAR
     )
     alterado_em = models.DateTimeField(null=True)
     alterado_por = models.CharField(
-        max_length=200,
-        null=True,   # NOSONAR
-        blank=True
+        max_length=200, null=True, blank=True  # NOSONAR
     )
     alterado_rf = models.CharField(
-        max_length=100,
-        null=True,   # NOSONAR
-        blank=True
+        max_length=100, null=True, blank=True  # NOSONAR
     )
     codigo_uuid = models.UUIDField(null=True, unique=True)
 
@@ -104,24 +96,17 @@ class PeriodoFechamento(models.Model):
     migrado = models.BooleanField(default=False, db_default=False)
     criado_em = models.DateTimeField(db_default=Now())
     criado_por = models.CharField(
-        max_length=200,
-        null=True,   # NOSONAR
-        blank=True
+        max_length=200, null=True, blank=True  # NOSONAR
     )
     alterado_em = models.DateTimeField(null=True)
     alterado_por = models.CharField(
-        max_length=200,
-        null=True,   # NOSONAR
-        blank=True
+        max_length=200, null=True, blank=True  # NOSONAR
     )
     criado_rf = models.CharField(
-        max_length=100,
-        null=True,   # NOSONAR
-        blank=True
+        max_length=100, null=True, blank=True  # NOSONAR
     )
     alterado_rf = models.CharField(
-        max_length=100, null=True,   # NOSONAR
-        blank=True
+        max_length=100, null=True, blank=True  # NOSONAR
     )
     aplicacao = models.IntegerField()
     codigo_uuid = models.UUIDField(null=True, unique=True)
