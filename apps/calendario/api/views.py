@@ -1156,6 +1156,7 @@ class FeriadoCalendarioExcluirView(APIView):
     Aberta, sem autenticação, até a integração do Bearer token.
     """
 
+    corpo_em_delete = True
     authentication_classes = []
     permission_classes = [AllowAny]
 

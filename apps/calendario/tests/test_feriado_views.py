@@ -492,6 +492,14 @@ class ExcluirTest(FeriadoViewsTest):
 class DocumentacaoTest(FeriadoViewsTest):
     """Contrato publicado no OpenAPI."""
 
+    def test_schema_documenta_o_corpo_da_exclusao_em_lote(self) -> None:
+        """O DELETE do lote mostra o corpo com ``codigos_uuid``."""
+        operacao = (
+            APIClient().get(reverse("schema"), {"format": "json"}).json()
+        )["paths"][URL_LOTE]["delete"]
+
+        self.assertIn("application/json", operacao["requestBody"]["content"])
+
     def test_schema_documenta_os_endpoints_sem_autenticacao(self) -> None:
         """Os três caminhos aparecem com seus métodos e sem exigir chave."""
         caminhos = (
