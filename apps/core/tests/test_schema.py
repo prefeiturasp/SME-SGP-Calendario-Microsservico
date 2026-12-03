@@ -51,7 +51,7 @@ class OpenAPITest(SimpleTestCase):
                 "/api/v1/calendarios/tipos-feriado/{codigo_uuid}",
                 {"get", "put", "delete"},
             ),
-            ("/api/v1/calendarios/tipos-feriado/exclusao-lote", {"post"}),
+            ("/api/v1/calendarios/tipos-feriado/excluir", {"delete"}),
             (bimestres, {"get", "post", "put"}),
         )
         for caminho, metodos in rotas:

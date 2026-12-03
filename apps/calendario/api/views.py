@@ -1158,8 +1158,10 @@ class FeriadoCalendarioDetalheView(ViewAutenticadaComPermissao):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class FeriadoCalendarioExclusaoLoteView(ViewAutenticadaComPermissao):
+class FeriadoCalendarioExcluirView(ViewAutenticadaComPermissao):
     """Exclui vários tipos de feriado de uma vez."""
+
+    corpo_em_delete = True
 
     @extend_schema(
         tags=[_TAG_FERIADO],
@@ -1187,7 +1189,7 @@ class FeriadoCalendarioExclusaoLoteView(ViewAutenticadaComPermissao):
         operation_id="tipos_feriado_excluir_lote",
     )
     @exige_permissao(Permissao.TIPO_FERIADO_EXCLUSAO)
-    def post(self, request: Request) -> Response:
+    def delete(self, request: Request) -> Response:
         """Exclui logicamente os tipos de feriado enviados.
 
         Args:

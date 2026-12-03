@@ -135,21 +135,42 @@ class RotasTest(FeriadoViewsTest):
 
         self.assertEqual(resposta.status_code, 405)
 
-    def test_atende_sem_api_key(self) -> None:
-        """Sem chave, cada rota responde pela regra de negócio, não com 401."""
-        sem_chave = APIClient()
+    def test_api_key_sozinha_recebe_401(self) -> None:
+        """Exige Bearer na lista, no detalhe e na exclusão em lote."""
+        cliente = APIClient()
+        cliente.credentials(HTTP_X_API_KEY=CHAVE)
+        for resposta in (
+            cliente.get(URL_LISTA),
+            cliente.get(url_detalhe(uuid4())),
+            cliente.delete(URL_LOTE, {}, format="json"),
+        ):
+            self.assert_erro(resposta, 401, "NOT_AUTHENTICATED")
 
-        self.assertEqual(sem_chave.get(URL_LISTA).status_code, 200)
-        self.assert_erro(
-            sem_chave.get(url_detalhe(uuid4())),
-            404,
-            CODIGO_FERIADO_NAO_ENCONTRADO,
+    @override_settings(
+        BEARER_TOKEN_SIGNING_KEY=CHAVE_TESTE,
+        BEARER_TOKEN_ISSUER=EMISSOR_TESTE,
+        BEARER_TOKEN_AUDIENCE=AUDIENCIA_TESTE,
+    )
+    def test_permissoes_por_operacao(self) -> None:
+        """Aplica as permissões em cada operação."""
+        detalhe = url_detalhe(uuid4())
+        operacoes = (
+            ("get", URL_LISTA, ("80", "91", "88"), 200),
+            ("get", detalhe, ("80",), 404),
+            ("post", URL_LISTA, ("81", "83"), 400),
+            ("put", detalhe, ("81", "83"), 400),
+            ("delete", detalhe, ("82",), 404),
+            ("delete", URL_LOTE, ("82",), 400),
         )
-        self.assert_erro(
-            sem_chave.delete(URL_LOTE, {}, format="json"),
-            400,
-            TIPO_FERIADO_INVALIDO,
-        )
+        cliente = APIClient()
+        for metodo, url, permitidas, status in operacoes:
+            for role in ("80", "81", "82", "83", "88", "91"):
+                with self.subTest(metodo=metodo, url=url, role=role):
+                    token = gerar_token(roles=[role])
+                    cliente.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+                    resposta = getattr(cliente, metodo)(url)
+                    esperado = status if role in permitidas else 403
+                    self.assertEqual(resposta.status_code, esperado)
 
 
 class ListarTest(FeriadoViewsTest):
@@ -509,8 +530,8 @@ class DocumentacaoTest(FeriadoViewsTest):
 
         self.assertIn("application/json", operacao["requestBody"]["content"])
 
-    def test_schema_documenta_os_endpoints_sem_autenticacao(self) -> None:
-        """Os três caminhos aparecem com seus métodos e sem exigir chave."""
+    def test_schema_documenta_os_endpoints_com_bearer(self) -> None:
+        """Documenta os métodos e a autenticação Bearer dos endpoints."""
         caminhos = (
             APIClient().get(reverse("schema"), {"format": "json"}).json()
         )["paths"]
@@ -519,10 +540,7 @@ class DocumentacaoTest(FeriadoViewsTest):
         self.assertEqual(set(caminhos[URL_LISTA]), {"get", "post"})
         self.assertEqual(set(caminhos[detalhe]), {"get", "put", "delete"})
         self.assertEqual(set(caminhos[URL_LOTE]), {"delete"})
-        for caminho, metodo in (
-            (URL_LISTA, "get"),
-            (detalhe, "delete"),
-            (URL_LOTE, "delete"),
-        ):
-            with self.subTest(caminho=caminho, metodo=metodo):
-                self.assertNotIn("security", caminhos[caminho][metodo])
+        for caminho in (URL_LISTA, detalhe, URL_LOTE):
+            for metodo, operacao in caminhos[caminho].items():
+                with self.subTest(caminho=caminho, metodo=metodo):
+                    self.assertEqual(operacao["security"], [{"Bearer": []}])

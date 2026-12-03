@@ -37,7 +37,7 @@ class MatrizPermissoesTest(SimpleTestCase):
             (calendario.FeriadoCalendarioDetalheView.get, {"80"}),
             (calendario.FeriadoCalendarioDetalheView.put, {"81", "83"}),
             (calendario.FeriadoCalendarioDetalheView.delete, {"82"}),
-            (calendario.FeriadoCalendarioExclusaoLoteView.post, {"82"}),
+            (calendario.FeriadoCalendarioExcluirView.delete, {"82"}),
             (bimestres.BimestresView.get, {"68"}),
             (bimestres.BimestresView.post, {"69", "71"}),
             (bimestres.BimestresView.put, {"69", "71"}),
