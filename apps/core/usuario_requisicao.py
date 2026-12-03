@@ -1,12 +1,9 @@
-"""Usuário final da requisição, lido dos headers enviados pelo gateway.
-
-A API Key só identifica o serviço que chamou; quem executou a ação chega
-nos headers abaixo e é gravado nas colunas de auditoria.
-"""
+"""Nome e RF do usuário para auditoria."""
 
 from rest_framework.request import Request
 
 from apps.core.auditoria import UsuarioAuditoria
+from apps.core.authentication import UsuarioSGP
 from apps.core.excecoes import ErroDominio
 
 HEADER_NOME = "X-Usuario-Nome"
@@ -17,14 +14,13 @@ MENSAGEM_USUARIO_NAO_INFORMADO = "Usuário não informado na requisição."
 
 
 def obter_usuario(request: Request) -> UsuarioAuditoria | None:
-    """Lê o usuário final dos headers da requisição.
-
-    Args:
-        request: Requisição recebida.
+    """Obtém os dados do usuário autenticado.
 
     Returns:
-        Usuário da requisição, ou nada quando não há RF no header.
+        Dados para auditoria, ou None se nenhum usuário for informado.
     """
+    if isinstance(request.user, UsuarioSGP):
+        return request.user.auditoria
     cabecalhos = request.headers
     rf = cabecalhos.get(HEADER_RF, "").strip()
     if not rf:
@@ -35,16 +31,10 @@ def obter_usuario(request: Request) -> UsuarioAuditoria | None:
 
 
 def exigir_usuario(request: Request) -> UsuarioAuditoria:
-    """Lê o usuário final e falha quando ele não foi informado.
-
-    Args:
-        request: Requisição recebida.
-
-    Returns:
-        Usuário da requisição.
+    """Obtém o usuário onde se exige auditoria.
 
     Raises:
-        ErroDominio: Quando não há RF no header.
+        ErroDominio: Quando nenhum usuário foi informado.
     """
     usuario = obter_usuario(request)
     if usuario is None:
