@@ -12,10 +12,8 @@ from uuid import UUID
 from django.db import models
 from django.db.models import Q, QuerySet
 from django.db.models.functions import Lower, Trim
-from django.utils import timezone
 
 from apps.calendario.models import Dre, Ue
-from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento, EventoFechamento, EventoTipo
 
@@ -90,6 +88,8 @@ class ItemTipoEvento(TypedDict):
 class RepositorioTipoEvento(RepositorioBase[EventoTipo]):
     """Persiste tipos de evento com as operações compartilhadas."""
 
+    campos_publicos = CAMPOS_PUBLICOS_TIPO_EVENTO
+
     def __init__(self) -> None:
         """Configura o model de tipo de evento."""
         super().__init__(EventoTipo)
@@ -116,6 +116,14 @@ class RepositorioTipoEvento(RepositorioBase[EventoTipo]):
             possui_eventos=models.Exists(eventos),
         )
 
+    def _registros_publicos(self) -> models.QuerySet[EventoTipo]:
+        """Monta a consulta usada pelos retornos públicos do repositório.
+
+        Returns:
+            Tipos de evento ativos com indicador de eventos.
+        """
+        return self._registros_enriquecidos()
+
     def listar_com_filtros(
         self,
         pagina_atual: int,
@@ -135,118 +143,14 @@ class RepositorioTipoEvento(RepositorioBase[EventoTipo]):
         Raises:
             ValueError: Quando os parâmetros são negativos.
         """
-        if pagina_atual < 0 or tamanho_pagina < 0:
-            raise ValueError(
-                "Os parâmetros de paginação não podem ser negativos."
-            )
         registros = (
             self._registros_enriquecidos().filter(**filtros).order_by("id")
         )
-        total_itens = registros.count()
-        inicio = pagina_atual * tamanho_pagina
-        fim = inicio + tamanho_pagina
-        itens = [
-            dict(registro)
-            for registro in registros.values(*CAMPOS_PUBLICOS_TIPO_EVENTO)[
-                inicio:fim
-            ]
-        ]
-        return {
-            "itens": itens,
-            "tamanho_pagina": tamanho_pagina,
-            "total_itens": total_itens,
-            "pagina_atual": pagina_atual,
-        }
-
-    def obter_por_uuid(self, codigo_uuid: UUID | str) -> ItemTipoEvento:
-        """Obtém um tipo de evento ativo pelo UUID público.
-
-        Args:
-            codigo_uuid: Identificador público do tipo de evento.
-
-        Returns:
-            Dados enriquecidos sem a chave primária interna.
-
-        Raises:
-            ObjectDoesNotExist: Quando o registro não existe ou foi excluído.
-        """
-        registro = (
-            self._registros_enriquecidos()
-            .values(*CAMPOS_PUBLICOS_TIPO_EVENTO)
-            .get(codigo_uuid=codigo_uuid)
-        )
-        return cast(ItemTipoEvento, registro)
-
-    def inserir_devolve_por_uuid(
-        self,
-        dados: Mapping[str, object],
-        usuario: UsuarioAuditoria = SISTEMA,
-    ) -> ItemTipoEvento:
-        """Insere e retorna um tipo identificado por UUID.
-
-        Args:
-            dados: Valores internos validados para persistência.
-            usuario: Responsável pela criação.
-
-        Returns:
-            Dados enriquecidos do tipo criado.
-        """
-        instancia = EventoTipo(**dados)
-        instancia.marcar_criacao(usuario)
-        instancia.save()
-        return self.obter_por_uuid(instancia.codigo_uuid)
-
-    def atualizar_por_uuid(
-        self,
-        codigo_uuid: UUID | str,
-        dados: Mapping[str, object],
-        usuario: UsuarioAuditoria = SISTEMA,
-    ) -> ItemTipoEvento:
-        """Atualiza um tipo localizado pelo UUID público.
-
-        Args:
-            codigo_uuid: Identificador público do tipo de evento.
-            dados: Valores internos validados para substituição.
-            usuario: Responsável pela alteração.
-
-        Returns:
-            Dados enriquecidos do tipo atualizado.
-
-        Raises:
-            ObjectDoesNotExist: Quando o registro não existe ou foi excluído.
-        """
-        instancia = self.gerenciador.get(
-            codigo_uuid=codigo_uuid,
-            excluido=False,
-        )
-        for campo, valor in dados.items():
-            setattr(instancia, campo, valor)
-        instancia.marcar_alteracao(usuario)
-        instancia.save()
-        return self.obter_por_uuid(codigo_uuid)
-
-    def excluir_por_uuids(
-        self,
-        codigos_uuid: list[UUID | str],
-        usuario: UsuarioAuditoria = SISTEMA,
-    ) -> int:
-        """Exclui logicamente tipos localizados pelos UUIDs públicos.
-
-        Args:
-            codigos_uuid: Identificadores públicos dos tipos de evento.
-            usuario: Responsável pela exclusão.
-
-        Returns:
-            Quantidade de registros excluídos.
-        """
-        return self.gerenciador.filter(
-            codigo_uuid__in=codigos_uuid,
-            excluido=False,
-        ).update(
-            excluido=True,
-            alterado_em=timezone.now(),
-            alterado_por=usuario.nome,
-            alterado_rf=usuario.rf,
+        return self._paginar(
+            registros,
+            pagina_atual,
+            tamanho_pagina,
+            self.campos_publicos,
         )
 
     def existe_com_descricao(

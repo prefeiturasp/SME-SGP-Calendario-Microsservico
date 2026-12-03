@@ -433,8 +433,8 @@ class TestServicoTipoCalendarioAtualizar(SimpleTestCase):
         )
 
 
-class TestServicoTipoCalendarioExcluir(SimpleTestCase):
-    """Valida as regras de exclusão de tipo de calendário."""
+class TestServicoTipoCalendarioExcluirPorCodigosUuid(SimpleTestCase):
+    """Valida a exclusão em lote de tipos de calendário."""
 
     def setUp(self) -> None:
         """Configura os repositories isolados usados na exclusão."""
@@ -443,49 +443,6 @@ class TestServicoTipoCalendarioExcluir(SimpleTestCase):
             instance=True,
         )
         self.servico = ServicoTipoCalendario(repositorio=self.repositorio)
-        self.repositorio.obter_por_uuid.return_value = {
-            "codigo_uuid": UUID_TIPO
-        }
-        self.repositorio.excluir_por_uuid.return_value = 1
-
-    def test_exclui_logicamente_um_registro_sem_eventos(self) -> None:
-        """Delega a exclusão de somente um identificador ao repository."""
-        usuario = UsuarioAuditoria(nome="Maria", rf="1234567")
-        self.repositorio.possui_eventos.return_value = False
-
-        resultado = self.servico.excluir(UUID_TIPO, usuario)
-
-        self.assertEqual(resultado, 1)
-        self.repositorio.excluir_por_uuid.assert_called_once_with(
-            UUID_TIPO,
-            usuario,
-        )
-
-    def test_bloqueia_exclusao_quando_possui_eventos(self) -> None:
-        """Recusa exclusão diante de qualquer evento vinculado."""
-        self.repositorio.possui_eventos.return_value = True
-
-        with self.assertRaises(TipoCalendarioError) as contexto:
-            self.servico.excluir(UUID_TIPO)
-
-        self.assertEqual(
-            contexto.exception.codigo,
-            "TIPO_CALENDARIO_EXCLUSAO_BLOQUEADA_POR_EVENTOS",
-        )
-        self.repositorio.excluir_por_uuid.assert_not_called()
-
-    def test_rejeita_exclusao_de_registro_inexistente(self) -> None:
-        """Informa erro de domínio antes de consultar eventos."""
-        self.repositorio.obter_por_uuid.side_effect = ObjectDoesNotExist
-
-        with self.assertRaises(TipoCalendarioError) as contexto:
-            self.servico.excluir(UUID_TIPO)
-
-        self.assertEqual(
-            contexto.exception.codigo,
-            "TIPO_CALENDARIO_NAO_ENCONTRADO",
-        )
-        self.repositorio.possui_eventos.assert_not_called()
 
     def test_exclui_lista_de_tipos_sem_eventos(self) -> None:
         """Delega a exclusão dos UUIDs validados ao repository."""

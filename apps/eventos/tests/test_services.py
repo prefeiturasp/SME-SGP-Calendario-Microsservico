@@ -1186,7 +1186,7 @@ class TestInserir(ServicoTestCase):
         """Configura retornos padrão do repositório."""
         super().setUp()
         self.repositorio.existe_com_descricao.return_value = False
-        self.repositorio.inserir_devolve_por_uuid.return_value = _registro()
+        self.repositorio.inserir.return_value = _registro()
 
     def test_insere_normalizando_descricao(self) -> None:
         """Persiste os dados validados com a descrição normalizada."""
@@ -1198,9 +1198,7 @@ class TestInserir(ServicoTestCase):
         self.repositorio.existe_com_descricao.assert_called_once_with(
             "Reunião Pedagógica"
         )
-        dados = self.repositorio.inserir_devolve_por_uuid.call_args.kwargs[
-            "dados"
-        ]
+        dados = self.repositorio.inserir.call_args.kwargs["dados"]
         self.assertEqual(
             dados,
             {
@@ -1215,9 +1213,7 @@ class TestInserir(ServicoTestCase):
             },
         )
         self.assertEqual(
-            self.repositorio.inserir_devolve_por_uuid.call_args.kwargs[
-                "usuario"
-            ],
+            self.repositorio.inserir.call_args.kwargs["usuario"],
             self.usuario,
         )
 
@@ -1226,9 +1222,7 @@ class TestInserir(ServicoTestCase):
         self.servico.inserir(_dados())
 
         self.assertIs(
-            self.repositorio.inserir_devolve_por_uuid.call_args.kwargs[
-                "usuario"
-            ],
+            self.repositorio.inserir.call_args.kwargs["usuario"],
             SISTEMA,
         )
 
@@ -1241,7 +1235,7 @@ class TestInserir(ServicoTestCase):
             self.servico.inserir,
             _dados(),
         )
-        self.repositorio.inserir_devolve_por_uuid.assert_not_called()
+        self.repositorio.inserir.assert_not_called()
 
     def test_campos_invalidos(self) -> None:
         """Recusa valores fora dos domínios permitidos."""
@@ -1257,7 +1251,7 @@ class TestInserir(ServicoTestCase):
                 self.afirmar_erro(
                     codigo, self.servico.inserir, _dados(**alteracao)
                 )
-        self.repositorio.inserir_devolve_por_uuid.assert_not_called()
+        self.repositorio.inserir.assert_not_called()
 
     def test_campos_obrigatorios_ausentes(self) -> None:
         """Exige local de ocorrência, letivo e tipo de data."""

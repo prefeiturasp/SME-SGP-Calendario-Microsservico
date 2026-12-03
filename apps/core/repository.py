@@ -24,6 +24,8 @@ class RespostaPaginada(TypedDict):
 class RepositorioBase[ModeloT: ModeloBase]:
     """Oferece persistência comum para models baseados em ``ModeloBase``."""
 
+    campos_publicos: Sequence[str] | None = None
+
     def __init__(self, modelo: type[ModeloT]) -> None:
         """Configura o model manipulado pelo repositório.
 
@@ -53,24 +55,10 @@ class RepositorioBase[ModeloT: ModeloBase]:
         Raises:
             ValueError: Quando os parâmetros são negativos.
         """
-        if pagina_atual < 0 or tamanho_pagina < 0:
-            raise ValueError(
-                "Os parâmetros de paginação não podem ser negativos."
-            )
-
         registros = self.gerenciador.filter(excluido=False).order_by(
             self.modelo._meta.pk.name
         )
-        total_itens = registros.count()
-        inicio = pagina_atual * tamanho_pagina
-        fim = inicio + tamanho_pagina
-        itens = [dict(registro) for registro in registros.values()[inicio:fim]]
-        return {
-            "itens": itens,
-            "tamanho_pagina": tamanho_pagina,
-            "total_itens": total_itens,
-            "pagina_atual": pagina_atual,
-        }
+        return self._paginar(registros, pagina_atual, tamanho_pagina)
 
     def inserir(
         self,
@@ -89,7 +77,7 @@ class RepositorioBase[ModeloT: ModeloBase]:
         instancia = self.modelo(**dados)
         instancia.marcar_criacao(usuario)
         instancia.save()
-        return self._obter_dados(instancia.pk)
+        return self.obter_por_uuid(instancia.codigo_uuid)
 
     def obter_por_id(self, identificador: object) -> dict[str, object]:
         """Obtém um registro ativo pelo identificador.
@@ -105,6 +93,31 @@ class RepositorioBase[ModeloT: ModeloBase]:
                 excluído logicamente.
         """
         return self._obter_dados(identificador, somente_ativos=True)
+
+    def obter_por_uuid(
+        self,
+        codigo_uuid: UUID | str,
+    ) -> dict[str, object]:
+        """Obtém um registro ativo pelo UUID público.
+
+        Args:
+            codigo_uuid: Identificador público do registro.
+
+        Returns:
+            Registro persistido no formato de dicionário.
+
+        Raises:
+            ObjectDoesNotExist: Quando o registro não existe ou está
+                excluído logicamente.
+        """
+        registros = self._registros_publicos()
+        if self.campos_publicos is None:
+            registro = registros.values().get(codigo_uuid=codigo_uuid)
+        else:
+            registro = registros.values(*self.campos_publicos).get(
+                codigo_uuid=codigo_uuid
+            )
+        return cast(dict[str, object], registro)
 
     def atualizar(
         self,
@@ -144,6 +157,43 @@ class RepositorioBase[ModeloT: ModeloBase]:
         )
         return self._obter_dados(instancia.pk)
 
+    def atualizar_por_uuid(
+        self,
+        codigo_uuid: UUID | str,
+        dados: Mapping[str, object],
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> dict[str, object]:
+        """Atualiza um registro ativo localizado pelo UUID público.
+
+        Args:
+            codigo_uuid: Identificador público do registro.
+            dados: Novos valores dos campos.
+            usuario: Responsável pela alteração.
+
+        Returns:
+            Registro atualizado no formato de dicionário.
+
+        Raises:
+            ObjectDoesNotExist: Quando o registro não existe ou está
+                excluído logicamente.
+        """
+        instancia = self.gerenciador.get(
+            codigo_uuid=codigo_uuid,
+            excluido=False,
+        )
+        for campo, valor in dados.items():
+            setattr(instancia, campo, valor)
+        instancia.marcar_alteracao(usuario)
+        instancia.save(
+            update_fields=[
+                *dados,
+                "alterado_em",
+                "alterado_por",
+                "alterado_rf",
+            ]
+        )
+        return self.obter_por_uuid(codigo_uuid)
+
     def excluir(
         self,
         identificadores: Sequence[object],
@@ -168,6 +218,75 @@ class RepositorioBase[ModeloT: ModeloBase]:
             alterado_rf=usuario.rf,
         )
         return quantidade
+
+    def excluir_por_uuids(
+        self,
+        codigos_uuid: Sequence[UUID | str],
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> int:
+        """Exclui logicamente registros pelos UUIDs públicos.
+
+        Args:
+            codigos_uuid: Identificadores públicos dos registros.
+            usuario: Responsável pela exclusão.
+
+        Returns:
+            Quantidade de registros excluídos.
+        """
+        return self.gerenciador.filter(
+            codigo_uuid__in=codigos_uuid,
+            excluido=False,
+        ).update(
+            excluido=True,
+            alterado_em=timezone.now(),
+            alterado_por=usuario.nome,
+            alterado_rf=usuario.rf,
+        )
+
+    def _registros_publicos(self) -> models.QuerySet[ModeloT]:
+        """Monta a consulta usada pelos retornos públicos do repositório.
+
+        Returns:
+            Registros ativos do model configurado.
+        """
+        return self.gerenciador.filter(excluido=False)
+
+    def _paginar(
+        self,
+        registros: models.QuerySet[ModeloT],
+        pagina_atual: int,
+        tamanho_pagina: int,
+        campos: Sequence[str] | None = None,
+    ) -> RespostaPaginada:
+        """Recorta uma consulta e monta os metadados da página.
+
+        Args:
+            registros: Consulta filtrada e ordenada.
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            campos: Campos que devem compor cada item.
+
+        Returns:
+            Itens da página e metadados da paginação.
+
+        Raises:
+            ValueError: Quando os parâmetros são negativos.
+        """
+        if pagina_atual < 0 or tamanho_pagina < 0:
+            raise ValueError(
+                "Os parâmetros de paginação não podem ser negativos."
+            )
+        total_itens = registros.count()
+        inicio = pagina_atual * tamanho_pagina
+        fim = inicio + tamanho_pagina
+        valores = registros.values(*(campos or ()))
+        itens = [dict(registro) for registro in valores[inicio:fim]]
+        return {
+            "itens": itens,
+            "tamanho_pagina": tamanho_pagina,
+            "total_itens": total_itens,
+            "pagina_atual": pagina_atual,
+        }
 
     def _obter_dados(
         self,
