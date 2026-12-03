@@ -16,6 +16,12 @@ def exige_permissao[
 ](*permissoes: Permissao,) -> Callable[[Handler], Handler]:
     """Exige pelo menos uma das permissões informadas para a operação.
 
+    Args:
+        *permissoes: Permissões alternativas para autorizar a operação.
+
+    Returns:
+        Decorador que registra as permissões aceitas no método da view.
+
     Raises:
         ValueError: Quando nenhuma permissão é informada.
     """
@@ -25,6 +31,14 @@ def exige_permissao[
     aceitas = frozenset(permissoes)
 
     def decorar(handler: Handler) -> Handler:
+        """Registra as permissões aceitas no método da view.
+
+        Args:
+            handler: Método responsável pela operação protegida.
+
+        Returns:
+            O próprio método com as permissões registradas.
+        """
         handler.permissoes_exigidas = aceitas  # type: ignore[attr-defined]
         return handler
 
@@ -32,7 +46,15 @@ def exige_permissao[
 
 
 def obter_permissoes_exigidas(handler: object) -> frozenset[Permissao]:
-    """Retorna as permissões aceitas pelo método da view."""
+    """Retorna as permissões aceitas pelo método da view.
+
+    Args:
+        handler: Método associado à operação da view.
+
+    Returns:
+        Permissões declaradas no método ou um conjunto vazio quando
+        nenhuma permissão foi registrada.
+    """
     permissoes: frozenset[Permissao] = getattr(
         handler, "permissoes_exigidas", frozenset()
     )
@@ -45,7 +67,16 @@ class PermissaoPerfilAtivo(BasePermission):
     message = "O perfil ativo não tem permissão para esta ação."
 
     def has_permission(self, request: Request, view: APIView) -> bool:
-        """Verifica se o perfil ativo tem permissão para a operação."""
+        """Verifica se o perfil ativo tem permissão para a operação.
+
+        Args:
+            request: Requisição com o usuário e o método HTTP.
+            view: View que define a operação e as permissões aceitas.
+
+        Returns:
+            Se a requisição pode prosseguir segundo as permissões do
+            perfil ativo e as regras do método HTTP.
+        """
         usuario = request.user
         if not isinstance(usuario, UsuarioSGP) or request.method is None:
             return False

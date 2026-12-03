@@ -24,6 +24,15 @@ ROTAS_INTEGRACAO: frozenset[str] = frozenset()
 
 
 def _protecao_valida(nome: str, callback: Callable[..., Any]) -> bool:
+    """Verifica se a rota tem a proteção exigida pela API.
+
+    Args:
+        nome: Nome qualificado da rota, incluindo o namespace.
+        callback: View associada à rota, com sua configuração efetiva.
+
+    Returns:
+        Se a rota é pública ou atende às exigências da sua categoria.
+    """
     if nome in ROTAS_PUBLICAS:
         return True
 
@@ -77,11 +86,23 @@ class VerificarProtecaoDaApiMiddleware:
     def __init__(
         self, get_response: Callable[[HttpRequest], HttpResponse]
     ) -> None:
-        """Recebe o próximo middleware da cadeia."""
+        """Configura o encaminhamento de requisições.
+
+        Args:
+            get_response: Componente que recebe a requisição após este
+                middleware.
+        """
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
-        """Encaminha a requisição na cadeia."""
+        """Encaminha a requisição na cadeia.
+
+        Args:
+            request: Requisição HTTP recebida pelo middleware.
+
+        Returns:
+            Resposta produzida pelo restante da cadeia.
+        """
         return self.get_response(request)
 
     def process_view(
@@ -91,7 +112,18 @@ class VerificarProtecaoDaApiMiddleware:
         _view_args: tuple[Any, ...],
         _view_kwargs: dict[str, Any],
     ) -> HttpResponse | None:
-        """Bloqueia a requisição se a rota estiver incorreta."""
+        """Bloqueia requisições para rotas da API com proteção inválida.
+
+        Args:
+            request: Requisição com o caminho e a resolução da rota.
+            view_func: View selecionada pelo resolvedor de URLs.
+            _view_args: Argumentos posicionais extraídos da URL.
+            _view_kwargs: Argumentos nomeados extraídos da URL.
+
+        Returns:
+            Resposta de erro HTTP 500 se a proteção for inválida ou
+            None para permitir que o Django prossiga.
+        """
         if not request.path_info.startswith("/api/v1/"):
             return None
         resolucao = request.resolver_match
@@ -108,6 +140,16 @@ class VerificarProtecaoDaApiMiddleware:
 def _verificar_resolver(
     resolver: URLResolver, prefixo: str = "", namespace: str = ""
 ) -> list[Error]:
+    """Lista as rotas da API com proteção inválida no resolvedor.
+
+    Args:
+        resolver: Resolvedor que contém as rotas a verificar.
+        prefixo: Caminho acumulado dos resolvedores superiores.
+        namespace: Namespace acumulado dos resolvedores superiores.
+
+    Returns:
+        Erros de configuração das rotas da API encontradas.
+    """
     erros = []
     for rota in resolver.url_patterns:
         caminho = prefixo + str(rota.pattern)
@@ -130,5 +172,13 @@ def _verificar_resolver(
 
 @register(Tags.urls)
 def verificar_protecao_da_api(**kwargs: Any) -> list[Error]:
-    """Lista as rotas da API com autenticação ou permissão incorreta."""
+    """Lista as rotas da API com autenticação ou permissão incorreta.
+
+    Args:
+        **kwargs: Argumentos fornecidos pelo sistema de checks do Django.
+
+    Returns:
+        Erros de configuração das rotas da API. Retorna uma lista vazia
+        quando todas as rotas verificadas têm proteção válida.
+    """
     return _verificar_resolver(get_resolver())
