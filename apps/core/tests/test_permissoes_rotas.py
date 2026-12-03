@@ -1,5 +1,6 @@
 """Integração do Bearer e do middleware nas rotas reais de consulta."""
 
+from secrets import token_hex
 from unittest.mock import patch
 
 from django.test import SimpleTestCase, override_settings
@@ -16,6 +17,8 @@ from apps.core.tests.test_bearer import (
     gerar_token,
 )
 from apps.eventos.api import views as eventos
+
+CHAVE_API_TESTE = token_hex(16)
 
 
 class MatrizPermissoesTest(SimpleTestCase):
@@ -57,7 +60,7 @@ class MatrizPermissoesTest(SimpleTestCase):
 
 
 @override_settings(
-    API_KEY="chave-interna-teste",
+    API_KEY=CHAVE_API_TESTE,
     BEARER_TOKEN_SIGNING_KEY=CHAVE_TESTE,
     BEARER_TOKEN_ISSUER=EMISSOR_TESTE,
     BEARER_TOKEN_AUDIENCE=AUDIENCIA_TESTE,
@@ -98,7 +101,7 @@ class TestPermissoesRotas(SimpleTestCase):
         cliente = APIClient()
         token = gerar_token(omitir=("roles",))
         url = reverse("tipo-calendario-lista")
-        resposta = cliente.get(url, HTTP_X_API_KEY="chave-interna-sintetica")
+        resposta = cliente.get(url, HTTP_X_API_KEY=CHAVE_API_TESTE)
         self.assertEqual(resposta.status_code, 401)
         cliente.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
         self.assertEqual(cliente.get(url).status_code, 403)
@@ -113,9 +116,7 @@ class TestPermissoesRotas(SimpleTestCase):
             self.assertEqual(cliente.get(url).status_code, 401)
             invalido = cliente.get(url, HTTP_AUTHORIZATION="Bearer invalido")
             self.assertEqual(invalido.status_code, 401)
-            apenas_chave = cliente.get(
-                url, HTTP_X_API_KEY="chave-interna-sintetica"
-            )
+            apenas_chave = cliente.get(url, HTTP_X_API_KEY=CHAVE_API_TESTE)
             self.assertEqual(apenas_chave.status_code, 401)
             servico.assert_not_called()
             servico.return_value.listar.return_value = {

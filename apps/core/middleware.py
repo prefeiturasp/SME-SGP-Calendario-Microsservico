@@ -88,8 +88,8 @@ class VerificarProtecaoDaApiMiddleware:
         self,
         request: HttpRequest,
         view_func: Callable[..., Any],
-        view_args: tuple[Any, ...],
-        view_kwargs: dict[str, Any],
+        _view_args: tuple[Any, ...],
+        _view_kwargs: dict[str, Any],
     ) -> HttpResponse | None:
         """Bloqueia a requisição se a rota estiver incorreta."""
         if not request.path_info.startswith("/api/v1/"):

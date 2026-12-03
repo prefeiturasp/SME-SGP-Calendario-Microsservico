@@ -1,7 +1,7 @@
 """Autorização de ações pelo perfil ativo do NOVO-SGP."""
 
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any
 
 from rest_framework.permissions import BasePermission
 from rest_framework.request import Request
@@ -10,10 +10,10 @@ from rest_framework.views import APIView
 from apps.core.authentication import UsuarioSGP
 from apps.core.permissoes_novosgp import Permissao
 
-Handler = TypeVar("Handler", bound=Callable[..., Any])
 
-
-def exige_permissao(*permissoes: Permissao) -> Callable[[Handler], Handler]:
+def exige_permissao[
+    Handler: Callable[..., Any]
+](*permissoes: Permissao,) -> Callable[[Handler], Handler]:
     """Exige pelo menos uma das permissões informadas para a operação.
 
     Raises:
