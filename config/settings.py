@@ -42,6 +42,16 @@ ALLOWED_HOSTS = [
 # Autenticação entre serviços.
 API_KEY = os.environ.get("API_KEY", "")
 API_KEY_HEADER = os.environ.get("API_KEY_HEADER", "X-API-Key")
+BEARER_TOKEN_SIGNING_KEY = os.environ.get("BEARER_TOKEN_SIGNING_KEY", "")
+BEARER_TOKEN_ISSUER = os.environ.get("BEARER_TOKEN_ISSUER", "")
+BEARER_TOKEN_AUDIENCE = os.environ.get("BEARER_TOKEN_AUDIENCE", "")
+BEARER_TOKEN_ALGORITHMS = [
+    algoritmo.strip()
+    for algoritmo in os.environ.get("BEARER_TOKEN_ALGORITHMS", "HS256").split(
+        ","
+    )
+    if algoritmo.strip()
+]
 
 INSTALLED_APPS = [
     "django.contrib.staticfiles",
@@ -57,6 +67,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
+    "apps.core.middleware.VerificarProtecaoDaApiMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
 ]
