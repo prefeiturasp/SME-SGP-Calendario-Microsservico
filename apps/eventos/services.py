@@ -848,8 +848,12 @@ class ServicoTipoEvento:
 
         self.validador.mensagem_descricao_duplicada(existe_duplicacao)
 
-        return self.repositorio.inserir_devolve_por_uuid(
-            dados=dados_persistencia, usuario=usuario
+        return cast(
+            ItemTipoEvento,
+            self.repositorio.inserir(
+                dados=dados_persistencia,
+                usuario=usuario,
+            ),
         )
 
     def obter_por_codigo_uuid(
@@ -862,8 +866,11 @@ class ServicoTipoEvento:
         )
 
         try:
-            return self.repositorio.obter_por_uuid(
-                codigo_uuid=codigo_uuid_validado[0]
+            return cast(
+                ItemTipoEvento,
+                self.repositorio.obter_por_uuid(
+                    codigo_uuid=codigo_uuid_validado[0]
+                ),
             )
         except ObjectDoesNotExist:
             self.validador.mensagem_evento_nao_encontrado(existente=False)
@@ -904,10 +911,13 @@ class ServicoTipoEvento:
 
         self.validador.mensagem_descricao_duplicada(existe_duplicacao)
 
-        return self.repositorio.atualizar_por_uuid(
-            codigo_uuid=codigo_uuid_verificado,
-            dados=dados,
-            usuario=usuario,
+        return cast(
+            ItemTipoEvento,
+            self.repositorio.atualizar_por_uuid(
+                codigo_uuid=codigo_uuid_verificado,
+                dados=dados,
+                usuario=usuario,
+            ),
         )
 
     def excluir(

@@ -55,8 +55,8 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
             {"nome": "Calendário atualizado"},
             self.usuario,
         )
-        quantidade = self.repositorio.excluir_por_uuid(
-            codigo_uuid,
+        quantidade = self.repositorio.excluir_por_uuids(
+            [codigo_uuid],
             self.usuario,
         )
 

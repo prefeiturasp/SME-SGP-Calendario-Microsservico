@@ -1,6 +1,7 @@
 """Testes do repositório base compartilhado."""
 
-from uuid import uuid4
+from typing import cast
+from uuid import UUID, uuid4
 
 from django.db import IntegrityError, connection, models
 from django.test import TransactionTestCase
@@ -86,6 +87,16 @@ class TestRepositorioBase(TransactionTestCase):
         with self.assertRaises(RegistroTeste.DoesNotExist):
             self.repositorio.obter_por_id(registro["id"])
 
+    def test_obter_por_uuid_retorna_registro_ativo(self) -> None:
+        """Consulta um registro ativo pelo UUID público."""
+        registro = self.repositorio.inserir({"nome": "Evento"})
+
+        encontrado = self.repositorio.obter_por_uuid(
+            cast(UUID, registro["codigo_uuid"])
+        )
+
+        self.assertEqual(encontrado, registro)
+
     def test_listar_retorna_pagina_somente_com_registros_ativos(self) -> None:
         """Pagina registros ativos e informa o total antes do recorte."""
         self.repositorio.inserir({"nome": "Primeiro"})
@@ -163,6 +174,20 @@ class TestRepositorioBase(TransactionTestCase):
                 {"nome": "Atualizado"},
             )
 
+    def test_atualizar_por_uuid_aplica_dados_e_auditoria(self) -> None:
+        """Atualiza pelo UUID e identifica o responsável."""
+        registro = self.repositorio.inserir({"nome": "Anterior"})
+
+        atualizado = self.repositorio.atualizar_por_uuid(
+            cast(UUID, registro["codigo_uuid"]),
+            {"nome": "Atualizado"},
+            self.usuario,
+        )
+
+        self.assertEqual(atualizado["nome"], "Atualizado")
+        self.assertEqual(atualizado["alterado_por"], "Maria")
+        self.assertEqual(atualizado["alterado_rf"], "1234567")
+
     def test_excluir_atualiza_lista_de_registros(self) -> None:
         """Marca os registros ativos e retorna a quantidade afetada."""
         primeiro = self.repositorio.inserir({"nome": "Primeiro"})
@@ -179,3 +204,20 @@ class TestRepositorioBase(TransactionTestCase):
         self.assertTrue(
             all(registro.alterado_por == "Maria" for registro in registros)
         )
+
+    def test_excluir_por_uuids_atualiza_lista_de_registros(self) -> None:
+        """Marca pelos UUIDs os registros ativos e informa a quantidade."""
+        primeiro = self.repositorio.inserir({"nome": "Primeiro"})
+        segundo = self.repositorio.inserir({"nome": "Segundo"})
+
+        quantidade = self.repositorio.excluir_por_uuids(
+            [
+                cast(UUID, primeiro["codigo_uuid"]),
+                cast(UUID, segundo["codigo_uuid"]),
+            ],
+            self.usuario,
+        )
+
+        self.assertEqual(quantidade, 2)
+        registros = RegistroTeste._default_manager.order_by("id")
+        self.assertTrue(all(registro.excluido for registro in registros))

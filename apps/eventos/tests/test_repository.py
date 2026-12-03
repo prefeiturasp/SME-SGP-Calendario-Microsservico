@@ -643,12 +643,12 @@ class TestObterPorUuid(RepositorioTestCase):
             self.repositorio.obter_por_uuid(tipo.codigo_uuid)
 
 
-class TestInserirDevolvePorUuid(RepositorioTestCase):
+class TestInserir(RepositorioTestCase):
     """Valida a inserção com retorno enriquecido."""
 
     def test_insere_com_auditoria_do_usuario(self) -> None:
         """Grava os dados e a autoria da criação."""
-        item = self.repositorio.inserir_devolve_por_uuid(
+        item = self.repositorio.inserir(
             _dados_tipo(descricao="Novo"), self.usuario
         )
 
@@ -660,7 +660,7 @@ class TestInserirDevolvePorUuid(RepositorioTestCase):
 
     def test_usa_sistema_como_usuario_padrao(self) -> None:
         """Atribui a autoria ao sistema quando não há usuário."""
-        item = self.repositorio.inserir_devolve_por_uuid(_dados_tipo())
+        item = self.repositorio.inserir(_dados_tipo())
 
         self.assertEqual(item["criado_por"], SISTEMA.nome)
         self.assertEqual(item["criado_rf"], SISTEMA.rf)

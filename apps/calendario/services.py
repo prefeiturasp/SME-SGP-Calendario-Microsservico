@@ -258,36 +258,6 @@ class ServicoTipoCalendario:
             )
         return dados_atualizacao
 
-    def excluir(
-        self,
-        codigo_uuid: object,
-        usuario: UsuarioAuditoria = SISTEMA,
-    ) -> int:
-        """Exclui logicamente um tipo de calendário sem eventos.
-
-        Args:
-            codigo_uuid: Identificador público do tipo de calendário.
-            usuario: Responsável pela exclusão.
-
-        Returns:
-            Quantidade de registros excluídos logicamente.
-
-        Raises:
-            TipoCalendarioError: Quando o registro não existe ou possui
-                eventos, inclusive eventos excluídos logicamente.
-        """
-        codigo_uuid_validado = self.validador.validar_codigo_uuid(codigo_uuid)
-        self.obter_por_uuid(codigo_uuid_validado)
-        if self.repositorio.possui_eventos(codigo_uuid_validado):
-            raise TipoCalendarioError(
-                CODIGO_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
-                MENSAGEM_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
-            )
-        return self.repositorio.excluir_por_uuid(
-            codigo_uuid_validado,
-            usuario,
-        )
-
     def excluir_por_codigos_uuid(
         self,
         codigos_uuid: list[object],
