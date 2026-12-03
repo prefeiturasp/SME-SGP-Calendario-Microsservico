@@ -1,4 +1,4 @@
-"""Autenticação entre serviços por API Key."""
+"""Autenticação de serviços por API Key e de usuários por Bearer."""
 
 import hmac
 from dataclasses import dataclass
@@ -130,7 +130,6 @@ class AutenticacaoBearer(BaseAuthentication):
                         "perfil",
                         "nome",
                         "rf",
-                        "roles",
                     ],
                 },
             )
@@ -140,12 +139,14 @@ class AutenticacaoBearer(BaseAuthentication):
                 "Token inválido ou expirado."
             ) from erro
 
-        login, nome, rf, roles = (
+        login, nome, rf = (
             claims["login"],
             claims["nome"],
             claims["rf"],
-            claims["roles"],
         )
+        roles = claims.get("roles", [])
+        if isinstance(roles, str):
+            roles = [roles]
         if (
             not all(
                 isinstance(campo, str) and campo.strip()
@@ -170,7 +171,5 @@ class AutenticacaoBearer(BaseAuthentication):
         )
 
     def authenticate_header(self, request: Request) -> str:
-        """Retorna o tipo de autenticação esperado quando 
-           faltam credenciais válidas.
-        """
+        """Retorna o tipo de autenticação."""
         return "Bearer"

@@ -9,14 +9,15 @@ from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory
 
 from apps.core.authentication import AutenticacaoBearer, UsuarioSGP
-from apps.core.usuario_requisicao import obter_usuario
+from apps.core.excecoes import NegocioError
+from apps.core.usuario_requisicao import exigir_usuario, obter_usuario
 
 CHAVE_TESTE = "chave-de-teste-bearer"
 EMISSOR_TESTE = "emissor-de-teste"
 AUDIENCIA_TESTE = "audiencia-de-teste"
 
 
-def gerar_token(**claims: object) -> str:
+def gerar_token(*, omitir: tuple[str, ...] = (), **claims: object) -> str:
     """Emite um token no formato fornecido pelo legado."""
     dados = {
         "login": "usuario",
@@ -29,7 +30,10 @@ def gerar_token(**claims: object) -> str:
         "iss": EMISSOR_TESTE,
         "aud": AUDIENCIA_TESTE,
     }
-    return jwt.encode(dados | claims, CHAVE_TESTE, algorithm="HS256")
+    payload = dados | claims
+    for campo in omitir:
+        del payload[campo]
+    return jwt.encode(payload, CHAVE_TESTE, algorithm="HS256")
 
 
 @override_settings(
@@ -68,11 +72,45 @@ class TestAutenticacaoBearer(SimpleTestCase):
         with self.assertRaises(AuthenticationFailed):
             AutenticacaoBearer().authenticate(self.requisicao(gerar_token()))
 
+    @override_settings(
+        BEARER_TOKEN_SIGNING_KEY="outra-chave-sintetica-para-testes-do-bearer"
+    )
+    def test_recusa_token_assinado_com_outra_chave(self) -> None:
+        """Recusa o token quando a assinatura não confere."""
+        with self.assertRaises(AuthenticationFailed):
+            AutenticacaoBearer().authenticate(self.requisicao(gerar_token()))
+
+    def test_recusa_cabecalho_bearer_incompleto(self) -> None:
+        """Recusa um cabeçalho Bearer sem token."""
+        request = Request(
+            APIRequestFactory().get("/", HTTP_AUTHORIZATION="Bearer")
+        )
+        with self.assertRaises(AuthenticationFailed):
+            AutenticacaoBearer().authenticate(request)
+
+    def test_aceita_role_unica_como_texto(self) -> None:
+        """Reconhece a única permissão emitida."""
+        usuario = self.requisicao(gerar_token(roles="64")).user
+        assert isinstance(usuario, UsuarioSGP)
+        self.assertEqual(usuario.permissoes, {"64"})
+
+    def test_recusa_dados_de_auditoria_acima_do_limite(self) -> None:
+        """Recusa nome ou RF que excede colunas de auditoria."""
+        for dados in ({"nome": "a" * 201}, {"rf": "1" * 101}):
+            with self.subTest(campo=next(iter(dados))):
+                request = self.requisicao(gerar_token(**dados))
+                with self.assertRaises(NegocioError) as erro:
+                    exigir_usuario(request)
+                self.assertEqual(
+                    erro.exception.codigo, "USUARIO_AUDITORIA_INVALIDO"
+                )
+
     def test_recusa_claims_invalidas(self) -> None:
         """Recusa perfil, roles, validade, emissor e audiência inválidos."""
         for claims in (
             {"perfil": "invalido"},
-            {"roles": "64"},
+            {"roles": "64,88"},
+            {"roles": None},
             {"roles": [64]},
             {"exp": 1},
             {"nbf": int(time()) + 60},
