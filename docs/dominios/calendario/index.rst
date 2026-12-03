@@ -95,10 +95,9 @@ o tamanho da página, o total de eventos encontrados e a página atual.
 Usuário
 ^^^^^^^
 
-A API Key identifica o serviço que chama. O usuário que executa uma
-escrita vem nos headers ``X-Usuario-Rf`` e ``X-Usuario-Nome`` e é gravado
-nas colunas de auditoria. Sem o RF, a escrita é recusada com
-``USUARIO_NAO_INFORMADO``.
+O usuário envia o JWT do NOVO-SGP como Bearer. A API usa o perfil ativo
+para verificar a permissão da ação e lê o nome e o RF do token para
+gravar a autoria da escrita.
 
 Formato dos erros
 ^^^^^^^^^^^^^^^^^

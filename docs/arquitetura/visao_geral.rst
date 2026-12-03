@@ -117,8 +117,30 @@ Cada requisição passa pelas camadas na mesma ordem:
 
    HTTP -> api/views.py -> services.py -> repository.py -> models.py
 
-- ``apps/core``: autenticação por API Key e endpoint de health.
+- ``apps/core``: autenticação, autorização por ação e endpoint de health.
 - ``apps/calendario``: domínio do Calendário Escolar.
 - ``apps/eventos``: eventos do Calendário Escolar.
 - ``apps/motor_dias_letivos``: cálculo e visão dos dias letivos de cada
   calendário da SME e da UE.
+
+Proteção das rotas de usuário
+-----------------------------
+
+Tipos de calendário, tipos de feriado, bimestres, eventos e tipos de
+evento exigem ``Authorization: Bearer <token do NOVO-SGP>``.
+
+A consulta de modalidades exige um Bearer válido e aceita um perfil
+sem permissões. O NOVO-SGP pode omitir ``roles`` se o perfil não tiver
+permissões ou enviar um único ID.
+
+Os CRUDs herdam de ``ViewAutenticadaComPermissao``. Cada método informa as
+permissões aceitas com ``@exige_permissao``. Para uma rota que só exige
+Bearer válido, use ``ViewAutenticada``. Na consulta
+de tipos de calendário, por exemplo, consultar tipo de calendário escolar
+ou consultar evento autoriza a operação. Em tipos de feriado, o POST e o
+PUT aceitam as permissões de incluir ou alterar tipo de feriado.
+Depois de validar o token, o autenticador lê o login, o perfil e suas permissões.
+O nome e o RF do token são usados na auditoria.
+
+O middleware confere a proteção declarada após o CORS. Credencial ausente ou inválida
+recebe 401. O perfil sem permissão recebe 403.
