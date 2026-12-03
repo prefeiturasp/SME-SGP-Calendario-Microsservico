@@ -13,10 +13,8 @@ from drf_spectacular.utils import (
     extend_schema,
 )
 from rest_framework import status
-from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.views import APIView
 
 from apps.calendario.constants import (
     PAGINACAO_INVALIDA,
@@ -72,9 +70,16 @@ from apps.calendario.services import (
     ServicoTipoCalendario,
 )
 from apps.core.api.excecoes import montar_corpo_erro
-from apps.core.api.schema import AutoSchemaComCorpoDelete
+from apps.core.api.schema import (
+    ERROS_DE_AUTENTICACAO_E_PERMISSAO,
+    AutoSchemaComCorpoDelete,
+)
+from apps.core.api.views import ViewAutenticada, ViewAutenticadaComPermissao
 from apps.core.excecoes import NegocioError
+from apps.core.permissoes import exige_permissao
+from apps.core.permissoes_novosgp import Permissao
 from apps.core.serializers import ErroSerializer, RespostaPaginadaSerializer
+from apps.core.usuario_requisicao import exigir_usuario
 
 _TAG = "Tipos de calendário"
 _TAG_MODALIDADES = "Modalidades"
@@ -357,14 +362,8 @@ def _validar_paginacao(request: Request) -> tuple[int, int]:
     )
 
 
-class TiposCalendarioView(APIView):
-    """Lista e cadastra tipos de calendário.
-
-    Aberta, sem autenticação, até a integração do Bearer token.
-    """
-
-    authentication_classes = []
-    permission_classes = [AllowAny]
+class TiposCalendarioView(ViewAutenticadaComPermissao):
+    """Lista e cadastra tipos de calendário."""
 
     @extend_schema(
         tags=[_TAG],
@@ -376,6 +375,7 @@ class TiposCalendarioView(APIView):
         parameters=[ParametrosListagemSerializer],
         request=None,
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: OpenApiResponse(
                 response=RespostaPaginadaSerializer,
                 description="Página de tipos de calendário.",
@@ -388,7 +388,10 @@ class TiposCalendarioView(APIView):
             ),
         },
         operation_id="tipo_calendario_listar",
-        auth=[],
+    )
+    @exige_permissao(
+        Permissao.TIPO_CALENDARIO_ESCOLAR_CONSULTA,
+        Permissao.EVENTO_CONSULTA,
     )
     def get(self, request: Request) -> Response:
         """Valida a paginação e devolve a página pedida.
@@ -423,6 +426,7 @@ class TiposCalendarioView(APIView):
         request=TipoCalendarioCadastroSerializer,
         examples=[_EXEMPLO_CADASTRO],
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             201: OpenApiResponse(
                 response=TipoCalendarioDetalheSerializer,
                 description="Tipo de calendário cadastrado.",
@@ -447,8 +451,8 @@ class TiposCalendarioView(APIView):
             ),
         },
         operation_id="tipo_calendario_cadastrar",
-        auth=[],
     )
+    @exige_permissao(Permissao.TIPO_CALENDARIO_ESCOLAR_INCLUSAO)
     def post(self, request: Request) -> Response:
         """Valida os dados e cadastra o tipo de calendário pelo service.
 
@@ -469,7 +473,7 @@ class TiposCalendarioView(APIView):
 
         with _traduzir_erro_do_servico():
             tipo_calendario = ServicoTipoCalendario().inserir(
-                cadastro.validated_data
+                cadastro.validated_data, usuario=exigir_usuario(request)
             )
 
         resposta = TipoCalendarioDetalheSerializer(tipo_calendario)
@@ -484,14 +488,8 @@ class TiposCalendarioView(APIView):
         )
 
 
-class TipoCalendarioDetalheView(APIView):
-    """Consulta, altera e exclui um tipo de calendário pelo código.
-
-    Aberta, sem autenticação, até a integração do Bearer token.
-    """
-
-    authentication_classes = []
-    permission_classes = [AllowAny]
+class TipoCalendarioDetalheView(ViewAutenticadaComPermissao):
+    """Consulta e altera um tipo de calendário pelo UUID."""
 
     @extend_schema(
         tags=[_TAG],
@@ -503,6 +501,7 @@ class TipoCalendarioDetalheView(APIView):
         parameters=[_PARAMETRO_CODIGO_UUID],
         request=None,
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: OpenApiResponse(
                 response=TipoCalendarioDetalheSerializer,
                 description="Tipo de calendário encontrado.",
@@ -515,7 +514,10 @@ class TipoCalendarioDetalheView(APIView):
             ),
         },
         operation_id="tipo_calendario_obter",
-        auth=[],
+    )
+    @exige_permissao(
+        Permissao.TIPO_CALENDARIO_ESCOLAR_CONSULTA,
+        Permissao.EVENTO_CONSULTA,
     )
     def get(self, request: Request, codigo_uuid: UUID) -> Response:
         """Devolve o tipo de calendário do código informado.
@@ -547,6 +549,7 @@ class TipoCalendarioDetalheView(APIView):
         request=TipoCalendarioCadastroSerializer,
         examples=[_EXEMPLO_ALTERACAO],
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: OpenApiResponse(
                 response=TipoCalendarioDetalheSerializer,
                 description="Tipo de calendário alterado.",
@@ -576,8 +579,8 @@ class TipoCalendarioDetalheView(APIView):
             ),
         },
         operation_id="tipo_calendario_alterar",
-        auth=[],
     )
+    @exige_permissao(Permissao.TIPO_CALENDARIO_ESCOLAR_ALTERACAO)
     def put(self, request: Request, codigo_uuid: UUID) -> Response:
         """Valida os dados e altera o tipo de calendário pelo service.
 
@@ -600,17 +603,17 @@ class TipoCalendarioDetalheView(APIView):
 
         with _traduzir_erro_do_servico():
             tipo_calendario = ServicoTipoCalendario().atualizar(
-                codigo_uuid, alteracao.validated_data
+                codigo_uuid,
+                alteracao.validated_data,
+                usuario=exigir_usuario(request),
             )
         resposta = TipoCalendarioDetalheSerializer(tipo_calendario)
         return Response(resposta.data)
 
 
-class TiposCalendarioExcluirView(APIView):
+class TiposCalendarioExcluirView(ViewAutenticadaComPermissao):
     """Exclui tipos de calendário informados no corpo da requisição."""
 
-    authentication_classes = []
-    permission_classes = [AllowAny]
     schema = AutoSchemaComCorpoDelete()
 
     @extend_schema(
@@ -623,6 +626,7 @@ class TiposCalendarioExcluirView(APIView):
         ),
         request={"application/json": TipoCalendarioExcluirSerializer},
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             204: OpenApiResponse(description="Tipos de calendário excluídos."),
             400: OpenApiResponse(
                 response=ErroSerializer,
@@ -635,8 +639,8 @@ class TiposCalendarioExcluirView(APIView):
             ),
         },
         operation_id="tipo_calendario_excluir_em_lote",
-        auth=[],
     )
+    @exige_permissao(Permissao.TIPO_CALENDARIO_ESCOLAR_EXCLUSAO)
     def delete(self, request: Request) -> Response:
         """Exclui tipos de calendário pelos UUIDs recebidos no corpo."""
         serializer = TipoCalendarioExcluirSerializer(data=request.data)
@@ -648,19 +652,14 @@ class TiposCalendarioExcluirView(APIView):
 
         with _traduzir_erro_do_servico():
             ServicoTipoCalendario().excluir_por_codigos_uuid(
-                codigos_uuid=serializer.validated_data["codigos_uuid"]
+                codigos_uuid=serializer.validated_data["codigos_uuid"],
+                usuario=exigir_usuario(request),
             )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class ModalidadesView(APIView):
-    """Lista as modalidades de ensino.
-
-    Aberta, sem autenticação, até a integração do Bearer token.
-    """
-
-    authentication_classes = []
-    permission_classes = [AllowAny]
+class ModalidadesView(ViewAutenticada):
+    """Lista as modalidades de ensino."""
 
     @extend_schema(
         tags=[_TAG_MODALIDADES],
@@ -672,6 +671,7 @@ class ModalidadesView(APIView):
         parameters=[ParametrosListagemSerializer],
         request=None,
         responses={
+            401: ErroSerializer,
             200: OpenApiResponse(
                 response=RespostaPaginadaSerializer,
                 description="Página de modalidades.",
@@ -684,7 +684,6 @@ class ModalidadesView(APIView):
             ),
         },
         operation_id="modalidade_listar",
-        auth=[],
     )
     def get(self, request: Request) -> Response:
         """Valida a paginação e devolve a página pedida.
@@ -894,14 +893,8 @@ def _validar_cadastro_feriado(request: Request) -> dict[str, object]:
     return dict(cadastro.validated_data)
 
 
-class FeriadoCalendarioListaView(APIView):
-    """Lista e cadastra tipos de feriado.
-
-    Aberta, sem autenticação, até a integração do Bearer token.
-    """
-
-    authentication_classes = []
-    permission_classes = [AllowAny]
+class FeriadoCalendarioListaView(ViewAutenticadaComPermissao):
+    """Lista e cadastra tipos de feriado."""
 
     @extend_schema(
         tags=[_TAG_FERIADO],
@@ -917,6 +910,7 @@ class FeriadoCalendarioListaView(APIView):
         ],
         request=None,
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: OpenApiResponse(
                 response=RespostaPaginadaSerializer,
                 description="Página de tipos de feriado.",
@@ -932,7 +926,11 @@ class FeriadoCalendarioListaView(APIView):
             ),
         },
         operation_id="tipos_feriado_listar",
-        auth=[],
+    )
+    @exige_permissao(
+        Permissao.TIPO_FERIADO_CONSULTA,
+        Permissao.EVENTO_ALTERACAO,
+        Permissao.EVENTO_CONSULTA,
     )
     def get(self, request: Request) -> Response:
         """Valida a paginação e os filtros e devolve a página pedida.
@@ -980,6 +978,7 @@ class FeriadoCalendarioListaView(APIView):
         request=FeriadoCalendarioCadastroSerializer,
         examples=[_EXEMPLO_CADASTRO_FIXO, _EXEMPLO_CADASTRO_MOVEL],
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             201: OpenApiResponse(
                 response=FeriadoCalendarioDetalheSerializer,
                 description="Tipo de feriado cadastrado.",
@@ -997,7 +996,10 @@ class FeriadoCalendarioListaView(APIView):
             ),
         },
         operation_id="tipos_feriado_cadastrar",
-        auth=[],
+    )
+    @exige_permissao(
+        Permissao.TIPO_FERIADO_INCLUSAO,
+        Permissao.TIPO_FERIADO_ALTERACAO,
     )
     def post(self, request: Request) -> Response:
         """Valida os dados e cadastra o tipo de feriado pelo service.
@@ -1010,7 +1012,9 @@ class FeriadoCalendarioListaView(APIView):
         """
         dados = _validar_cadastro_feriado(request)
         with _traduzir_erro_do_servico():
-            feriado = ServicoFeriadoCalendario().inserir(dados)
+            feriado = ServicoFeriadoCalendario().inserir(
+                dados, usuario=exigir_usuario(request)
+            )
         localizacao = reverse(
             "tipo-feriado-detalhe",
             kwargs={"codigo_uuid": feriado["codigo_uuid"]},
@@ -1022,14 +1026,8 @@ class FeriadoCalendarioListaView(APIView):
         )
 
 
-class FeriadoCalendarioDetalheView(APIView):
-    """Consulta, altera e exclui um tipo de feriado pelo código.
-
-    Aberta, sem autenticação, até a integração do Bearer token.
-    """
-
-    authentication_classes = []
-    permission_classes = [AllowAny]
+class FeriadoCalendarioDetalheView(ViewAutenticadaComPermissao):
+    """Consulta, altera e exclui um tipo de feriado pelo código."""
 
     @extend_schema(
         tags=[_TAG_FERIADO],
@@ -1041,6 +1039,7 @@ class FeriadoCalendarioDetalheView(APIView):
         parameters=[_PARAMETRO_CODIGO_FERIADO],
         request=None,
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: OpenApiResponse(
                 response=FeriadoCalendarioDetalheSerializer,
                 description="Tipo de feriado encontrado.",
@@ -1049,8 +1048,8 @@ class FeriadoCalendarioDetalheView(APIView):
             404: _RESPOSTA_FERIADO_NAO_ENCONTRADO,
         },
         operation_id="tipos_feriado_obter",
-        auth=[],
     )
+    @exige_permissao(Permissao.TIPO_FERIADO_CONSULTA)
     def get(self, request: Request, codigo_uuid: UUID) -> Response:
         """Devolve o tipo de feriado do código informado.
 
@@ -1076,6 +1075,7 @@ class FeriadoCalendarioDetalheView(APIView):
         request=FeriadoCalendarioCadastroSerializer,
         examples=[_EXEMPLO_CADASTRO_FIXO],
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: OpenApiResponse(
                 response=FeriadoCalendarioDetalheSerializer,
                 description="Tipo de feriado alterado.",
@@ -1097,7 +1097,10 @@ class FeriadoCalendarioDetalheView(APIView):
             ),
         },
         operation_id="tipos_feriado_alterar",
-        auth=[],
+    )
+    @exige_permissao(
+        Permissao.TIPO_FERIADO_INCLUSAO,
+        Permissao.TIPO_FERIADO_ALTERACAO,
     )
     def put(self, request: Request, codigo_uuid: UUID) -> Response:
         """Valida os dados e altera o tipo de feriado pelo service.
@@ -1111,7 +1114,9 @@ class FeriadoCalendarioDetalheView(APIView):
         """
         dados = _validar_cadastro_feriado(request)
         with _traduzir_erro_do_servico():
-            feriado = ServicoFeriadoCalendario().atualizar(codigo_uuid, dados)
+            feriado = ServicoFeriadoCalendario().atualizar(
+                codigo_uuid, dados, usuario=exigir_usuario(request)
+            )
         return Response(FeriadoCalendarioDetalheSerializer(feriado).data)
 
     @extend_schema(
@@ -1124,6 +1129,7 @@ class FeriadoCalendarioDetalheView(APIView):
         parameters=[_PARAMETRO_CODIGO_FERIADO],
         request=None,
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             204: OpenApiResponse(description="Tipo de feriado excluído."),
             404: _RESPOSTA_FERIADO_NAO_ENCONTRADO,
             409: OpenApiResponse(
@@ -1133,8 +1139,8 @@ class FeriadoCalendarioDetalheView(APIView):
             ),
         },
         operation_id="tipos_feriado_excluir",
-        auth=[],
     )
+    @exige_permissao(Permissao.TIPO_FERIADO_EXCLUSAO)
     def delete(self, request: Request, codigo_uuid: UUID) -> Response:
         """Exclui logicamente o tipo de feriado do código informado.
 
@@ -1146,18 +1152,14 @@ class FeriadoCalendarioDetalheView(APIView):
             Resposta sem corpo.
         """
         with _traduzir_erro_do_servico():
-            ServicoFeriadoCalendario().excluir([codigo_uuid])
+            ServicoFeriadoCalendario().excluir(
+                [codigo_uuid], usuario=exigir_usuario(request)
+            )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class FeriadoCalendarioExclusaoLoteView(APIView):
-    """Exclui vários tipos de feriado de uma vez.
-
-    Aberta, sem autenticação, até a integração do Bearer token.
-    """
-
-    authentication_classes = []
-    permission_classes = [AllowAny]
+class FeriadoCalendarioExclusaoLoteView(ViewAutenticadaComPermissao):
+    """Exclui vários tipos de feriado de uma vez."""
 
     @extend_schema(
         tags=[_TAG_FERIADO],
@@ -1170,6 +1172,7 @@ class FeriadoCalendarioExclusaoLoteView(APIView):
         request=ExclusaoLoteFeriadoCalendarioSerializer,
         examples=[_EXEMPLO_EXCLUSAO_LOTE],
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             204: OpenApiResponse(description="Tipos de feriado excluídos."),
             400: OpenApiResponse(
                 response=ErroSerializer,
@@ -1182,8 +1185,8 @@ class FeriadoCalendarioExclusaoLoteView(APIView):
             ),
         },
         operation_id="tipos_feriado_excluir_lote",
-        auth=[],
     )
+    @exige_permissao(Permissao.TIPO_FERIADO_EXCLUSAO)
     def post(self, request: Request) -> Response:
         """Exclui logicamente os tipos de feriado enviados.
 
@@ -1204,6 +1207,7 @@ class FeriadoCalendarioExclusaoLoteView(APIView):
             )
         with _traduzir_erro_do_servico():
             ServicoFeriadoCalendario().excluir(
-                exclusao.validated_data["codigos_uuid"]
+                exclusao.validated_data["codigos_uuid"],
+                usuario=exigir_usuario(request),
             )
         return Response(status=status.HTTP_204_NO_CONTENT)

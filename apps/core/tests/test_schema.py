@@ -1,15 +1,18 @@
 """Testes da documentação OpenAPI."""
 
+from typing import Any, cast
+
 from django.test import SimpleTestCase
 from django.urls import reverse
 
 
-class CorpoEmDeleteTest(SimpleTestCase):
-    """Confere o corpo da requisição nos DELETE documentados."""
+class OpenAPITest(SimpleTestCase):
+    """Confere os contratos publicados."""
 
-    def _schema(self) -> dict:
+    def _schema(self) -> dict[str, Any]:
         resposta = self.client.get(reverse("schema"), {"format": "json"})
-        return resposta.json()
+        self.assertEqual(resposta.status_code, 200)
+        return cast(dict[str, Any], resposta.json())
 
     def test_exclusao_em_lote_documenta_o_corpo(self) -> None:
         """A exclusão em lote mostra onde informar os identificadores."""
@@ -35,3 +38,33 @@ class CorpoEmDeleteTest(SimpleTestCase):
                 "/api/v1/eventos/tipos-de-evento/excluir/",
             ],
         )
+
+    def test_operacoes_documentam_bearer_e_erros(self) -> None:
+        """Documenta Bearer e os retornos 401 e 403 das rotas protegidas."""
+        caminhos = self._schema()["paths"]
+        bimestres = "/api/v1/bimestres/calendarios/{tipo_calendario_uuid}"
+        rotas = (
+            ("/api/v1/calendarios/tipos", {"get", "post"}),
+            ("/api/v1/calendarios/tipos-feriado", {"get", "post"}),
+            (
+                "/api/v1/calendarios/tipos-feriado/{codigo_uuid}",
+                {"get", "put", "delete"},
+            ),
+            ("/api/v1/calendarios/tipos-feriado/exclusao-lote", {"post"}),
+            (bimestres, {"get", "post", "put"}),
+        )
+        for caminho, metodos in rotas:
+            with self.subTest(caminho=caminho):
+                self.assertEqual(set(caminhos[caminho]), metodos)
+                for metodo, operacao in caminhos[caminho].items():
+                    with self.subTest(metodo=metodo):
+                        self.assertEqual(
+                            operacao["security"], [{"Bearer": []}]
+                        )
+                        self.assertIn("401", operacao["responses"])
+                        self.assertIn("403", operacao["responses"])
+                        if caminho == bimestres:
+                            self.assertEqual(
+                                {p["name"] for p in operacao["parameters"]},
+                                {"tipo_calendario_uuid"},
+                            )

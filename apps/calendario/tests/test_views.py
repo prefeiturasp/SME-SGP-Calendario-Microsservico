@@ -30,6 +30,7 @@ from apps.calendario.erros import (
     MENSAGEM_SEMESTRE_OBRIGATORIO,
 )
 from apps.calendario.exceptions import TipoCalendarioError
+from apps.core.tests.usuarios import USUARIO_TESTE, autenticar_usuario
 
 _CODIGO_TIPO = "e7412d9c-e17d-481a-9726-c1a531f42a3f"
 _CODIGO_MODALIDADE = "3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
@@ -183,8 +184,9 @@ class TestTiposCalendarioViewListar(SimpleTestCase):
     """Valida o contrato HTTP da listagem de tipos de calendário."""
 
     def setUp(self) -> None:
-        """Prepara um cliente sem credenciais."""
+        """Autentica o cliente para testar a operação."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     def test_rota(self) -> None:
         """A rota da listagem não tem barra final."""
@@ -274,8 +276,9 @@ class TestTiposCalendarioViewCadastrar(SimpleTestCase):
     """Valida o contrato HTTP do cadastro de tipo de calendário."""
 
     def setUp(self) -> None:
-        """Prepara um cliente sem credenciais."""
+        """Autentica o cliente para testar a operação."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     @patch(_SERVICO)
     def test_cadastra_tipo_de_calendario(self, servico: MagicMock) -> None:
@@ -295,7 +298,9 @@ class TestTiposCalendarioViewCadastrar(SimpleTestCase):
 
         self.client.post(_URL_LISTA, _cadastro(), format="json")
 
-        servico.return_value.inserir.assert_called_once_with(_DADOS_ESPERADOS)
+        servico.return_value.inserir.assert_called_once_with(
+            _DADOS_ESPERADOS, usuario=USUARIO_TESTE.auditoria
+        )
 
     @patch(_SERVICO)
     def test_rejeita_dados_invalidos(self, servico: MagicMock) -> None:
@@ -354,8 +359,9 @@ class TestTipoCalendarioDetalheViewObter(SimpleTestCase):
     """Valida o contrato HTTP da consulta de tipo de calendário."""
 
     def setUp(self) -> None:
-        """Prepara um cliente sem credenciais."""
+        """Autentica o cliente para testar a operação."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     def test_rota(self) -> None:
         """A rota do detalhe recebe o código e não tem barra final."""
@@ -418,8 +424,9 @@ class TestTipoCalendarioDetalheViewAlterar(SimpleTestCase):
     """Valida o contrato HTTP da alteração de tipo de calendário."""
 
     def setUp(self) -> None:
-        """Prepara um cliente sem credenciais."""
+        """Autentica o cliente para testar a operação."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     @patch(_SERVICO)
     def test_altera_tipo_de_calendario(self, servico: MagicMock) -> None:
@@ -461,7 +468,9 @@ class TestTipoCalendarioDetalheViewAlterar(SimpleTestCase):
         )
 
         servico.return_value.atualizar.assert_called_once_with(
-            UUID(_CODIGO_TIPO), _DADOS_ESPERADOS
+            UUID(_CODIGO_TIPO),
+            _DADOS_ESPERADOS,
+            usuario=USUARIO_TESTE.auditoria,
         )
 
     @patch(_SERVICO)
@@ -517,8 +526,9 @@ class TestTiposCalendarioExcluirView(SimpleTestCase):
     """Valida o contrato HTTP da exclusão em lote."""
 
     def setUp(self) -> None:
-        """Prepara um cliente sem credenciais."""
+        """Autentica o cliente para testar a operação."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     def test_schema_documenta_corpo_da_exclusao(self) -> None:
         """Expõe a lista de UUIDs como corpo obrigatório no OpenAPI."""
@@ -557,7 +567,8 @@ class TestTiposCalendarioExcluirView(SimpleTestCase):
         self.assertEqual(resposta.status_code, 204)
         self.assertEqual(resposta.content, b"")
         servico.return_value.excluir_por_codigos_uuid.assert_called_once_with(
-            codigos_uuid=[UUID(_CODIGO_TIPO)]
+            codigos_uuid=[UUID(_CODIGO_TIPO)],
+            usuario=USUARIO_TESTE.auditoria,
         )
 
     @patch(_SERVICO)
@@ -593,8 +604,9 @@ class TestModalidadesView(SimpleTestCase):
     """Valida o contrato HTTP da listagem de modalidades."""
 
     def setUp(self) -> None:
-        """Prepara um cliente sem credenciais."""
+        """Autentica o cliente para testar a consulta."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     def test_rota(self) -> None:
         """A rota das modalidades não tem barra final."""
@@ -640,46 +652,3 @@ class TestModalidadesView(SimpleTestCase):
         self.assertEqual(resposta.status_code, 400)
         self.assertEqual(resposta.json()["codigo"], PAGINACAO_INVALIDA)
         servico.return_value.listar.assert_not_called()
-
-
-class TestAcessoAbertoTiposCalendario(SimpleTestCase):
-    """Garante que os endpoints ficam abertos até a entrada do Bearer."""
-
-    @patch(_SERVICO_MODALIDADE)
-    @patch(_SERVICO)
-    def test_responde_sem_e_com_bearer(
-        self, servico: MagicMock, servico_modalidade: MagicMock
-    ) -> None:
-        """Responde sem credenciais e com um Bearer qualquer."""
-        servico.return_value.listar.return_value = _pagina([], 0)
-        servico.return_value.obter_por_uuid.return_value = _tipo_calendario()
-        servico.return_value.inserir.return_value = _tipo_calendario()
-        servico.return_value.atualizar.return_value = _tipo_calendario()
-        servico.return_value.excluir_por_codigos_uuid.return_value = 1
-        servico_modalidade.return_value.listar.return_value = _pagina([], 0)
-        chamadas = [
-            ("get", _URL_LISTA, None, 200),
-            ("post", _URL_LISTA, _cadastro(), 201),
-            ("get", _URL_DETALHE, None, 200),
-            ("put", _URL_DETALHE, _cadastro(), 200),
-            (
-                "delete",
-                _URL_EXCLUIR,
-                {"codigos_uuid": [_CODIGO_TIPO]},
-                204,
-            ),
-            ("get", _URL_MODALIDADES, None, 200),
-        ]
-        cabecalhos: list[dict[str, str]] = [
-            {},
-            {"Authorization": "Bearer token-qualquer"},
-        ]
-        for metodo, url, corpo, status_code in chamadas:
-            for cabecalho in cabecalhos:
-                with self.subTest(metodo=metodo, url=url, cabecalho=cabecalho):
-                    cliente = APIClient()
-                    resposta = getattr(cliente, metodo)(
-                        url, corpo, format="json", headers=cabecalho
-                    )
-
-                    self.assertEqual(resposta.status_code, status_code)

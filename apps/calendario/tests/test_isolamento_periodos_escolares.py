@@ -17,6 +17,7 @@ from apps.calendario.validacao_periodos_escolares import (
 )
 from apps.core.api.excecoes import tratar_excecao
 from apps.core.excecoes import ErroDominio
+from apps.core.tests.usuarios import autenticar_usuario
 from apps.motor_dias_letivos.constants import CodigoViolacao
 from apps.motor_dias_letivos.dominio.dados_calendario import Bimestre
 from apps.motor_dias_letivos.dominio.politicas_calendario import (
@@ -169,11 +170,7 @@ class IsolamentoApiTest(PeriodosBase):
         super().setUp()
         self.url = f"/api/v1/bimestres/calendarios/{self.uuid}"
         self.cliente = APIClient()
-        self.cliente.credentials(
-            HTTP_X_API_KEY="chave-de-teste",
-            HTTP_X_USUARIO_NOME="Maria",
-            HTTP_X_USUARIO_RF="1234567",
-        )
+        autenticar_usuario(self.cliente)
 
     def test_cadastro_rejeita_limite_anual_e_semestral_sem_gravar(
         self,

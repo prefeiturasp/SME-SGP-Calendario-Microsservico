@@ -36,6 +36,13 @@ from apps.calendario.tests.cenarios_feriado import (
     vincular_evento,
 )
 from apps.core.constants import TipoFeriado
+from apps.core.tests.test_bearer import (
+    AUDIENCIA_TESTE,
+    CHAVE_TESTE,
+    EMISSOR_TESTE,
+    gerar_token,
+)
+from apps.core.tests.usuarios import USUARIO_TESTE, autenticar_usuario
 
 CHAVE = "chave-de-teste"
 URL_LISTA = "/api/v1/calendarios/tipos-feriado"
@@ -79,9 +86,9 @@ class FeriadoViewsTest(TestCase):
     """Base com cliente autenticado."""
 
     def setUp(self) -> None:
-        """Cria o cliente com a API Key."""
+        """Autentica o cliente para testar o CRUD."""
         self.cliente = APIClient()
-        self.cliente.credentials(HTTP_X_API_KEY=CHAVE)
+        autenticar_usuario(self.cliente)
 
     def assert_erro(
         self, resposta: Any, status: int, codigo: str
@@ -122,21 +129,42 @@ class RotasTest(FeriadoViewsTest):
         """A rota do detalhe só aceita o código UUID."""
         self.assertEqual(self.cliente.get(f"{URL_LISTA}/7").status_code, 404)
 
-    def test_atende_sem_api_key(self) -> None:
-        """Sem chave, cada rota responde pela regra de negócio, não com 401."""
-        sem_chave = APIClient()
+    def test_api_key_sozinha_recebe_401(self) -> None:
+        """Exige Bearer na lista, no detalhe e na exclusão em lote."""
+        cliente = APIClient()
+        cliente.credentials(HTTP_X_API_KEY=CHAVE)
+        for resposta in (
+            cliente.get(URL_LISTA),
+            cliente.get(url_detalhe(uuid4())),
+            cliente.post(URL_LOTE, {}, format="json"),
+        ):
+            self.assert_erro(resposta, 401, "NOT_AUTHENTICATED")
 
-        self.assertEqual(sem_chave.get(URL_LISTA).status_code, 200)
-        self.assert_erro(
-            sem_chave.get(url_detalhe(uuid4())),
-            404,
-            CODIGO_FERIADO_NAO_ENCONTRADO,
+    @override_settings(
+        BEARER_TOKEN_SIGNING_KEY=CHAVE_TESTE,
+        BEARER_TOKEN_ISSUER=EMISSOR_TESTE,
+        BEARER_TOKEN_AUDIENCE=AUDIENCIA_TESTE,
+    )
+    def test_permissoes_por_operacao(self) -> None:
+        """Aplica as permissões em cada operação."""
+        detalhe = url_detalhe(uuid4())
+        operacoes = (
+            ("get", URL_LISTA, ("80", "91", "88"), 200),
+            ("get", detalhe, ("80",), 404),
+            ("post", URL_LISTA, ("81", "83"), 400),
+            ("put", detalhe, ("81", "83"), 400),
+            ("delete", detalhe, ("82",), 404),
+            ("post", URL_LOTE, ("82",), 400),
         )
-        self.assert_erro(
-            sem_chave.post(URL_LOTE, {}, format="json"),
-            400,
-            TIPO_FERIADO_INVALIDO,
-        )
+        cliente = APIClient()
+        for metodo, url, permitidas, status in operacoes:
+            for role in ("80", "81", "82", "83", "88", "91"):
+                with self.subTest(metodo=metodo, url=url, role=role):
+                    token = gerar_token(roles=[role])
+                    cliente.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+                    resposta = getattr(cliente, metodo)(url)
+                    esperado = status if role in permitidas else 403
+                    self.assertEqual(resposta.status_code, esperado)
 
 
 class ListarTest(FeriadoViewsTest):
@@ -288,9 +316,11 @@ class CadastrarTest(FeriadoViewsTest):
         self.assertEqual(
             resposta.headers["Location"], url_detalhe(corpo["codigo_uuid"])
         )
-        self.assertTrue(
-            FeriadoCalendario.objects.filter(codigo_uuid=corpo["codigo_uuid"])
+        feriado = FeriadoCalendario.objects.get(
+            codigo_uuid=corpo["codigo_uuid"]
         )
+        self.assertEqual(feriado.criado_por, USUARIO_TESTE.auditoria.nome)
+        self.assertEqual(feriado.criado_rf, USUARIO_TESTE.auditoria.rf)
 
     def test_campos_obrigatorios_ausentes_sao_400_com_todas_as_mensagens(
         self,
@@ -481,25 +511,3 @@ class ExcluirTest(FeriadoViewsTest):
                     TIPO_FERIADO_INVALIDO,
                 )
                 self.assertEqual(mensagens, [mensagem])
-
-
-class DocumentacaoTest(FeriadoViewsTest):
-    """Contrato publicado no OpenAPI."""
-
-    def test_schema_documenta_os_endpoints_sem_autenticacao(self) -> None:
-        """Os três caminhos aparecem com seus métodos e sem exigir chave."""
-        caminhos = (
-            APIClient().get(reverse("schema"), {"format": "json"}).json()
-        )["paths"]
-        detalhe = f"{URL_LISTA}/{{codigo_uuid}}"
-
-        self.assertEqual(set(caminhos[URL_LISTA]), {"get", "post"})
-        self.assertEqual(set(caminhos[detalhe]), {"get", "put", "delete"})
-        self.assertEqual(set(caminhos[URL_LOTE]), {"post"})
-        for caminho, metodo in (
-            (URL_LISTA, "get"),
-            (detalhe, "delete"),
-            (URL_LOTE, "post"),
-        ):
-            with self.subTest(caminho=caminho, metodo=metodo):
-                self.assertNotIn("security", caminhos[caminho][metodo])
