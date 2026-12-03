@@ -12,13 +12,16 @@ from drf_spectacular.utils import (
 )
 from rest_framework import status
 from rest_framework.parsers import JSONParser
-from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.views import APIView
 
+from apps.core.api.schema import ERROS_DE_AUTENTICACAO_E_PERMISSAO
+from apps.core.api.views import ViewAutenticadaComPermissao
 from apps.core.excecoes import NegocioError
+from apps.core.permissoes import exige_permissao
+from apps.core.permissoes_novosgp import Permissao
 from apps.core.serializers import ErroSerializer, RespostaErroSerializer
+from apps.core.usuario_requisicao import exigir_usuario
 from apps.eventos.api.exemplos import (
     EXEMPLOS_ALTERACAO,
     EXEMPLOS_CADASTRO,
@@ -65,7 +68,7 @@ TAGS = ["Eventos"]
 ERROS_DE_ESCRITA = {400: RespostaErroSerializer}
 
 
-class EventoListaView(APIView):
+class EventoListaView(ViewAutenticadaComPermissao):
     """Lista, cadastra e exclui eventos."""
 
     corpo_em_delete = True
@@ -79,8 +82,13 @@ class EventoListaView(APIView):
         ),
         operation_id="eventos_listar",
         parameters=[FiltroEventoSerializer],
-        responses={200: EventoPaginadoSerializer, 400: RespostaErroSerializer},
+        responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
+            200: EventoPaginadoSerializer,
+            400: RespostaErroSerializer,
+        },
     )
+    @exige_permissao(Permissao.EVENTO_CONSULTA)
     def get(self, request: Request) -> Response:
         """Lista uma página de eventos.
 
@@ -103,14 +111,19 @@ class EventoListaView(APIView):
             "de confirmação, responde 602; repita o envio com a data "
             "confirmada. Com repetição, cria um evento para cada data e "
             "informa as datas recusadas; com calendários para copiar, "
-            "informa o resultado de cada destino. O usuário vem nos "
-            "headers da requisição."
+            "informa o resultado de cada destino. O token Bearer identifica "
+            "quem fez o cadastro."
         ),
         operation_id="eventos_criar",
         request=EventoEntradaSerializer,
         examples=EXEMPLOS_CADASTRO,
-        responses={200: ResultadoSerializer(many=True), **ERROS_DE_ESCRITA},
+        responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
+            200: ResultadoSerializer(many=True),
+            **ERROS_DE_ESCRITA,
+        },
     )
+    @exige_permissao(Permissao.EVENTO_INCLUSAO)
     def post(self, request: Request) -> Response:
         """Cadastra um evento.
 
@@ -122,7 +135,9 @@ class EventoListaView(APIView):
         """
         entrada = EventoEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
-        resultado = ServicoEvento().criar(entrada.validated_data)
+        resultado = ServicoEvento().criar(
+            entrada.validated_data, usuario=exigir_usuario(request)
+        )
         return Response(ResultadoSerializer(resultado, many=True).data)
 
     @extend_schema(
@@ -139,11 +154,13 @@ class EventoListaView(APIView):
         request=ExclusaoEventosSerializer,
         examples=EXEMPLOS_EXCLUSAO,
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: ResultadoSerializer(many=True),
             400: RespostaErroSerializer,
             404: RespostaErroSerializer,
         },
     )
+    @exige_permissao(Permissao.EVENTO_EXCLUSAO)
     def delete(self, request: Request) -> Response:
         """Exclui eventos em lote.
 
@@ -158,12 +175,15 @@ class EventoListaView(APIView):
             corpo = {"codigos_uuid": corpo}
         entrada = ExclusaoEventosSerializer(data=corpo)
         entrada.is_valid(raise_exception=True)
-        ServicoEvento().excluir(entrada.validated_data["codigos_uuid"])
+        ServicoEvento().excluir(
+            entrada.validated_data["codigos_uuid"],
+            usuario=exigir_usuario(request),
+        )
         resultado = [{"mensagem": MENSAGEM_EVENTOS_EXCLUIDOS, "sucesso": True}]
         return Response(ResultadoSerializer(resultado, many=True).data)
 
 
-class EventoDetalheView(APIView):
+class EventoDetalheView(ViewAutenticadaComPermissao):
     """Consulta e altera um evento."""
 
     erros_detalhados = True
@@ -172,8 +192,13 @@ class EventoDetalheView(APIView):
         tags=TAGS,
         summary="Consulta evento",
         operation_id="eventos_obter",
-        responses={200: EventoDetalheSerializer, 404: RespostaErroSerializer},
+        responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
+            200: EventoDetalheSerializer,
+            404: RespostaErroSerializer,
+        },
     )
+    @exige_permissao(Permissao.EVENTO_CONSULTA)
     def get(self, request: Request, codigo_uuid: UUID) -> Response:
         """Consulta um evento.
 
@@ -195,18 +220,20 @@ class EventoDetalheView(APIView):
             "cadastro; quando a data precisa de confirmação, responde 602 "
             "com o mesmo formato de erro. Recusa evento em aprovação ou de "
             "tipo somente leitura. Com a série completa, repassa a "
-            "alteração aos eventos seguintes. O usuário vem nos headers da "
-            "requisição."
+            "alteração aos eventos seguintes. O token Bearer identifica "
+            "quem fez a alteração."
         ),
         operation_id="eventos_alterar",
         request=EventoEntradaSerializer,
         examples=EXEMPLOS_ALTERACAO,
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: ResultadoSerializer(many=True),
             404: RespostaErroSerializer,
             **ERROS_DE_ESCRITA,
         },
     )
+    @exige_permissao(Permissao.EVENTO_ALTERACAO)
     def put(self, request: Request, codigo_uuid: UUID) -> Response:
         """Altera um evento.
 
@@ -220,7 +247,9 @@ class EventoDetalheView(APIView):
         entrada = EventoEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
         resultado = ServicoEvento().alterar(
-            codigo_uuid, entrada.validated_data
+            codigo_uuid,
+            entrada.validated_data,
+            usuario=exigir_usuario(request),
         )
         return Response(ResultadoSerializer(resultado, many=True).data)
 
@@ -285,14 +314,8 @@ def _primeira_mensagem(erros: dict[str, list[str]]) -> str:
     return f"{campo}: {mensagens[0]}"
 
 
-class TiposDeEventoView(APIView):
-    """Lista e cadastra tipos de evento.
-
-    Aberta, sem autenticação, até a integração do Bearer token.
-    """
-
-    authentication_classes = []
-    permission_classes = [AllowAny]
+class TiposDeEventoView(ViewAutenticadaComPermissao):
+    """Lista e cadastra tipos de evento."""
 
     def _formata_filtros(
         self, dados_serializados: dict[str, object]
@@ -330,6 +353,7 @@ class TiposDeEventoView(APIView):
         ),
         parameters=[TipoEventoFiltroSerializer],
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: OpenApiResponse(
                 response=TipoEventoListaSerializer,
                 description="Página de tipos de evento.",
@@ -342,7 +366,10 @@ class TiposDeEventoView(APIView):
             ),
         },
         operation_id="tipo_evento_listar",
-        auth=[],
+    )
+    @exige_permissao(
+        Permissao.TIPO_EVENTO_CONSULTA,
+        Permissao.EVENTO_CONSULTA,
     )
     def get(self, request: Request) -> Response:
         """Valida dados de paginação e filtros e devolve a página pedida.
@@ -390,6 +417,7 @@ class TiposDeEventoView(APIView):
         ),
         request=TipoEventoCadastroSerializer,
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             201: TipoEventoItemListaSerializer(),
             400: OpenApiResponse(
                 response=ErroSerializer,
@@ -406,8 +434,8 @@ class TiposDeEventoView(APIView):
             ),
         },
         operation_id="tipo_evento_cadastrar",
-        auth=[],
     )
+    @exige_permissao(Permissao.TIPO_EVENTO_INCLUSAO)
     def post(
         self,
         request: Request,
@@ -432,7 +460,8 @@ class TiposDeEventoView(APIView):
 
         with _traduzir_erro_do_servico():
             dados = ServicoTipoEvento().inserir(
-                dados=serializer.validated_data
+                dados=serializer.validated_data,
+                usuario=exigir_usuario(request),
             )
 
         resposta = TipoEventoItemListaSerializer(dados)
@@ -443,14 +472,8 @@ class TiposDeEventoView(APIView):
         )
 
 
-class TipoEventoDetalheView(APIView):
-    """Consulta, altera um tipo de evento pelo código uuid.
-
-    Aberta, sem autenticação, até a integração do Bearer token.
-    """
-
-    authentication_classes = []
-    permission_classes = [AllowAny]
+class TipoEventoDetalheView(ViewAutenticadaComPermissao):
+    """Consulta e altera um tipo de evento pelo UUID."""
 
     @extend_schema(
         tags=_TAG_TIPOS_EVENTO,
@@ -461,6 +484,7 @@ class TipoEventoDetalheView(APIView):
         ),
         parameters=[_PARAMETRO_CODIGO_UUID],
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: OpenApiResponse(
                 response=TipoEventoItemListaSerializer,
                 description="Tipo de evento encontrado.",
@@ -473,7 +497,10 @@ class TipoEventoDetalheView(APIView):
             ),
         },
         operation_id="tipo_evento_obter",
-        auth=[],
+    )
+    @exige_permissao(
+        Permissao.TIPO_EVENTO_CONSULTA,
+        Permissao.EVENTO_CONSULTA,
     )
     def get(self, _request: Request, codigo_uuid: str) -> Response:
         """Busca um tipo de evento por código UUID.
@@ -502,6 +529,7 @@ class TipoEventoDetalheView(APIView):
         parameters=[_PARAMETRO_CODIGO_UUID],
         request=TipoEventoCadastroSerializer,
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: OpenApiResponse(
                 response=TipoEventoItemListaSerializer,
                 description="Tipo de evento alterado.",
@@ -527,8 +555,8 @@ class TipoEventoDetalheView(APIView):
             ),
         },
         operation_id="tipo_evento_alterar",
-        auth=[],
     )
+    @exige_permissao(Permissao.TIPO_EVENTO_ALTERACAO)
     def put(
         self,
         request: Request,
@@ -549,7 +577,9 @@ class TipoEventoDetalheView(APIView):
 
         with _traduzir_erro_do_servico():
             dados = ServicoTipoEvento().atualizar(
-                dados=serializer.validated_data, codigo_uuid=codigo_uuid
+                dados=serializer.validated_data,
+                codigo_uuid=codigo_uuid,
+                usuario=exigir_usuario(request),
             )
 
         resposta = TipoEventoItemListaSerializer(dados)
@@ -584,13 +614,11 @@ class _EsquemaDeleteComCorpo(AutoSchema):
         return corpo
 
 
-class TiposDeEventoExcluirView(APIView):
+class TiposDeEventoExcluirView(ViewAutenticadaComPermissao):
     """Exclusão lógica de tipos de evento."""
 
     schema = _EsquemaDeleteComCorpo()
     parser_classes = [JSONParser]
-    authentication_classes = []
-    permission_classes = [AllowAny]
 
     @extend_schema(
         tags=_TAG_TIPOS_EVENTO,
@@ -601,6 +629,7 @@ class TiposDeEventoExcluirView(APIView):
         ),
         request=TipoEventoExcluirSerializer,
         responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             204: OpenApiResponse(description="Tipos de evento excluídos."),
             400: OpenApiResponse(
                 response=ErroSerializer,
@@ -614,8 +643,8 @@ class TiposDeEventoExcluirView(APIView):
             ),
         },
         operation_id="tipo_evento_excluir",
-        auth=[],
     )
+    @exige_permissao(Permissao.TIPO_EVENTO_EXCLUSAO)
     def delete(self, request: Request) -> Response:
         """Exclui tipo(s) de evento por código(s) UUID.
 
@@ -635,7 +664,8 @@ class TiposDeEventoExcluirView(APIView):
 
         with _traduzir_erro_do_servico():
             ServicoTipoEvento().excluir_por_codigos_uuid(
-                codigos_uuid=serializer.validated_data["codigos_uuid"]
+                codigos_uuid=serializer.validated_data["codigos_uuid"],
+                usuario=exigir_usuario(request),
             )
 
         return Response(status=status.HTTP_204_NO_CONTENT)

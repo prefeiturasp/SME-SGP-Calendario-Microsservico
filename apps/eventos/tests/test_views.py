@@ -10,6 +10,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from apps.core.excecoes import ErroDominio
+from apps.core.tests.usuarios import USUARIO_TESTE, autenticar_usuario
 from apps.eventos.constants import (
     MENSAGEM_EVENTO_ALTERADO,
     MENSAGEM_EVENTO_CADASTRADO,
@@ -47,20 +48,21 @@ class ViewsEventoBase(SimpleTestCase):
     """Prepara o cliente autenticado e o serviço substituído."""
 
     def setUp(self) -> None:
-        """Cria o cliente com API Key e substitui o serviço."""
+        """Autentica o cliente e substitui o serviço."""
         self.cliente = APIClient()
-        self.cliente.credentials(HTTP_X_API_KEY="chave-de-teste")
+        autenticar_usuario(self.cliente)
         patcher = patch(SERVICO)
         self.addCleanup(patcher.stop)
         self.servico: MagicMock = patcher.start().return_value
 
 
 class AutenticacaoTest(ViewsEventoBase):
-    """Confere a exigência de API Key."""
+    """Confere a exigência de Bearer."""
 
-    def test_sem_api_key_responde_401(self) -> None:
+    def test_api_key_sozinha_recebe_401(self) -> None:
         """Nenhuma rota de eventos é pública."""
         cliente = APIClient()
+        cliente.credentials(HTTP_X_API_KEY="chave-de-teste")
 
         self.assertEqual(
             cliente.get(reverse("eventos-lista")).status_code, 401
@@ -472,6 +474,7 @@ class TestTiposDeEventoViewListar(SimpleTestCase):
     def setUp(self) -> None:
         """Prepara um cliente sem credenciais."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     @patch(_SERVICO)
     def test_lista_com_paginacao_padrao(self, servico: MagicMock) -> None:
@@ -570,6 +573,7 @@ class TestTiposDeEventoViewCadastrar(SimpleTestCase):
     def setUp(self) -> None:
         """Prepara um cliente sem credenciais."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     @patch(_SERVICO)
     def test_cadastra_tipo(self, servico: MagicMock) -> None:
@@ -581,7 +585,8 @@ class TestTiposDeEventoViewCadastrar(SimpleTestCase):
         self.assertEqual(resposta.status_code, 201)
         self.assertEqual(resposta.json()["codigo_uuid"], _CODIGO_TIPO)
         servico.return_value.inserir.assert_called_once_with(
-            dados=_DADOS_ESPERADOS
+            dados=_DADOS_ESPERADOS,
+            usuario=USUARIO_TESTE.auditoria,
         )
 
     @patch(_SERVICO)
@@ -675,6 +680,7 @@ class TestTipoEventoDetalheView(SimpleTestCase):
     def setUp(self) -> None:
         """Prepara um cliente sem credenciais."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     @patch(_SERVICO)
     def test_obtem_tipo(self, servico: MagicMock) -> None:
@@ -732,6 +738,7 @@ class TestTipoEventoDetalheView(SimpleTestCase):
         servico.return_value.atualizar.assert_called_once_with(
             dados={**_DADOS_ESPERADOS, "descricao": "Nova"},
             codigo_uuid=_CODIGO_TIPO,
+            usuario=USUARIO_TESTE.auditoria,
         )
 
     @patch(_SERVICO)
@@ -779,6 +786,7 @@ class TestTiposDeEventoExcluirView(SimpleTestCase):
     def setUp(self) -> None:
         """Prepara um cliente sem credenciais."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     @patch(_SERVICO)
     def test_exclui_tipos(self, servico: MagicMock) -> None:
@@ -790,7 +798,8 @@ class TestTiposDeEventoExcluirView(SimpleTestCase):
         self.assertEqual(resposta.status_code, 204)
         self.assertEqual(resposta.content, b"")
         servico.return_value.excluir_por_codigos_uuid.assert_called_once_with(
-            codigos_uuid=[UUID(_CODIGO_TIPO)]
+            codigos_uuid=[UUID(_CODIGO_TIPO)],
+            usuario=USUARIO_TESTE.auditoria,
         )
 
     @patch(_SERVICO)

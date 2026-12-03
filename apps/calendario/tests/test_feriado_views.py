@@ -36,6 +36,13 @@ from apps.calendario.tests.cenarios_feriado import (
     vincular_evento,
 )
 from apps.core.constants import TipoFeriado
+from apps.core.tests.test_bearer import (
+    AUDIENCIA_TESTE,
+    CHAVE_TESTE,
+    EMISSOR_TESTE,
+    gerar_token,
+)
+from apps.core.tests.usuarios import USUARIO_TESTE, autenticar_usuario
 
 CHAVE = "chave-de-teste"
 URL_LISTA = "/api/v1/calendarios/tipos-feriado"
@@ -79,9 +86,9 @@ class FeriadoViewsTest(TestCase):
     """Base com cliente autenticado."""
 
     def setUp(self) -> None:
-        """Cria o cliente com a API Key."""
+        """Autentica o cliente para testar o CRUD."""
         self.cliente = APIClient()
-        self.cliente.credentials(HTTP_X_API_KEY=CHAVE)
+        autenticar_usuario(self.cliente)
 
     def assert_erro(
         self, resposta: Any, status: int, codigo: str
@@ -294,9 +301,11 @@ class CadastrarTest(FeriadoViewsTest):
         self.assertEqual(
             resposta.headers["Location"], url_detalhe(corpo["codigo_uuid"])
         )
-        self.assertTrue(
-            FeriadoCalendario.objects.filter(codigo_uuid=corpo["codigo_uuid"])
+        feriado = FeriadoCalendario.objects.get(
+            codigo_uuid=corpo["codigo_uuid"]
         )
+        self.assertEqual(feriado.criado_por, USUARIO_TESTE.auditoria.nome)
+        self.assertEqual(feriado.criado_rf, USUARIO_TESTE.auditoria.rf)
 
     def test_campos_obrigatorios_ausentes_sao_400_com_todas_as_mensagens(
         self,

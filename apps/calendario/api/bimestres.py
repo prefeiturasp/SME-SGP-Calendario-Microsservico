@@ -7,10 +7,8 @@ from uuid import UUID
 from django.urls import reverse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.views import APIView
 
 from apps.calendario.erros import (
     BIMESTRES_INVALIDOS,
@@ -24,9 +22,11 @@ from apps.calendario.serializers import (
     PeriodosEscolaresSaidaSerializer,
 )
 from apps.calendario.services import ServicoPeriodoEscolar
-from apps.core.auditoria import SISTEMA, UsuarioAuditoria
+from apps.core.api.views import ViewAutenticadaComPermissao
 from apps.core.excecoes import ErroDominio, NegocioError
-from apps.core.usuario_requisicao import obter_usuario
+from apps.core.permissoes import exige_permissao
+from apps.core.permissoes_novosgp import Permissao
+from apps.core.usuario_requisicao import exigir_usuario
 
 _STATUS = {
     CODIGO_NAO_ENCONTRADO: 404,
@@ -35,7 +35,7 @@ _STATUS = {
     "PERIODOS_ESCOLARES_INCONSISTENTES": 409,
 }
 _RESPOSTAS_ERRO = dict.fromkeys(
-    (400, 401, 404, 409), ErroPeriodoEscolarSerializer
+    (400, 401, 403, 404, 409), ErroPeriodoEscolarSerializer
 )
 _PARAMETROS = [
     OpenApiParameter(
@@ -115,31 +115,19 @@ def _detalhar_entrada(
     ]
 
 
-def _usuario(request: Request) -> UsuarioAuditoria:
-    """Usa o usuário informado ou a auditoria padrão do sistema."""
-    usuario = obter_usuario(request) or SISTEMA
-    if len(usuario.nome) > 200 or len(usuario.rf) > 100:
-        raise NegocioError(
-            "Nome ou RF do usuário excedem o tamanho permitido.",
-            "USUARIO_AUDITORIA_INVALIDO",
-        )
-    return usuario
-
-
 @extend_schema(
     tags=["Bimestres"],
     parameters=_PARAMETROS,
 )
-class BimestresView(APIView):
-    """Endpoints de consulta, cadastro e alteração de bimestres."""
-
-    permission_classes = [IsAuthenticated]
+class BimestresView(ViewAutenticadaComPermissao):
+    """Consulta, cadastra e altera bimestres."""
 
     @extend_schema(
         summary="Consultar bimestres do calendário",
         operation_id="bimestres_consultar",
         responses={**_RESPOSTAS_ERRO, 200: PeriodosEscolaresSaidaSerializer},
     )
+    @exige_permissao(Permissao.PERIODO_ESCOLAR_CONSULTA)
     def get(self, request: Request, tipo_calendario_uuid: UUID) -> Response:
         """Retorna os bimestres, com datas nulas quando não há cadastro."""
         with _traduzir_erro():
@@ -156,6 +144,10 @@ class BimestresView(APIView):
         request=PeriodosEscolaresEntradaSerializer,
         responses={**_RESPOSTAS_ERRO, 201: PeriodosEscolaresSaidaSerializer},
     )
+    @exige_permissao(
+        Permissao.PERIODO_ESCOLAR_INCLUSAO,
+        Permissao.PERIODO_ESCOLAR_ALTERACAO,
+    )
     def post(self, request: Request, tipo_calendario_uuid: UUID) -> Response:
         """Cadastra os bimestres do calendário."""
         return self._salvar(request, tipo_calendario_uuid, alterar=False)
@@ -169,6 +161,10 @@ class BimestresView(APIView):
         operation_id="bimestres_alterar",
         request=PeriodosEscolaresEntradaSerializer,
         responses={**_RESPOSTAS_ERRO, 200: PeriodosEscolaresSaidaSerializer},
+    )
+    @exige_permissao(
+        Permissao.PERIODO_ESCOLAR_INCLUSAO,
+        Permissao.PERIODO_ESCOLAR_ALTERACAO,
     )
     def put(self, request: Request, tipo_calendario_uuid: UUID) -> Response:
         """Atualiza as datas dos bimestres em uma única operação."""
@@ -186,7 +182,7 @@ class BimestresView(APIView):
                 BIMESTRES_INVALIDOS,
                 detalhes=detalhes,
             )
-        usuario = _usuario(request)
+        usuario = exigir_usuario(request)
         servico = ServicoPeriodoEscolar()
         with _traduzir_erro():
             operacao = servico.alterar if alterar else servico.cadastrar
