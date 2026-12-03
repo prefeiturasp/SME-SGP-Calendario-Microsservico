@@ -12,4 +12,4 @@ class CoreConfig(AppConfig):
 
     def ready(self) -> None:
         """Registra a extensão que documenta a autenticação no schema."""
-        from apps.core import schema  # noqa: F401
+        from apps.core import middleware, schema  # noqa: F401

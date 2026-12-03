@@ -29,6 +29,17 @@ class AutenticacaoApiKeyExtensao(OpenApiAuthenticationExtension):
         }
 
 
+class AutenticacaoBearerExtensao(OpenApiAuthenticationExtension):
+    """Documenta a autenticação Bearer."""
+
+    target_class = "apps.core.authentication.AutenticacaoBearer"
+    name = "Bearer"
+
+    def get_security_definition(self, auto_schema: Any) -> dict[str, str]:
+        """Retorna o esquema Bearer JWT para o OpenAPI."""
+        return {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+
+
 class AutoSchema(AutoSchemaBase):
     """Documenta o corpo da requisição em DELETE nas views que o aceitam."""
 
