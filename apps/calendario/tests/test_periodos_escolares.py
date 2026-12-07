@@ -20,6 +20,7 @@ from apps.calendario.serializers import PeriodosEscolaresSaidaSerializer
 from apps.calendario.services import ServicoPeriodoEscolar
 from apps.core.auditoria import UsuarioAuditoria
 from apps.core.excecoes import ErroDominio
+from apps.core.models import AcaoOutbox, Outbox
 from apps.motor_dias_letivos.dominio.dados_calendario import Bimestre
 
 USUARIO = UsuarioAuditoria("Maria", "1234567")
@@ -346,6 +347,27 @@ class PeriodosDominioTest(PeriodosBase):
             )
         obter.assert_called_once_with(self.uuid, bloquear=True)
 
+    def test_grava_outbox_para_cada_bimestre(self) -> None:
+        """Registra uma inclusão com o estado completo de cada bimestre."""
+        self.cadastrar()
+
+        mensagens = list(Outbox.objects.order_by("registro_id"))
+
+        self.assertEqual(len(mensagens), 4)
+        self.assertTrue(
+            all(mensagem.tabela == "periodo_escolar" for mensagem in mensagens)
+        )
+        self.assertTrue(
+            all(mensagem.acao == AcaoOutbox.INSERIR for mensagem in mensagens)
+        )
+        self.assertEqual(
+            [mensagem.payload["bimestre"] for mensagem in mensagens],
+            [1, 2, 3, 4],
+        )
+        self.assertTrue(
+            all("periodo_inicio" in mensagem.payload for mensagem in mensagens)
+        )
+
     def test_rollback_do_cadastro_e_da_alteracao(self) -> None:
         """Uma falha no segundo registro desfaz o conjunto e a auditoria."""
         salvar_original = PeriodoEscolar.save
@@ -365,8 +387,10 @@ class PeriodosDominioTest(PeriodosBase):
             self.cadastrar()
         self.assertEqual(callbacks, [])
         self.assertFalse(PeriodoEscolar.objects.exists())
+        self.assertFalse(Outbox.objects.exists())
         self.cadastrar()
         antes = list(PeriodoEscolar.objects.order_by("id").values())
+        mensagens_antes = Outbox.objects.count()
         periodos = bimestres()
         periodos[0] = Bimestre(1, date(2026, 2, 4), date(2026, 4, 29))
         with (
@@ -377,6 +401,7 @@ class PeriodosDominioTest(PeriodosBase):
         self.assertEqual(
             list(PeriodoEscolar.objects.order_by("id").values()), antes
         )
+        self.assertEqual(Outbox.objects.count(), mensagens_antes)
 
     def test_restricao_existente_de_datas_e_modelo_sem_exclusao(self) -> None:
         """Mapeia a estrutura existente e respeita o check de datas."""

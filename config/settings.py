@@ -81,6 +81,10 @@ RABBITMQ_RETRY_MAX_DELAY = float(
     os.environ.get("RABBITMQ_RETRY_MAX_DELAY", "1")
 )
 RABBITMQ_CA_CERTIFICATE = os.environ.get("RABBITMQ_CA_CERTIFICATE", "")
+OUTBOX_PUBLICATION_ENABLED = _ler_booleano(
+    "OUTBOX_PUBLICATION_ENABLED",
+    "false" if "test" in sys.argv else "true",
+)
 
 INSTALLED_APPS = [
     "django.contrib.staticfiles",

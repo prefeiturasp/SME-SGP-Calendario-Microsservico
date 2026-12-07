@@ -14,6 +14,7 @@ from django.db.models import Q, QuerySet
 from django.db.models.functions import Lower, Trim
 
 from apps.calendario.models import Dre, Ue
+from apps.core.constants import CodigoTipoEvento
 from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento, EventoFechamento, EventoTipo
 
@@ -104,6 +105,22 @@ class RepositorioTipoEvento(RepositorioBase[EventoTipo]):
         return cast(
             list[dict[str, object]], list(tipos.order_by("id").values())
         )
+
+    def obter_feriado_ativo(self) -> dict[str, object]:
+        """Obtém o tipo de evento ativo usado pelos feriados.
+
+        Returns:
+            Dados internos do tipo de evento Feriado.
+
+        Raises:
+            ObjectDoesNotExist: Quando o tipo não está cadastrado e ativo.
+        """
+        registro = self.gerenciador.values().get(
+            codigo=CodigoTipoEvento.FERIADO,
+            ativo=True,
+            excluido=False,
+        )
+        return cast(dict[str, object], registro)
 
     def _registros_enriquecidos(self) -> models.QuerySet[EventoTipo]:
         """Monta a consulta comum dos retornos públicos do repository.
@@ -202,6 +219,24 @@ class RepositorioEvento(RepositorioBase[Evento]):
         """Configura o model de evento."""
         super().__init__(Evento)
 
+    def existe_para_calendario_e_feriado(
+        self, tipo_calendario_id: int, feriado_id: int
+    ) -> bool:
+        """Verifica se o calendário já possui evento para o feriado.
+
+        Args:
+            tipo_calendario_id: Chave interna do tipo de calendário.
+            feriado_id: Chave interna do feriado.
+
+        Returns:
+            ``True`` quando a associação já existe.
+        """
+        return self.gerenciador.filter(
+            tipo_calendario_id=tipo_calendario_id,
+            feriado_id=feriado_id,
+            excluido=False,
+        ).exists()
+
     def listar_filtrado(
         self,
         filtro: Mapping[str, Any],
@@ -244,7 +279,7 @@ class RepositorioEvento(RepositorioBase[Evento]):
             "pagina_atual": pagina_atual,
         }
 
-    def obter_por_uuid(self, codigo_uuid: UUID) -> dict[str, object]:
+    def obter_por_uuid(self, codigo_uuid: UUID | str) -> dict[str, object]:
         """Obtém um evento ativo pelo código UUID.
 
         Args:
