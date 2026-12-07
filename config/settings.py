@@ -55,7 +55,7 @@ BEARER_TOKEN_ALGORITHMS = [
 
 RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
 RABBITMQ_EXCHANGE = os.environ.get(
-    "RABBITMQ_EXCHANGE", "sme.sgp.calendario.eventos"
+    "RABBITMQ_EXCHANGE", "sme.sgp.calendario.integracao"
 )
 RABBITMQ_EXCHANGE_TYPE = os.environ.get("RABBITMQ_EXCHANGE_TYPE", "direct")
 RABBITMQ_QUEUE = os.environ.get(
@@ -94,7 +94,7 @@ RABBITMQ_CA_CERTIFICATE = os.environ.get("RABBITMQ_CA_CERTIFICATE", "")
 
 RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
 RABBITMQ_EXCHANGE = os.environ.get(
-    "RABBITMQ_EXCHANGE", "sme.sgp.calendario.eventos"
+    "RABBITMQ_EXCHANGE", "sme.sgp.calendario.integracao"
 )
 RABBITMQ_EXCHANGE_TYPE = os.environ.get("RABBITMQ_EXCHANGE_TYPE", "direct")
 RABBITMQ_QUEUE = os.environ.get(
@@ -137,7 +137,7 @@ OUTBOX_PUBLICATION_ENABLED = _ler_booleano(
 
 RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
 RABBITMQ_EXCHANGE = os.environ.get(
-    "RABBITMQ_EXCHANGE", "sme.sgp.calendario.eventos"
+    "RABBITMQ_EXCHANGE", "sme.sgp.calendario.integracao"
 )
 RABBITMQ_EXCHANGE_TYPE = os.environ.get("RABBITMQ_EXCHANGE_TYPE", "direct")
 RABBITMQ_QUEUE = os.environ.get(

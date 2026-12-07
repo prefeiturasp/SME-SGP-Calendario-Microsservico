@@ -4,6 +4,7 @@ from django.test import SimpleTestCase
 from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory
 
+from apps.core.auditoria import UsuarioAuditoria
 from apps.core.excecoes import ErroDominio
 from apps.core.usuario_requisicao import (
     CODIGO_USUARIO_NAO_INFORMADO,
