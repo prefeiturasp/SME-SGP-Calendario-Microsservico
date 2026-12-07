@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import replace
-from typing import TypedDict, Unpack
+from typing import TypedDict, Unpack, cast
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 
@@ -50,7 +50,7 @@ def criar_configuracao(
     """
     configuracao = ConfiguracaoRabbitMQ(
         url="amqp://usuario:senha@rabbitmq:5672/%2Ftestes",
-        exchange="sme.sgp.calendario.eventos",
+        exchange="sme.sgp.calendario.integracao",
         tipo_exchange="direct",
         fila="sme.sgp.calendario.integrador.outbox",
         routing_key="calendario.outbox.disponivel",
@@ -65,12 +65,12 @@ def criar_configuracao(
         atraso_maximo_retry=1.0,
         certificado_ca="",
     )
-    return replace(configuracao, **alteracoes)
+    return cast(ConfiguracaoRabbitMQ, replace(configuracao, **alteracoes))
 
 
 @override_settings(
     RABBITMQ_URL="amqp://usuario:senha@rabbitmq:5672/%2Ftestes",
-    RABBITMQ_EXCHANGE="sme.sgp.calendario.eventos",
+    RABBITMQ_EXCHANGE="sme.sgp.calendario.integracao",
     RABBITMQ_EXCHANGE_TYPE="direct",
     RABBITMQ_QUEUE="sme.sgp.calendario.integrador.outbox",
     RABBITMQ_ROUTING_KEY="calendario.outbox.disponivel",

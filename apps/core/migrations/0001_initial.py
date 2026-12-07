@@ -198,7 +198,7 @@ class Migration(migrations.Migration):
                     ),
                 ),
                 ("publicado_em", models.DateTimeField(null=True)),
-                ("ultimo_erro", models.TextField(null=True)),
+                ("ultimo_erro", models.TextField(blank=True, null=True)),
             ],
             options={
                 "db_table": "outbox",

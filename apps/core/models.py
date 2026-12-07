@@ -101,7 +101,7 @@ class Outbox(models.Model):
     proxima_tentativa_em = models.DateTimeField(null=True)
     criado_em = models.DateTimeField(db_default=Now())
     publicado_em = models.DateTimeField(null=True)
-    ultimo_erro = models.TextField(null=True)
+    ultimo_erro = models.TextField(blank=True, null=True)  # NOSONAR
 
     class Meta:
         """Define integridade e índices da tabela transacional."""

@@ -15,10 +15,7 @@ from pika.adapters.blocking_connection import (
 )
 from pika.exceptions import (
     AMQPConnectionError,
-    ConnectionBlockedTimeout,
-    ConnectionWrongStateError,
     NackError,
-    StreamLostError,
     UnroutableError,
 )
 
@@ -81,9 +78,6 @@ class PublicadorRabbitMQ:
                 ) from erro
             except (
                 AMQPConnectionError,
-                ConnectionBlockedTimeout,
-                ConnectionWrongStateError,
-                StreamLostError,
                 OSError,
             ) as erro:
                 ultimo_erro = erro
