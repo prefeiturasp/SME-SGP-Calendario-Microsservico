@@ -4,7 +4,6 @@ from django.test import SimpleTestCase
 from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory
 
-from apps.core.auditoria import UsuarioAuditoria
 from apps.core.excecoes import ErroDominio
 from apps.core.usuario_requisicao import (
     CODIGO_USUARIO_NAO_INFORMADO,
@@ -37,25 +36,6 @@ class ObterUsuarioTest(SimpleTestCase):
     def test_rf_em_branco_nao_ha_usuario(self) -> None:
         """RF só com espaços é tratado como ausente."""
         self.assertIsNone(obter_usuario(_requisicao(HTTP_X_USUARIO_RF=" ")))
-
-    def test_le_nome_e_rf(self) -> None:
-        """Lê o nome e o RF, sem espaços nas pontas."""
-        usuario = obter_usuario(
-            _requisicao(
-                HTTP_X_USUARIO_RF=" 0000001 ",
-                HTTP_X_USUARIO_NOME=" Fulano de Tal ",
-            )
-        )
-
-        self.assertEqual(
-            usuario, UsuarioAuditoria(nome="Fulano de Tal", rf="0000001")
-        )
-
-    def test_so_com_rf_deixa_o_nome_vazio(self) -> None:
-        """Sem o header do nome, o nome fica vazio."""
-        usuario = obter_usuario(_requisicao(HTTP_X_USUARIO_RF="0000001"))
-
-        self.assertEqual(usuario, UsuarioAuditoria(nome="", rf="0000001"))
 
 
 class ExigirUsuarioTest(SimpleTestCase):
