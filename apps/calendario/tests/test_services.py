@@ -1,5 +1,6 @@
 """Testes dos services do app calendario."""
 
+from datetime import date
 from unittest.mock import create_autospec
 from uuid import UUID
 
@@ -8,19 +9,136 @@ from django.test import SimpleTestCase
 
 from apps.calendario.exceptions import TipoCalendarioError
 from apps.calendario.repository import (
+    RepositorioFeriadoCalendario,
     RepositorioModalidade,
     RepositorioTipoCalendario,
 )
-from apps.calendario.services import ServicoModalidade, ServicoTipoCalendario
+from apps.calendario.services import (
+    ServicoModalidade,
+    ServicoReplicacaoEventosFeriado,
+    ServicoTipoCalendario,
+)
 from apps.core.auditoria import UsuarioAuditoria
+from apps.core.constants import EventoLetivo, TipoFeriado
+from apps.eventos.repository import RepositorioEvento, RepositorioTipoEvento
 
 UUID_TIPO = UUID("e7412d9c-e17d-481a-9726-c1a531f42a3f")
 UUID_MODALIDADE = UUID("a7412d9c-e17d-481a-9726-c1a531f42a3f")
 UUID_MODALIDADE_ALTERNATIVA = UUID("b7412d9c-e17d-481a-9726-c1a531f42a3f")
 
 
+class TestServicoReplicacaoEventosFeriado(SimpleTestCase):
+    """Valida a replicação interna dos feriados do calendário."""
+
+    def setUp(self) -> None:
+        """Configura os repositórios isolados da replicação."""
+        self.repositorio_feriado = create_autospec(
+            RepositorioFeriadoCalendario,
+            instance=True,
+        )
+        self.repositorio_tipo_evento = create_autospec(
+            RepositorioTipoEvento,
+            instance=True,
+        )
+        self.repositorio_evento = create_autospec(
+            RepositorioEvento,
+            instance=True,
+        )
+        self.servico = ServicoReplicacaoEventosFeriado(
+            self.repositorio_feriado,
+            self.repositorio_tipo_evento,
+            self.repositorio_evento,
+        )
+        self.usuario = UsuarioAuditoria(nome="Maria", rf="1234567")
+        self.repositorio_feriado.existe_com_nome.return_value = True
+        self.repositorio_tipo_evento.obter_feriado_ativo.return_value = {
+            "id": 4,
+            "letivo": EventoLetivo.NAO,
+        }
+        existe_evento = (
+            self.repositorio_evento.existe_para_calendario_e_feriado
+        )
+        existe_evento.return_value = False
+
+    def test_cria_evento_para_feriado_fixo_no_ano_letivo(self) -> None:
+        """Converte a data-base fixa e mantém os vínculos do evento."""
+        self.repositorio_feriado.listar_aplicaveis_ao_ano.return_value = [
+            {
+                "id": 8,
+                "nome": "Confraternização Universal",
+                "data_feriado": date(1900, 1, 1),
+                "tipo": TipoFeriado.FIXO,
+            }
+        ]
+
+        self.servico.replicar(20, 2027, self.usuario)
+
+        dados = self.repositorio_evento.inserir.call_args.args[0]
+        self.assertEqual(dados["data_inicio"], date(2027, 1, 1))
+        self.assertEqual(dados["data_fim"], date(2027, 1, 1))
+        self.assertEqual(dados["feriado_id"], 8)
+        self.assertEqual(dados["tipo_calendario_id"], 20)
+        self.assertEqual(dados["tipo_evento_id"], 4)
+        self.assertEqual(dados["letivo"], str(EventoLetivo.NAO))
+        self.assertIsNone(dados["dre_id"])
+        self.assertIsNone(dados["ue_id"])
+
+    def test_persiste_apenas_feriados_moveis_ausentes(self) -> None:
+        """Calcula os três feriados móveis e reutiliza os existentes."""
+        self.repositorio_feriado.existe_com_nome.side_effect = [
+            True,
+            False,
+            True,
+        ]
+        self.repositorio_feriado.listar_aplicaveis_ao_ano.return_value = []
+
+        self.servico.replicar(20, 2027, self.usuario)
+
+        self.repositorio_feriado.inserir.assert_called_once()
+        dados = self.repositorio_feriado.inserir.call_args.args[0]
+        self.assertEqual(dados["nome"], "Páscoa")
+        self.assertEqual(dados["data_feriado"], date(2027, 3, 28))
+        self.assertEqual(dados["tipo"], TipoFeriado.MOVEL)
+
+    def test_nao_duplica_evento_existente(self) -> None:
+        """Ignora a associação de calendário e feriado já criada."""
+        self.repositorio_feriado.listar_aplicaveis_ao_ano.return_value = [
+            {
+                "id": 8,
+                "nome": "Feriado",
+                "data_feriado": date(1900, 1, 1),
+                "tipo": TipoFeriado.FIXO,
+            }
+        ]
+        existe_evento = (
+            self.repositorio_evento.existe_para_calendario_e_feriado
+        )
+        existe_evento.return_value = True
+
+        self.servico.replicar(20, 2027, self.usuario)
+
+        self.repositorio_evento.inserir.assert_not_called()
+
+    def test_falha_sem_tipo_evento_feriado_ativo(self) -> None:
+        """Interrompe a replicação quando falta o tipo exigido."""
+        self.repositorio_tipo_evento.obter_feriado_ativo.side_effect = (
+            ObjectDoesNotExist
+        )
+
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.replicar(20, 2027, self.usuario)
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_EVENTO_FERIADO_NAO_ENCONTRADO",
+        )
+        self.repositorio_evento.inserir.assert_not_called()
+
+
 class TestServicoTipoCalendarioInserir(SimpleTestCase):
     """Valida as regras de cadastro de tipo de calendário."""
+
+    databases = {"default"}
 
     def setUp(self) -> None:
         """Configura os repositórios isolados usados pelo service."""
@@ -32,9 +150,14 @@ class TestServicoTipoCalendarioInserir(SimpleTestCase):
             RepositorioModalidade,
             instance=True,
         )
+        self.servico_replicacao = create_autospec(
+            ServicoReplicacaoEventosFeriado,
+            instance=True,
+        )
         self.servico = ServicoTipoCalendario(
             self.repositorio,
             self.repositorio_modalidade,
+            servico_replicacao=self.servico_replicacao,
         )
         self.usuario = UsuarioAuditoria(nome="Maria", rf="1234567")
         self.dados = {
@@ -55,6 +178,7 @@ class TestServicoTipoCalendarioInserir(SimpleTestCase):
             "modalidade_codigo_uuid": UUID_MODALIDADE,
             "possui_eventos": False,
         }
+        self.repositorio.obter_id_por_uuid.return_value = 20
 
     def test_insere_resolvendo_uuid_da_modalidade(self) -> None:
         """Resolve o UUID da modalidade e normaliza o nome."""
@@ -72,6 +196,11 @@ class TestServicoTipoCalendarioInserir(SimpleTestCase):
                 "modalidade_id": 10,
                 "semestre": None,
             },
+            self.usuario,
+        )
+        self.servico_replicacao.replicar.assert_called_once_with(
+            20,
+            2027,
             self.usuario,
         )
 
@@ -191,7 +320,7 @@ class TestServicoTipoCalendarioInserir(SimpleTestCase):
             "descricao": "EJA",
         }
 
-        self.servico.inserir({**self.dados, "semestre": 1})
+        self.servico.inserir({**self.dados, "periodo": 2, "semestre": 1})
 
         persistidos = self.repositorio.inserir.call_args.args[0]
         self.assertEqual(persistidos["semestre"], 1)
@@ -205,6 +334,34 @@ class TestServicoTipoCalendarioInserir(SimpleTestCase):
             contexto.exception.codigo,
             "TIPO_CALENDARIO_SEMESTRE_NAO_PERMITIDO",
         )
+
+    def test_rejeita_periodo_semestral_para_modalidade_anual(self) -> None:
+        """Recusa calendário semestral para Fundamental, Médio e Infantil."""
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.inserir({**self.dados, "periodo": 2})
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_PERIODO_INCOMPATIVEL_MODALIDADE",
+        )
+        self.repositorio.inserir.assert_not_called()
+
+    def test_rejeita_periodo_anual_para_modalidade_semestral(self) -> None:
+        """Recusa calendário anual para EJA e CELP."""
+        self.repositorio_modalidade.obter_por_uuid.return_value = {
+            "id": 10,
+            "codigo_uuid": UUID_MODALIDADE,
+            "descricao": "EJA",
+        }
+
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.inserir({**self.dados, "semestre": 1})
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_PERIODO_INCOMPATIVEL_MODALIDADE",
+        )
+        self.repositorio.inserir.assert_not_called()
 
 
 class TestServicoTipoCalendarioConsulta(SimpleTestCase):
@@ -379,6 +536,20 @@ class TestServicoTipoCalendarioAtualizar(SimpleTestCase):
 
         persistidos = self.repositorio.atualizar_por_uuid.call_args.args[1]
         self.assertEqual(persistidos["ano_letivo"], 2028)
+
+    def test_rejeita_periodo_incompativel_na_atualizacao(self) -> None:
+        """Aplica a regra da modalidade também na edição sem eventos."""
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.atualizar(
+                UUID_TIPO,
+                {**self.dados, "periodo": 2},
+            )
+
+        self.assertEqual(
+            contexto.exception.codigo,
+            "TIPO_CALENDARIO_PERIODO_INCOMPATIVEL_MODALIDADE",
+        )
+        self.repositorio.atualizar_por_uuid.assert_not_called()
 
     def test_ignora_campos_restritos_quando_possui_eventos(self) -> None:
         """Mantém ano, período e modalidade atuais quando há eventos."""

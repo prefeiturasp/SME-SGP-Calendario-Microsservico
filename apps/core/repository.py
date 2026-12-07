@@ -1,15 +1,23 @@
 """Operações de persistência compartilhadas entre os apps."""
 
+import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import TypedDict, cast
 from uuid import UUID
 
-from django.db import models
+from django.core.serializers.json import DjangoJSONEncoder
+from django.db import models, transaction
 from django.utils import timezone
 
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
-from apps.core.models import ModeloBase, Outbox, SituacaoOutbox
+from apps.core.mensageria.publicacao_outbox import publicar_outbox_apos_commit
+from apps.core.models import (
+    AcaoOutbox,
+    ModeloBase,
+    Outbox,
+    SituacaoOutbox,
+)
 
 
 class RespostaPaginada(TypedDict):
@@ -37,6 +45,7 @@ class RepositorioBase[ModeloT: ModeloBase]:
             models.Manager[ModeloT],
             modelo._default_manager,
         )
+        self.repositorio_outbox = RepositorioOutbox()
 
     def listar(
         self,
@@ -74,10 +83,16 @@ class RepositorioBase[ModeloT: ModeloBase]:
         Returns:
             Registro persistido no formato de dicionário.
         """
-        instancia = self.modelo(**dados)
-        instancia.marcar_criacao(usuario)
-        instancia.save()
-        return self.obter_por_uuid(instancia.codigo_uuid)
+        with transaction.atomic():
+            instancia = self.modelo(**dados)
+            instancia.marcar_criacao(usuario)
+            instancia.save()
+            self.repositorio_outbox.inserir_registro(
+                instancia,
+                AcaoOutbox.INSERIR,
+            )
+            registro = self.obter_por_uuid(instancia.codigo_uuid)
+        return registro
 
     def obter_por_id(self, identificador: object) -> dict[str, object]:
         """Obtém um registro ativo pelo identificador.
@@ -139,23 +154,28 @@ class RepositorioBase[ModeloT: ModeloBase]:
             ObjectDoesNotExist: Quando o registro não existe ou está
                 excluído logicamente.
         """
-        instancia = self.gerenciador.get(
-            pk=identificador,
-            excluido=False,
-        )
-        for campo, valor in dados.items():
-            setattr(instancia, campo, valor)
-        instancia.marcar_alteracao(usuario)
-        # Regravar criado_em, lido sem fuso, desloca a data em 3h.
-        instancia.save(
-            update_fields=[
-                *dados,
-                "alterado_em",
-                "alterado_por",
-                "alterado_rf",
-            ]
-        )
-        return self._obter_dados(instancia.pk)
+        with transaction.atomic():
+            instancia = self.gerenciador.get(
+                pk=identificador,
+                excluido=False,
+            )
+            for campo, valor in dados.items():
+                setattr(instancia, campo, valor)
+            instancia.marcar_alteracao(usuario)
+            instancia.save(
+                update_fields=[
+                    *dados,
+                    "alterado_em",
+                    "alterado_por",
+                    "alterado_rf",
+                ]
+            )
+            self.repositorio_outbox.inserir_registro(
+                instancia,
+                AcaoOutbox.ALTERAR,
+            )
+            registro = self._obter_dados(instancia.pk)
+        return registro
 
     def atualizar_por_uuid(
         self,
@@ -177,22 +197,28 @@ class RepositorioBase[ModeloT: ModeloBase]:
             ObjectDoesNotExist: Quando o registro não existe ou está
                 excluído logicamente.
         """
-        instancia = self.gerenciador.get(
-            codigo_uuid=codigo_uuid,
-            excluido=False,
-        )
-        for campo, valor in dados.items():
-            setattr(instancia, campo, valor)
-        instancia.marcar_alteracao(usuario)
-        instancia.save(
-            update_fields=[
-                *dados,
-                "alterado_em",
-                "alterado_por",
-                "alterado_rf",
-            ]
-        )
-        return self.obter_por_uuid(codigo_uuid)
+        with transaction.atomic():
+            instancia = self.gerenciador.get(
+                codigo_uuid=codigo_uuid,
+                excluido=False,
+            )
+            for campo, valor in dados.items():
+                setattr(instancia, campo, valor)
+            instancia.marcar_alteracao(usuario)
+            instancia.save(
+                update_fields=[
+                    *dados,
+                    "alterado_em",
+                    "alterado_por",
+                    "alterado_rf",
+                ]
+            )
+            self.repositorio_outbox.inserir_registro(
+                instancia,
+                AcaoOutbox.ALTERAR,
+            )
+            registro = self.obter_por_uuid(codigo_uuid)
+        return registro
 
     def excluir(
         self,
@@ -208,16 +234,11 @@ class RepositorioBase[ModeloT: ModeloBase]:
         Returns:
             Quantidade de registros excluídos.
         """
-        quantidade = self.gerenciador.filter(
+        registros = self.gerenciador.filter(
             pk__in=identificadores,
             excluido=False,
-        ).update(
-            excluido=True,
-            alterado_em=timezone.now(),
-            alterado_por=usuario.nome,
-            alterado_rf=usuario.rf,
         )
-        return quantidade
+        return self._excluir_registros(registros, usuario)
 
     def excluir_por_uuids(
         self,
@@ -233,15 +254,45 @@ class RepositorioBase[ModeloT: ModeloBase]:
         Returns:
             Quantidade de registros excluídos.
         """
-        return self.gerenciador.filter(
+        registros = self.gerenciador.filter(
             codigo_uuid__in=codigos_uuid,
             excluido=False,
-        ).update(
-            excluido=True,
-            alterado_em=timezone.now(),
-            alterado_por=usuario.nome,
-            alterado_rf=usuario.rf,
         )
+        return self._excluir_registros(registros, usuario)
+
+    def _excluir_registros(
+        self,
+        registros: models.QuerySet[ModeloT],
+        usuario: UsuarioAuditoria,
+    ) -> int:
+        """Exclui registros e grava uma mensagem para cada alteração.
+
+        Args:
+            registros: Registros ativos selecionados para exclusão.
+            usuario: Responsável pela exclusão.
+
+        Returns:
+            Quantidade de registros excluídos.
+        """
+        with transaction.atomic():
+            ordenacao = self.modelo._meta.pk.name
+            instancias = list(
+                registros.select_for_update().order_by(ordenacao)
+            )
+            identificadores = [instancia.pk for instancia in instancias]
+            if identificadores:
+                self.gerenciador.filter(pk__in=identificadores).update(
+                    excluido=True,
+                    alterado_em=timezone.now(),
+                    alterado_por=usuario.nome,
+                    alterado_rf=usuario.rf,
+                )
+            for instancia in instancias:
+                self.repositorio_outbox.inserir_registro(
+                    instancia,
+                    AcaoOutbox.EXCLUIR,
+                )
+        return len(instancias)
 
     def _registros_publicos(self) -> models.QuerySet[ModeloT]:
         """Monta a consulta usada pelos retornos públicos do repositório.
@@ -331,6 +382,45 @@ class RepositorioOutbox:
         """
         mensagem = self.gerenciador.create(**dados)
         return self._obter_dados(mensagem.transaction_id)
+
+    def inserir_registro(
+        self,
+        registro: models.Model,
+        acao: AcaoOutbox,
+    ) -> dict[str, object]:
+        """Insere a mensagem com o estado completo de um registro.
+
+        Args:
+            registro: Instância persistida que originou a mensagem.
+            acao: Operação realizada no registro.
+
+        Returns:
+            Mensagem persistida no formato de dicionário.
+
+        Raises:
+            ValueError: Quando o registro não possui ID ou UUID.
+        """
+        registro_id = registro.pk
+        codigo_uuid = getattr(registro, "codigo_uuid", None)
+        if registro_id is None or not isinstance(codigo_uuid, UUID):
+            raise ValueError("O registro da outbox deve possuir ID e UUID.")
+        modelo = type(registro)
+        estado = modelo._default_manager.values().get(pk=registro_id)
+        payload = cast(
+            dict[str, object],
+            json.loads(json.dumps(estado, cls=DjangoJSONEncoder)),
+        )
+        dados: dict[str, object] = {
+            "tabela": registro._meta.db_table,
+            "registro_id": registro_id,
+            "codigo_uuid": codigo_uuid,
+            "acao": acao,
+            "payload": payload,
+        }
+        mensagem = self.inserir(dados)
+        transaction_id = cast(UUID, mensagem["transaction_id"])
+        publicar_outbox_apos_commit(transaction_id, self)
+        return mensagem
 
     def listar_pendentes(
         self,

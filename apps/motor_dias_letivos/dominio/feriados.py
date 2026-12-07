@@ -51,9 +51,20 @@ def feriados_moveis(ano: int) -> list[tuple[date, str]]:
     ]
 
 
-def _feriado_fixo_no_ano(ano: int, feriado: FeriadoFixo) -> date | None:
+def data_feriado_no_ano(ano: int, mes: int, dia: int) -> date | None:
+    """Aplica o ano informado ao mês e ao dia de um feriado.
+
+    Args:
+        ano: Ano de aplicação do feriado.
+        mes: Mês da data-base do feriado.
+        dia: Dia da data-base do feriado.
+
+    Returns:
+        Data do feriado no ano ou ``None`` quando a combinação não
+        existe, como 29 de fevereiro em ano não bissexto.
+    """
     try:
-        return date(ano, feriado.mes, feriado.dia)
+        return date(ano, mes, dia)
     except ValueError:
         return None
 
@@ -85,7 +96,8 @@ def feriados_do_ano(
     do_catalogo = {
         data
         for feriado in fixos
-        if (data := _feriado_fixo_no_ano(ano, feriado)) is not None
+        if (data := data_feriado_no_ano(ano, feriado.mes, feriado.dia))
+        is not None
     }
     moveis = {data for data, _nome in feriados_moveis(ano)}
     return dos_eventos | do_catalogo | moveis

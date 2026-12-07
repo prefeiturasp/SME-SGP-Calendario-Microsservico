@@ -26,6 +26,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "${PORT_DB:-5432}:5432"
     volumes:
       - dados_banco:/var/lib/postgresql/data
     healthcheck:

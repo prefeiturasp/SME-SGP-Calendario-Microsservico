@@ -9,7 +9,7 @@ from datetime import date, datetime, time
 from typing import cast
 from uuid import UUID, uuid4
 
-from django.db import models
+from django.db import models, transaction
 from django.db.models.functions import Lower, Trim
 from django.utils import timezone
 
@@ -21,7 +21,12 @@ from apps.calendario.models import (
 )
 from apps.core.auditoria import UsuarioAuditoria
 from apps.core.constants import TipoFeriado
-from apps.core.repository import RepositorioBase, RespostaPaginada
+from apps.core.models import AcaoOutbox
+from apps.core.repository import (
+    RepositorioBase,
+    RepositorioOutbox,
+    RespostaPaginada,
+)
 from apps.eventos.models import Evento
 from apps.motor_dias_letivos.dominio.dados_calendario import Bimestre
 
@@ -74,7 +79,9 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
         Raises:
             ValueError: Quando os parâmetros são negativos.
         """
-        registros = self._registros_enriquecidos().order_by("id")
+        registros = self._registros_enriquecidos().order_by(
+            "-criado_em", "-id"
+        )
         return self._paginar(
             registros,
             pagina_atual,
@@ -87,6 +94,24 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
         return Evento.objects.filter(
             tipo_calendario__codigo_uuid__in=codigos_uuid
         ).exists()
+
+    def obter_id_por_uuid(self, codigo_uuid: UUID | str) -> int:
+        """Obtém a chave interna de um tipo de calendário ativo.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de calendário.
+
+        Returns:
+            Chave primária do registro.
+
+        Raises:
+            ObjectDoesNotExist: Quando o calendário não existe ou está
+                excluído.
+        """
+        return self.gerenciador.values_list("id", flat=True).get(
+            codigo_uuid=codigo_uuid,
+            excluido=False,
+        )
 
     def _registros_enriquecidos(self) -> models.QuerySet[TipoCalendario]:
         """Monta a consulta comum dos retornos públicos do repository.
@@ -225,6 +250,10 @@ class RepositorioPeriodoEscolar:
         "alterado_em",
     )
 
+    def __init__(self) -> None:
+        """Configura o repositório da outbox transacional."""
+        self.repositorio_outbox = RepositorioOutbox()
+
     def obter_calendario(
         self, codigo_uuid: UUID, *, bloquear: bool = False
     ) -> dict[str, object]:
@@ -309,52 +338,58 @@ class RepositorioPeriodoEscolar:
 
         Na alteração, mantém os identificadores e os dados de criação.
         """
-        for bimestre in bimestres:
-            if alterar:
-                registro = PeriodoEscolar.objects.get(
-                    tipo_calendario_id=tipo_calendario_id,
-                    bimestre=bimestre.numero,
+        with transaction.atomic():
+            for bimestre in bimestres:
+                if alterar:
+                    registro = PeriodoEscolar.objects.get(
+                        tipo_calendario_id=tipo_calendario_id,
+                        bimestre=bimestre.numero,
+                    )
+                    registro.alterado_em = timezone.now()
+                    registro.alterado_por = usuario.nome
+                    registro.alterado_rf = usuario.rf
+                else:
+                    registro = PeriodoEscolar(
+                        tipo_calendario_id=tipo_calendario_id,
+                        bimestre=bimestre.numero,
+                        codigo_uuid=uuid4(),
+                        criado_em=timezone.now(),
+                        criado_por=usuario.nome,
+                        criado_rf=usuario.rf,
+                    )
+                registro.periodo_inicio = timezone.make_aware(
+                    datetime.combine(bimestre.inicio, time.min),
+                    timezone.get_default_timezone(),
                 )
-                registro.alterado_em = timezone.now()
-                registro.alterado_por = usuario.nome
-                registro.alterado_rf = usuario.rf
-            else:
-                registro = PeriodoEscolar(
-                    tipo_calendario_id=tipo_calendario_id,
-                    bimestre=bimestre.numero,
-                    codigo_uuid=uuid4(),
-                    criado_em=timezone.now(),
-                    criado_por=usuario.nome,
-                    criado_rf=usuario.rf,
+                registro.periodo_fim = timezone.make_aware(
+                    datetime.combine(bimestre.fim, time.min),
+                    timezone.get_default_timezone(),
                 )
-            registro.periodo_inicio = timezone.make_aware(
-                datetime.combine(bimestre.inicio, time.min),
-                timezone.get_default_timezone(),
-            )
-            registro.periodo_fim = timezone.make_aware(
-                datetime.combine(bimestre.fim, time.min),
-                timezone.get_default_timezone(),
-            )
-            self._preparar_timestamps(
-                registro,
-                [
-                    "periodo_inicio",
-                    "periodo_fim",
-                    "alterado_em" if alterar else "criado_em",
-                ],
-            )
-            if alterar:
-                registro.save(
-                    update_fields=[
+                self._preparar_timestamps(
+                    registro,
+                    [
+                        "periodo_inicio",
+                        "periodo_fim",
+                        "alterado_em" if alterar else "criado_em",
+                    ],
+                )
+                if alterar:
+                    campos_atualizados = [
                         "periodo_inicio",
                         "periodo_fim",
                         "alterado_em",
                         "alterado_por",
                         "alterado_rf",
                     ]
-                )
-            else:
-                registro.save()
+                    if registro.codigo_uuid is None:
+                        registro.codigo_uuid = uuid4()
+                        campos_atualizados.append("codigo_uuid")
+                    registro.save(update_fields=campos_atualizados)
+                    acao = AcaoOutbox.ALTERAR
+                else:
+                    registro.save()
+                    acao = AcaoOutbox.INSERIR
+                self.repositorio_outbox.inserir_registro(registro, acao)
 
 
 CAMPOS_ITEM_FERIADO = ("codigo_uuid", "nome", "abrangencia", "tipo")
@@ -503,6 +538,31 @@ class RepositorioFeriadoCalendario(RepositorioBase[FeriadoCalendario]):
         registros = (
             self.gerenciador.filter(excluido=False, ativo=True)
             .order_by("data_feriado", "nome")
+            .values(*CAMPOS_ATIVOS_FERIADO)
+        )
+        return [dict(registro) for registro in registros]
+
+    def listar_aplicaveis_ao_ano(self, ano: int) -> list[dict[str, object]]:
+        """Lista feriados fixos e móveis aplicáveis ao ano informado.
+
+        Args:
+            ano: Ano letivo do calendário.
+
+        Returns:
+            Feriados fixos e feriados móveis do ano, ativos e não
+            excluídos.
+        """
+        registros = (
+            self.gerenciador.filter(excluido=False, ativo=True)
+            .filter(
+                models.Q(tipo=TipoFeriado.FIXO)
+                | models.Q(
+                    tipo=TipoFeriado.MOVEL,
+                    data_feriado__gte=date(ano, 1, 1),
+                    data_feriado__lt=date(ano + 1, 1, 1),
+                )
+            )
+            .order_by("data_feriado", "nome", "id")
             .values(*CAMPOS_ATIVOS_FERIADO)
         )
         return [dict(registro) for registro in registros]

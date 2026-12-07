@@ -7,6 +7,7 @@ from django.test import SimpleTestCase
 from apps.core.constants import CodigoTipoEvento
 from apps.motor_dias_letivos.dominio.dados_calendario import FeriadoFixo
 from apps.motor_dias_letivos.dominio.feriados import (
+    data_feriado_no_ano,
     feriados_do_ano,
     feriados_dos_anos,
     feriados_moveis,
@@ -21,6 +22,25 @@ from apps.motor_dias_letivos.tests.cenarios import (
 def datas(feriados: list[tuple[date, str]]) -> list[date]:
     """Retorna só as datas dos feriados."""
     return [data for data, _nome in feriados]
+
+
+class DataFeriadoNoAnoTest(SimpleTestCase):
+    """Confere a aplicação do ano à data-base de um feriado."""
+
+    def test_aplica_ano_preservando_mes_e_dia(self) -> None:
+        """Monta a data com o ano solicitado."""
+        self.assertEqual(
+            data_feriado_no_ano(2027, 4, 21),
+            date(2027, 4, 21),
+        )
+
+    def test_retorna_nulo_para_data_inexistente_no_ano(self) -> None:
+        """Não converte 29 de fevereiro em ano não bissexto."""
+        self.assertIsNone(data_feriado_no_ano(2027, 2, 29))
+        self.assertEqual(
+            data_feriado_no_ano(2028, 2, 29),
+            date(2028, 2, 29),
+        )
 
 
 class FeriadosMoveisTest(SimpleTestCase):

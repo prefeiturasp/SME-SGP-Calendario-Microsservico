@@ -32,6 +32,7 @@ from apps.calendario.erros import (
     CODIGO_NAO_ENCONTRADO,
     CODIGO_NOME_DUPLICADO,
     CODIGO_PARAMETROS_EXCLUSAO_INVALIDOS,
+    CODIGO_PERIODO_INCOMPATIVEL_MODALIDADE,
     CODIGO_SEMESTRE_OBRIGATORIO,
     MENSAGEM_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
     MENSAGEM_FERIADO_BLOQUEADO_POR_EVENTOS,
@@ -45,6 +46,7 @@ from apps.calendario.erros import (
     MENSAGEM_NAO_ENCONTRADO,
     MENSAGEM_NOME_DUPLICADO,
     MENSAGEM_PARAMETROS_EXCLUSAO_INVALIDOS,
+    MENSAGEM_PERIODO_INCOMPATIVEL_MODALIDADE,
     MENSAGEM_SEMESTRE_OBRIGATORIO,
 )
 from apps.calendario.exceptions import (
@@ -193,6 +195,15 @@ _EXEMPLO_SEMESTRE_OBRIGATORIO = OpenApiExample(
     "Semestre obrigatório",
     value=montar_corpo_erro(
         CODIGO_SEMESTRE_OBRIGATORIO, MENSAGEM_SEMESTRE_OBRIGATORIO
+    ),
+    response_only=True,
+)
+
+_EXEMPLO_PERIODO_INCOMPATIVEL = OpenApiExample(
+    "Período incompatível com a modalidade",
+    value=montar_corpo_erro(
+        CODIGO_PERIODO_INCOMPATIVEL_MODALIDADE,
+        MENSAGEM_PERIODO_INCOMPATIVEL_MODALIDADE,
     ),
     response_only=True,
 )
@@ -417,8 +428,9 @@ class TiposCalendarioView(ViewAutenticadaComPermissao):
         tags=[_TAG],
         summary="Cadastrar tipo de calendário",
         description=(
-            "Cadastra um tipo de calendário. O semestre é obrigatório para "
-            "EJA e CELP e não pode ser informado nas demais modalidades. O "
+            "Cadastra um tipo de calendário. EJA e CELP usam período "
+            "semestral com semestre obrigatório; as demais modalidades usam "
+            "período anual sem semestre. O "
             "nome não pode repetir o de outro tipo de calendário não "
             "excluído."
         ),
@@ -435,12 +447,13 @@ class TiposCalendarioView(ViewAutenticadaComPermissao):
             400: OpenApiResponse(
                 response=ErroSerializer,
                 description=(
-                    "Dados inválidos, modalidade inexistente ou semestre "
-                    "incompatível com a modalidade."
+                    "Dados inválidos, modalidade inexistente, período ou "
+                    "semestre incompatível com a modalidade."
                 ),
                 examples=[
                     _EXEMPLO_CADASTRO_INVALIDO,
                     _EXEMPLO_MODALIDADE_NAO_ENCONTRADA,
+                    _EXEMPLO_PERIODO_INCOMPATIVEL,
                     _EXEMPLO_SEMESTRE_OBRIGATORIO,
                 ],
             ),
@@ -542,8 +555,8 @@ class TipoCalendarioDetalheView(ViewAutenticadaComPermissao):
         description=(
             "Altera um tipo de calendário não excluído. Quando ele possui "
             "eventos, o ano letivo, o período e a modalidade enviados são "
-            "ignorados. As regras de semestre e de nome são as mesmas do "
-            "cadastro, sem contar o próprio tipo de calendário."
+            "ignorados. As regras de período, semestre e nome são as mesmas "
+            "do cadastro, sem contar o próprio tipo de calendário."
         ),
         parameters=[_PARAMETRO_CODIGO_UUID],
         request=TipoCalendarioCadastroSerializer,
@@ -558,12 +571,13 @@ class TipoCalendarioDetalheView(ViewAutenticadaComPermissao):
             400: OpenApiResponse(
                 response=ErroSerializer,
                 description=(
-                    "Dados inválidos, modalidade inexistente ou semestre "
-                    "incompatível com a modalidade."
+                    "Dados inválidos, modalidade inexistente, período ou "
+                    "semestre incompatível com a modalidade."
                 ),
                 examples=[
                     _EXEMPLO_CADASTRO_INVALIDO,
                     _EXEMPLO_MODALIDADE_NAO_ENCONTRADA,
+                    _EXEMPLO_PERIODO_INCOMPATIVEL,
                     _EXEMPLO_SEMESTRE_OBRIGATORIO,
                 ],
             ),

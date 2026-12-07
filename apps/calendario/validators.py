@@ -22,6 +22,7 @@ from apps.calendario.erros import (
     CODIGO_FERIADO_UUID_INVALIDO,
     CODIGO_MODALIDADE_INVALIDA,
     CODIGO_NOME_INVALIDO,
+    CODIGO_PERIODO_INCOMPATIVEL_MODALIDADE,
     CODIGO_PERIODO_INVALIDO,
     CODIGO_SEMESTRE_NAO_PERMITIDO,
     CODIGO_SEMESTRE_OBRIGATORIO,
@@ -40,6 +41,7 @@ from apps.calendario.erros import (
     MENSAGEM_MODALIDADE_UUID_INVALIDA,
     MENSAGEM_NOME_NAO_TEXTUAL,
     MENSAGEM_NOME_TAMANHO_INVALIDO,
+    MENSAGEM_PERIODO_INCOMPATIVEL_MODALIDADE,
     MENSAGEM_PERIODO_INVALIDO,
     MENSAGEM_SEMESTRE_NAO_PERMITIDO,
     MENSAGEM_SEMESTRE_OBRIGATORIO,
@@ -145,13 +147,15 @@ class ValidadorTipoCalendario:
             )
         semestre = dados.get("semestre")
         self._validar_semestre(modalidade, semestre)
+        periodo = self._validar_periodo(dados.get("periodo"))
+        self._validar_periodo_da_modalidade(modalidade, periodo)
         return {
             "nome": self._validar_nome(dados.get("nome")),
             "ano_letivo": self._obter_campo_obrigatorio(
                 dados,
                 "ano_letivo",
             ),
-            "periodo": self._validar_periodo(dados.get("periodo")),
+            "periodo": periodo,
             "situacao": self._validar_situacao(dados.get("situacao", True)),
             "modalidade_id": modalidade_id,
             "semestre": semestre,
@@ -254,6 +258,33 @@ class ValidadorTipoCalendario:
                 MENSAGEM_SITUACAO_INVALIDA,
             )
         return valor
+
+    @staticmethod
+    def _validar_periodo_da_modalidade(
+        modalidade: Mapping[str, object],
+        periodo: int,
+    ) -> None:
+        """Valida a duração permitida para a modalidade.
+
+        Args:
+            modalidade: Modalidade encontrada para o tipo de calendário.
+            periodo: Código da duração anual ou semestral.
+
+        Raises:
+            TipoCalendarioError: Quando EJA ou CELP não são semestrais ou
+                outra modalidade não é anual.
+        """
+        descricao = str(modalidade.get("descricao") or "").strip().upper()
+        periodo_esperado = (
+            Periodo.SEMESTRAL
+            if descricao in MODALIDADES_COM_SEMESTRE
+            else Periodo.ANUAL
+        )
+        if periodo != periodo_esperado:
+            raise TipoCalendarioError(
+                CODIGO_PERIODO_INCOMPATIVEL_MODALIDADE,
+                MENSAGEM_PERIODO_INCOMPATIVEL_MODALIDADE,
+            )
 
     @staticmethod
     def _validar_semestre(
