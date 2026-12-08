@@ -148,7 +148,7 @@ Banco
 As tabelas lidas pelo motor (``tipo_calendario``, ``periodo_escolar``,
 ``evento``, ``evento_tipo`` e ``feriado_calendario``) são dos CRUDs e
 são lidas por SQL parametrizado em ``queries.py``. O schema vem da
-variável ``BANCO_SCHEMA`` (padrão ``calendario,public``).
+variável ``BANCO_SCHEMA`` (padrão ``public``).
 
 A visão é gravada em ``visao_calendario`` e ``visao_calendario_dia``,
 criadas pela migration ``0001_initial`` do motor. No banco do DBA essas

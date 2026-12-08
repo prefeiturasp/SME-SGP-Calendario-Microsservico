@@ -15,7 +15,7 @@ def criar_integridade_postgresql(
         return
     schema_editor.execute(
         """
-        CREATE TABLE calendario.outbox_sequencia (
+        CREATE TABLE outbox_sequencia (
             tabela varchar(100) NOT NULL,
             registro_id bigint NOT NULL,
             ultima_sequencia bigint NOT NULL,
@@ -29,18 +29,18 @@ def criar_integridade_postgresql(
         """
     )
     schema_editor.execute(
-        "ALTER TABLE calendario.outbox "
+        "ALTER TABLE outbox "
         "ADD CONSTRAINT chk_outbox_payload "
         "CHECK (jsonb_typeof(payload) = 'object')"
     )
     schema_editor.execute(
         """
-        CREATE OR REPLACE FUNCTION calendario.definir_sequencia_outbox()
+        CREATE OR REPLACE FUNCTION definir_sequencia_outbox()
         RETURNS trigger
         LANGUAGE plpgsql
         AS $$
         BEGIN
-            INSERT INTO calendario.outbox_sequencia AS s (
+            INSERT INTO outbox_sequencia AS s (
                 tabela,
                 registro_id,
                 ultima_sequencia
@@ -64,15 +64,15 @@ def criar_integridade_postgresql(
     schema_editor.execute(
         """
         CREATE TRIGGER trg_outbox_sequencia
-        BEFORE INSERT ON calendario.outbox
+        BEFORE INSERT ON outbox
         FOR EACH ROW
-        EXECUTE FUNCTION calendario.definir_sequencia_outbox()
+        EXECUTE FUNCTION definir_sequencia_outbox()
         """
     )
     schema_editor.execute(
         """
         CREATE OR REPLACE FUNCTION
-            calendario.impedir_alteracao_conteudo_outbox()
+            impedir_alteracao_conteudo_outbox()
         RETURNS trigger
         LANGUAGE plpgsql
         AS $$
@@ -99,9 +99,9 @@ def criar_integridade_postgresql(
     schema_editor.execute(
         """
         CREATE TRIGGER trg_outbox_conteudo_imutavel
-        BEFORE UPDATE ON calendario.outbox
+        BEFORE UPDATE ON outbox
         FOR EACH ROW
-        EXECUTE FUNCTION calendario.impedir_alteracao_conteudo_outbox()
+        EXECUTE FUNCTION impedir_alteracao_conteudo_outbox()
         """
     )
 
@@ -115,23 +115,23 @@ def remover_integridade_postgresql(
         return
     schema_editor.execute(
         "DROP TRIGGER IF EXISTS trg_outbox_conteudo_imutavel "
-        "ON calendario.outbox"
+        "ON outbox"
     )
     schema_editor.execute(
-        "DROP TRIGGER IF EXISTS trg_outbox_sequencia ON calendario.outbox"
+        "DROP TRIGGER IF EXISTS trg_outbox_sequencia ON outbox"
     )
     schema_editor.execute(
         "DROP FUNCTION IF EXISTS "
-        "calendario.impedir_alteracao_conteudo_outbox()"
+        "impedir_alteracao_conteudo_outbox()"
     )
     schema_editor.execute(
-        "DROP FUNCTION IF EXISTS calendario.definir_sequencia_outbox()"
+        "DROP FUNCTION IF EXISTS definir_sequencia_outbox()"
     )
     schema_editor.execute(
-        "ALTER TABLE calendario.outbox "
+        "ALTER TABLE outbox "
         "DROP CONSTRAINT IF EXISTS chk_outbox_payload"
     )
-    schema_editor.execute("DROP TABLE IF EXISTS calendario.outbox_sequencia")
+    schema_editor.execute("DROP TABLE IF EXISTS outbox_sequencia")
 
 
 class Migration(migrations.Migration):

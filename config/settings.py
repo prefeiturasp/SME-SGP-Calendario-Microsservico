@@ -196,7 +196,7 @@ else:
     DATABASES = {
         "default": _url_para_bd(
             os.environ.get("URL_BANCO_CALENDARIO", ""),
-            os.environ.get("BANCO_SCHEMA", "calendario,public"),
+            os.environ.get("BANCO_SCHEMA", "public"),
         ),
     }
 

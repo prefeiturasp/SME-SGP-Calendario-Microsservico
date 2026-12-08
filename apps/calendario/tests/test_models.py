@@ -45,7 +45,7 @@ class TestTipoCalendario(SimpleTestCase):
         self.assertTrue(issubclass(TipoCalendario, ModeloBase))
 
     def test_mapeia_tabela_gerenciada(self) -> None:
-        """Mapeia a tabela do schema calendario."""
+        """Mapeia a tabela gerenciada de tipo de calendário."""
         self.assertEqual(TipoCalendario._meta.db_table, "tipo_calendario")
         self.assertTrue(TipoCalendario._meta.managed)
 
