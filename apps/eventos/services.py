@@ -250,7 +250,10 @@ class ServicoEvento:
                 "evento_pai_id"
             ):
                 resultado += self._alterar_serie(
-                    evento_id, atual["evento_pai_id"], campos, usuario
+                    evento_id,
+                    cast(int, atual["evento_pai_id"]),
+                    campos,
+                    usuario,
                 )
         return resultado
 
@@ -591,6 +594,8 @@ class ServicoEvento:
         violacoes = ValidadorEvento().validar(dados, tipo)
         if violacoes:
             raise _erro(CodigoErroEvento.VALIDACAO, violacoes)
+        if tipo is None:
+            raise _erro(CodigoErroEvento.TIPO_EVENTO_NAO_ENCONTRADO)
         campos = self._campos(dados, tipo)
         evento = self._evento_do_motor(evento_id, campos, tipo)
         if calendario is None:
@@ -843,8 +848,12 @@ class ServicoTipoEvento:
 
         self.validador.mensagem_descricao_duplicada(existe_duplicacao)
 
-        return self.repositorio.inserir_devolve_por_uuid(
-            dados=dados_persistencia, usuario=usuario
+        return cast(
+            ItemTipoEvento,
+            self.repositorio.inserir(
+                dados=dados_persistencia,
+                usuario=usuario,
+            ),
         )
 
     def obter_por_codigo_uuid(
@@ -857,8 +866,11 @@ class ServicoTipoEvento:
         )
 
         try:
-            return self.repositorio.obter_por_uuid(
-                codigo_uuid=codigo_uuid_validado[0]
+            return cast(
+                ItemTipoEvento,
+                self.repositorio.obter_por_uuid(
+                    codigo_uuid=codigo_uuid_validado[0]
+                ),
             )
         except ObjectDoesNotExist:
             self.validador.mensagem_evento_nao_encontrado(existente=False)
@@ -899,10 +911,13 @@ class ServicoTipoEvento:
 
         self.validador.mensagem_descricao_duplicada(existe_duplicacao)
 
-        return self.repositorio.atualizar_por_uuid(
-            codigo_uuid=codigo_uuid_verificado,
-            dados=dados,
-            usuario=usuario,
+        return cast(
+            ItemTipoEvento,
+            self.repositorio.atualizar_por_uuid(
+                codigo_uuid=codigo_uuid_verificado,
+                dados=dados,
+                usuario=usuario,
+            ),
         )
 
     def excluir(

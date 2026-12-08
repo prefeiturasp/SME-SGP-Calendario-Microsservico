@@ -182,7 +182,19 @@ def _nivel(
     """
     if _ue_sem_dre(dados):
         return []
-    permitidos = _ESCOPOS_POR_LOCAL.get(tipo.get("local_ocorrencia"))
+    local = tipo.get("local_ocorrencia")
+    if isinstance(local, int):
+        try:
+            local_ocorrencia = LocalOcorrencia(local)
+        except ValueError:
+            local_ocorrencia = None
+    else:
+        local_ocorrencia = None
+    permitidos = (
+        _ESCOPOS_POR_LOCAL.get(local_ocorrencia)
+        if local_ocorrencia is not None
+        else None
+    )
     if permitidos is None or _escopo(dados) in permitidos:
         return []
     return [

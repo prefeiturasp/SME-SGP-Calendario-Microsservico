@@ -1,6 +1,7 @@
 """Testes do contrato JWT do NOVO-SGP."""
 
 from time import time
+from typing import cast
 
 import jwt
 from django.test import SimpleTestCase, override_settings
@@ -17,8 +18,9 @@ EMISSOR_TESTE = "emissor-de-teste"
 AUDIENCIA_TESTE = "audiencia-de-teste"
 
 
-def gerar_token(*, omitir: tuple[str, ...] = (), **claims: object) -> str:
+def gerar_token(**claims: object) -> str:
     """Emite um token no formato fornecido pelo legado."""
+    omitir = cast(tuple[str, ...], claims.pop("omitir", ()))
     dados = {
         "login": "usuario",
         "nome": "Pessoa de Teste",

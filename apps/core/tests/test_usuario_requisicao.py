@@ -12,6 +12,32 @@ from apps.core.usuario_requisicao import (
 )
 
 
+def _requisicao(**headers: str) -> Request:
+    """Monta uma requisição com os headers informados.
+
+    Args:
+        **headers: Headers no formato WSGI, como o do RF do usuário.
+
+    Returns:
+        Requisição do DRF.
+    """
+    requisicao = APIRequestFactory().get("/")
+    requisicao.META.update(headers)
+    return Request(requisicao)
+
+
+class ObterUsuarioTest(SimpleTestCase):
+    """Confere a leitura dos headers do usuário."""
+
+    def test_sem_rf_nao_ha_usuario(self) -> None:
+        """Sem o header do RF não há usuário."""
+        self.assertIsNone(obter_usuario(_requisicao()))
+
+    def test_rf_em_branco_nao_ha_usuario(self) -> None:
+        """RF só com espaços é tratado como ausente."""
+        self.assertIsNone(obter_usuario(_requisicao(HTTP_X_USUARIO_RF=" ")))
+
+
 class ExigirUsuarioTest(SimpleTestCase):
     """Confere a exigência de usuário nas escritas."""
 

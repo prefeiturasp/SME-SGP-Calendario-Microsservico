@@ -1,6 +1,7 @@
 """Testes do repository do app eventos."""
 
 from datetime import date
+from typing import cast
 from uuid import UUID, uuid4
 
 from django.core.exceptions import ObjectDoesNotExist
@@ -23,7 +24,7 @@ from apps.core.constants import (
     LocalOcorrencia,
     TipoData,
 )
-from apps.core.repository import RepositorioBase
+from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento, EventoFechamento, EventoTipo
 from apps.eventos.repository import (
     CAMPOS_PUBLICOS_TIPO_EVENTO,
@@ -104,8 +105,12 @@ class RepositorioEventoBase(TestCase):
         self.repositorio = RepositorioEvento()
 
     def _evento(
-        self, nome: str, inicio: str, fim: str | None = None, **campos
-    ):
+        self,
+        nome: str,
+        inicio: str,
+        fim: str | None = None,
+        **campos: object,
+    ) -> Evento:
         """Cria um evento no calendário de teste."""
         valores = {
             "nome": nome,
@@ -119,14 +124,21 @@ class RepositorioEventoBase(TestCase):
         valores.update(campos)
         return Evento.objects.create(**valores)
 
-    def _listar(self, pagina: int = 0, tamanho: int = 50, **filtro):
+    def _listar(
+        self, pagina: int = 0, tamanho: int = 50, **filtro: object
+    ) -> RespostaPaginada:
         """Lista os eventos do calendário de teste com o filtro dado."""
         filtro.setdefault("tipo_calendario_id", self.calendario.id)
         return self.repositorio.listar_filtrado(filtro, pagina, tamanho)
 
-    def _nomes(self, **filtro) -> list[str]:
+    def _nomes(
+        self, pagina: int = 0, tamanho: int = 50, **filtro: object
+    ) -> list[str]:
         """Devolve só os nomes dos eventos listados."""
-        return [item["nome"] for item in self._listar(**filtro)["itens"]]
+        return [
+            cast(str, item["nome"])
+            for item in self._listar(pagina, tamanho, **filtro)["itens"]
+        ]
 
 
 class ListarFiltradoTest(RepositorioEventoBase):
@@ -631,12 +643,12 @@ class TestObterPorUuid(RepositorioTestCase):
             self.repositorio.obter_por_uuid(tipo.codigo_uuid)
 
 
-class TestInserirDevolvePorUuid(RepositorioTestCase):
+class TestInserir(RepositorioTestCase):
     """Valida a inserção com retorno enriquecido."""
 
     def test_insere_com_auditoria_do_usuario(self) -> None:
         """Grava os dados e a autoria da criação."""
-        item = self.repositorio.inserir_devolve_por_uuid(
+        item = self.repositorio.inserir(
             _dados_tipo(descricao="Novo"), self.usuario
         )
 
@@ -648,7 +660,7 @@ class TestInserirDevolvePorUuid(RepositorioTestCase):
 
     def test_usa_sistema_como_usuario_padrao(self) -> None:
         """Atribui a autoria ao sistema quando não há usuário."""
-        item = self.repositorio.inserir_devolve_por_uuid(_dados_tipo())
+        item = self.repositorio.inserir(_dados_tipo())
 
         self.assertEqual(item["criado_por"], SISTEMA.nome)
         self.assertEqual(item["criado_rf"], SISTEMA.rf)

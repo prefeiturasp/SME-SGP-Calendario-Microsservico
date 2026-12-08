@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock, call, create_autospec, patch
 from uuid import UUID
 
@@ -41,7 +41,7 @@ from apps.eventos.erros import (
 from apps.eventos.exceptions import TipoEventoError
 from apps.eventos.repository import RepositorioTipoEvento
 from apps.eventos.services import ServicoEvento, ServicoTipoEvento
-from apps.eventos.validators import ValidadorTipoEvento
+from apps.eventos.validators import ValidadorTipoEvento, ViolacaoCampo
 from apps.motor_dias_letivos.constants import CodigoViolacao
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Bimestre,
@@ -369,7 +369,12 @@ class CriarTest(ServicoEventoTestCase):
 
         self.assertEqual(ctx.exception.codigo, CodigoErroEvento.VALIDACAO)
         self.assertEqual(
-            [d.codigo for d in ctx.exception.detalhes],
+            [
+                detalhe.codigo
+                for detalhe in cast(
+                    list[ViolacaoCampo], ctx.exception.detalhes
+                )
+            ],
             [CodigoErroEvento.CAMPO_OBRIGATORIO],
         )
         self.montar.assert_not_called()
@@ -1015,7 +1020,10 @@ class ComMotorRealTest(TestCase):
         self.assertEqual(ctx.exception.codigo, CodigoErroEvento.VALIDACAO)
         self.assertIn(
             CodigoViolacao.FORA_DO_BIMESTRE,
-            [d.codigo for d in ctx.exception.detalhes],
+            [
+                detalhe.codigo
+                for detalhe in cast(list[Violacao], ctx.exception.detalhes)
+            ],
         )
 
 
@@ -1178,7 +1186,7 @@ class TestInserir(ServicoTestCase):
         """Configura retornos padrão do repositório."""
         super().setUp()
         self.repositorio.existe_com_descricao.return_value = False
-        self.repositorio.inserir_devolve_por_uuid.return_value = _registro()
+        self.repositorio.inserir.return_value = _registro()
 
     def test_insere_normalizando_descricao(self) -> None:
         """Persiste os dados validados com a descrição normalizada."""
@@ -1190,9 +1198,7 @@ class TestInserir(ServicoTestCase):
         self.repositorio.existe_com_descricao.assert_called_once_with(
             "Reunião Pedagógica"
         )
-        dados = self.repositorio.inserir_devolve_por_uuid.call_args.kwargs[
-            "dados"
-        ]
+        dados = self.repositorio.inserir.call_args.kwargs["dados"]
         self.assertEqual(
             dados,
             {
@@ -1207,9 +1213,7 @@ class TestInserir(ServicoTestCase):
             },
         )
         self.assertEqual(
-            self.repositorio.inserir_devolve_por_uuid.call_args.kwargs[
-                "usuario"
-            ],
+            self.repositorio.inserir.call_args.kwargs["usuario"],
             self.usuario,
         )
 
@@ -1218,9 +1222,7 @@ class TestInserir(ServicoTestCase):
         self.servico.inserir(_dados())
 
         self.assertIs(
-            self.repositorio.inserir_devolve_por_uuid.call_args.kwargs[
-                "usuario"
-            ],
+            self.repositorio.inserir.call_args.kwargs["usuario"],
             SISTEMA,
         )
 
@@ -1233,7 +1235,7 @@ class TestInserir(ServicoTestCase):
             self.servico.inserir,
             _dados(),
         )
-        self.repositorio.inserir_devolve_por_uuid.assert_not_called()
+        self.repositorio.inserir.assert_not_called()
 
     def test_campos_invalidos(self) -> None:
         """Recusa valores fora dos domínios permitidos."""
@@ -1249,7 +1251,7 @@ class TestInserir(ServicoTestCase):
                 self.afirmar_erro(
                     codigo, self.servico.inserir, _dados(**alteracao)
                 )
-        self.repositorio.inserir_devolve_por_uuid.assert_not_called()
+        self.repositorio.inserir.assert_not_called()
 
     def test_campos_obrigatorios_ausentes(self) -> None:
         """Exige local de ocorrência, letivo e tipo de data."""

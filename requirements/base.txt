@@ -6,3 +6,4 @@ gunicorn>=21.2,<23
 django-db-connection-pool>=1.2,<2
 psycopg2-binary>=2.9,<3
 PyJWT[crypto]>=2.9,<3
+pika>=1.5,<2

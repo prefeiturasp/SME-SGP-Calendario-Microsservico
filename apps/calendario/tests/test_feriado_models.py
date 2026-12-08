@@ -13,7 +13,7 @@ from apps.core.models import ModeloBase
 
 
 class FeriadoCalendarioMapeamentoTest(SimpleTestCase):
-    """Valida o mapeamento para ``calendario.feriado_calendario``."""
+    """Valida o mapeamento da tabela de feriados do calendário."""
 
     def test_herda_modelo_base_e_usa_tabela_do_banco(self) -> None:
         """Usa a auditoria comum e a tabela existente do legado."""
