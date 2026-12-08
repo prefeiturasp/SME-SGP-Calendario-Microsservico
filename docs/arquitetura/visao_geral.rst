@@ -122,7 +122,7 @@ Cada requisição passa pelas camadas na mesma ordem:
 - ``apps/eventos``: eventos do Calendário Escolar.
 - ``apps/motor_dias_letivos``: cálculo e visão dos dias letivos de cada
   calendário da SME e da UE.
-- ``apps/fechamento``: reabertura de fechamento de bimestres
+- ``apps/fechamento``: abertura e reabertura de fechamento de bimestres
   (Períodos de Fechamento - Reabertura).
 
 Proteção das rotas de usuário

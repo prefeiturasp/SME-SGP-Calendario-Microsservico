@@ -4,13 +4,8 @@ from django.apps import AppConfig
 
 
 class FechamentoConfig(AppConfig):
-    """Registra o app fechamento no Django.
-
-    O label continua ``reaberturas`` para manter o histórico das
-    migrations já aplicadas.
-    """
+    """Registra o app fechamento no Django."""
 
     default_auto_field = "django.db.models.BigAutoField"
     name = "apps.fechamento"
-    label = "reaberturas"
-    verbose_name = "Reaberturas de fechamento"
+    verbose_name = "Fechamento"
