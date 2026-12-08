@@ -36,6 +36,12 @@ class TratarErroDominioTest(SimpleTestCase):
                 resposta = tratar_excecao(ErroDominio(codigo, "x"), {})
                 self.assertEqual(resposta.status_code, 404)
 
+    def test_fora_da_abrangencia_vira_403(self) -> None:
+        """O erro de abrangência responde com o status 403."""
+        resposta = tratar_excecao(ErroDominio("PERMISSION_DENIED", "x"), {})
+        assert resposta is not None
+        self.assertEqual(resposta.status_code, 403)
+
     def test_confirmacao_necessaria_vira_602(self) -> None:
         """A confirmação de data responde com o status 602."""
         resposta = tratar_excecao(
