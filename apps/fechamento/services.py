@@ -1,4 +1,4 @@
-"""Regras de negócio do app reaberturas."""
+"""Regras de negócio do app fechamento."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -14,12 +14,12 @@ from apps.core.constants import (
     QUANTIDADE_REGISTROS_PADRAO,
 )
 from apps.core.repository import RespostaPaginada
-from apps.reaberturas.erros import (
+from apps.fechamento.erros import (
     CodigoErroReabertura,
     erro_reabertura,
 )
-from apps.reaberturas.repository import RepositorioReabertura
-from apps.reaberturas.validators import (
+from apps.fechamento.repository import RepositorioReabertura
+from apps.fechamento.validators import (
     abrangencia,
     quantidade_bimestres,
     validar_bimestres,

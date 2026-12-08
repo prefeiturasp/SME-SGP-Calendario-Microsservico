@@ -1,4 +1,4 @@
-"""Testes do repository do app reaberturas."""
+"""Testes do repository do app fechamento."""
 
 from datetime import date, datetime
 from typing import Any
@@ -11,12 +11,12 @@ from django.test import SimpleTestCase, TestCase
 
 from apps.calendario.models import Dre, Modalidade, TipoCalendario, Ue
 from apps.core.constants import ModalidadeTipoCalendario
-from apps.reaberturas.constants import StatusReabertura
-from apps.reaberturas.models import (
+from apps.fechamento.constants import StatusReabertura
+from apps.fechamento.models import (
     FechamentoReabertura,
     FechamentoReaberturaBimestre,
 )
-from apps.reaberturas.repository import (
+from apps.fechamento.repository import (
     RepositorioReabertura,
     data_local,
     momento_local,

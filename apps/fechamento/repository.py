@@ -13,11 +13,11 @@ from apps.calendario.models import Dre, TipoCalendario, Ue
 from apps.core.auditoria import UsuarioAuditoria
 from apps.core.models import AcaoOutbox
 from apps.core.repository import RepositorioOutbox, RespostaPaginada
-from apps.reaberturas.constants import (
+from apps.fechamento.constants import (
     APLICACAO_SGP,
     StatusReabertura,
 )
-from apps.reaberturas.models import (
+from apps.fechamento.models import (
     FechamentoReabertura,
     FechamentoReaberturaBimestre,
 )

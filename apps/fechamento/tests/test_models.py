@@ -3,7 +3,7 @@
 from django.test import SimpleTestCase
 
 from apps.core.models import ModeloBase
-from apps.reaberturas.models import (
+from apps.fechamento.models import (
     FechamentoReabertura,
     FechamentoReaberturaBimestre,
 )

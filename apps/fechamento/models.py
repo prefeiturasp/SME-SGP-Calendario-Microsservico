@@ -1,4 +1,4 @@
-"""Models do app reaberturas."""
+"""Models do app fechamento."""
 
 from django.db import models
 

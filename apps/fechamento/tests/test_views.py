@@ -1,4 +1,4 @@
-"""Testes das views do app reaberturas."""
+"""Testes das views do app fechamento."""
 
 from datetime import date
 from unittest.mock import MagicMock, patch
@@ -18,10 +18,10 @@ from apps.core.tests.test_bearer import (
     gerar_token,
 )
 from apps.core.tests.usuarios import autenticar_usuario
-from apps.reaberturas.api import views
-from apps.reaberturas.erros import CodigoErroReabertura, erro_reabertura
+from apps.fechamento.api import views
+from apps.fechamento.erros import CodigoErroReabertura, erro_reabertura
 
-SERVICO = "apps.reaberturas.api.views.ServicoReabertura"
+SERVICO = "apps.fechamento.api.views.ServicoReabertura"
 CALENDARIO = "00000000-0000-0000-0000-000000000001"
 REABERTURA = "00000000-0000-0000-0000-000000000002"
 CONSULTA = Permissao.PERIODO_FECHAMENTO_REABERTURA_CONSULTA

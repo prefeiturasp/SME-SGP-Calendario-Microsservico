@@ -3,8 +3,8 @@
 from django.test import SimpleTestCase
 
 from apps.core.constants import ModalidadeTipoCalendario
-from apps.reaberturas.constants import Abrangencia
-from apps.reaberturas.validators import abrangencia, quantidade_bimestres
+from apps.fechamento.constants import Abrangencia
+from apps.fechamento.validators import abrangencia, quantidade_bimestres
 
 
 class QuantidadeBimestresTest(SimpleTestCase):

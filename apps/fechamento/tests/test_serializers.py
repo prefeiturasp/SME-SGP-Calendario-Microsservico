@@ -1,4 +1,4 @@
-"""Testes dos serializers do app reaberturas."""
+"""Testes dos serializers do app fechamento."""
 
 from datetime import date, datetime
 from uuid import UUID
@@ -6,8 +6,8 @@ from zoneinfo import ZoneInfo
 
 from django.test import SimpleTestCase
 
-from apps.reaberturas.constants import Abrangencia
-from apps.reaberturas.serializers import (
+from apps.fechamento.constants import Abrangencia
+from apps.fechamento.serializers import (
     FiltroListagemSerializer,
     ReaberturaDetalheSerializer,
 )

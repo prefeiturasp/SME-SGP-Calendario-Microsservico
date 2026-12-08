@@ -1,4 +1,4 @@
-"""Serializers do app reaberturas."""
+"""Serializers do app fechamento."""
 
 from typing import Any
 
@@ -6,7 +6,7 @@ from rest_framework import serializers
 
 from apps.calendario.constants import TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE
 from apps.core.serializers import FiltroPaginacaoSerializer
-from apps.reaberturas.constants import TAMANHO_MAXIMO_CODIGO_EOL, Abrangencia
+from apps.fechamento.constants import TAMANHO_MAXIMO_CODIGO_EOL, Abrangencia
 
 
 class ListaComErroUnicoField(serializers.ListField):

@@ -4,14 +4,14 @@ from collections.abc import Iterable, Sequence
 from datetime import date
 from typing import Final
 
-from apps.reaberturas.constants import (
+from apps.fechamento.constants import (
     MODALIDADES_SEMESTRAIS,
     QUANTIDADE_BIMESTRES_ANUAL,
     QUANTIDADE_BIMESTRES_SEMESTRAL,
     ULTIMO_ANO_COM_QUATRO_BIMESTRES_SEMESTRAIS,
     Abrangencia,
 )
-from apps.reaberturas.erros import CodigoErroReabertura, erro_reabertura
+from apps.fechamento.erros import CodigoErroReabertura, erro_reabertura
 
 FORMATO_DATA: Final = "%d/%m/%Y"
 

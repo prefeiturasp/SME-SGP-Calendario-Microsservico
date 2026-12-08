@@ -107,7 +107,7 @@ INSTALLED_APPS = [
     "apps.calendario",
     "apps.eventos",
     "apps.motor_dias_letivos",
-    "apps.reaberturas",
+    "apps.fechamento",
 ]
 
 MIDDLEWARE = [
@@ -236,7 +236,7 @@ SPECTACULAR_SETTINGS = {
         "AbrangenciaFeriadoEnum": (
             "apps.calendario.constants.ABRANGENCIAS_FERIADO_CHOICES"
         ),
-        "AbrangenciaReaberturaEnum": "apps.reaberturas.constants.Abrangencia",
+        "AbrangenciaReaberturaEnum": "apps.fechamento.constants.Abrangencia",
     },
     "APPEND_COMPONENTS": {
         "securitySchemes": {

@@ -1,4 +1,4 @@
-"""Views HTTP do app reaberturas."""
+"""Views HTTP do app fechamento."""
 
 from uuid import UUID
 
@@ -13,14 +13,14 @@ from apps.core.permissoes import exige_permissao
 from apps.core.permissoes_novosgp import Permissao
 from apps.core.serializers import RespostaErroSerializer
 from apps.core.usuario_requisicao import exigir_usuario
-from apps.reaberturas.serializers import (
+from apps.fechamento.serializers import (
     ExclusaoReaberturasSerializer,
     FiltroListagemSerializer,
     ReaberturaDetalheSerializer,
     ReaberturaEntradaSerializer,
     ReaberturaPaginadaSerializer,
 )
-from apps.reaberturas.services import ServicoReabertura
+from apps.fechamento.services import ServicoReabertura
 
 TAGS = ["Reaberturas"]
 

@@ -16,14 +16,14 @@ from apps.core.auditoria import UsuarioAuditoria
 from apps.core.excecoes import ErroDominio
 from apps.core.models import AcaoOutbox, Outbox
 from apps.eventos.models import Evento, EventoFechamento
-from apps.reaberturas.constants import APLICACAO_SGP, StatusReabertura
-from apps.reaberturas.models import (
+from apps.fechamento.constants import APLICACAO_SGP, StatusReabertura
+from apps.fechamento.models import (
     FechamentoReabertura,
     FechamentoReaberturaBimestre,
 )
-from apps.reaberturas.repository import HorarioLocal
-from apps.reaberturas.services import ServicoReabertura
-from apps.reaberturas.tests.test_repository import (
+from apps.fechamento.repository import HorarioLocal
+from apps.fechamento.services import ServicoReabertura
+from apps.fechamento.tests.test_repository import (
     DRE_A,
     DRE_B,
     FUSO,

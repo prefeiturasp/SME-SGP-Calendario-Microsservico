@@ -1,4 +1,4 @@
-"""Testes do serviço do app reaberturas."""
+"""Testes do serviço do app fechamento."""
 
 from datetime import date
 from typing import Any
@@ -10,8 +10,8 @@ from django.test import SimpleTestCase
 
 from apps.core.constants import ModalidadeTipoCalendario
 from apps.core.excecoes import ErroDominio
-from apps.reaberturas.constants import Abrangencia
-from apps.reaberturas.services import ServicoReabertura
+from apps.fechamento.constants import Abrangencia
+from apps.fechamento.services import ServicoReabertura
 
 CALENDARIO = UUID("00000000-0000-0000-0000-000000000001")
 REABERTURA = UUID("00000000-0000-0000-0000-000000000002")

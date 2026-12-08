@@ -3,13 +3,13 @@ Reabertura de fechamento
 
 Na interface, a funcionalidade se chama Períodos de Fechamento
 (Reabertura). A reabertura libera de novo o fechamento de bimestres de um
-calendário durante um período. O app ``reaberturas`` oferece listar,
+calendário durante um período. O app ``fechamento`` oferece listar,
 consultar, cadastrar, alterar e excluir reaberturas em
 ``/api/v1/reaberturas/``. Os endpoints estão descritos no Swagger
 (``/api/v1/docs/``).
 
 Os dados ficam nas tabelas ``fechamento_reabertura`` e
-``fechamento_reabertura_bimestre``. Código em ``apps/reaberturas/``. As
+``fechamento_reabertura_bimestre``. Código em ``apps/fechamento/``. As
 regras puras ficam em ``validators.py``.
 
 Abrangência
