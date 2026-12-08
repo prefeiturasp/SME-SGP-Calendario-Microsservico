@@ -103,6 +103,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "drf_spectacular",
     "apps.core",
+    "apps.abrangencia",
     "apps.calendario",
     "apps.eventos",
     "apps.motor_dias_letivos",
