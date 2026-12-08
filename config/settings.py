@@ -107,6 +107,7 @@ INSTALLED_APPS = [
     "apps.calendario",
     "apps.eventos",
     "apps.motor_dias_letivos",
+    "apps.reaberturas",
 ]
 
 MIDDLEWARE = [
@@ -231,6 +232,12 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "API do Calendário Escolar do SGP.",
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "ENUM_NAME_OVERRIDES": {
+        "AbrangenciaFeriadoEnum": (
+            "apps.calendario.constants.ABRANGENCIAS_FERIADO_CHOICES"
+        ),
+        "AbrangenciaReaberturaEnum": "apps.reaberturas.constants.Abrangencia",
+    },
     "APPEND_COMPONENTS": {
         "securitySchemes": {
             "ApiKey": {
