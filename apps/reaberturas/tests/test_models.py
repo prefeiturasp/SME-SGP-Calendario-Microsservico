@@ -3,7 +3,10 @@
 from django.test import SimpleTestCase
 
 from apps.core.models import ModeloBase
-from apps.reaberturas.models import FechamentoReabertura, FechamentoReaberturaBimestre
+from apps.reaberturas.models import (
+    FechamentoReabertura,
+    FechamentoReaberturaBimestre,
+)
 
 
 class MapeamentoTest(SimpleTestCase):
@@ -13,7 +16,9 @@ class MapeamentoTest(SimpleTestCase):
         """As tabelas já existem no banco e não são criadas pelo MS."""
         self.assertFalse(FechamentoReabertura._meta.managed)
         self.assertFalse(FechamentoReaberturaBimestre._meta.managed)
-        self.assertEqual(FechamentoReabertura._meta.db_table, "fechamento_reabertura")
+        self.assertEqual(
+            FechamentoReabertura._meta.db_table, "fechamento_reabertura"
+        )
         self.assertEqual(
             FechamentoReaberturaBimestre._meta.db_table,
             "fechamento_reabertura_bimestre",

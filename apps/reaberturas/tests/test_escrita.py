@@ -13,11 +13,14 @@ from apps.calendario.models import (
     PeriodoFechamentoBimestre,
 )
 from apps.core.auditoria import UsuarioAuditoria
-from apps.core.models import AcaoOutbox, Outbox
 from apps.core.excecoes import ErroDominio
+from apps.core.models import AcaoOutbox, Outbox
 from apps.eventos.models import Evento, EventoFechamento
 from apps.reaberturas.constants import APLICACAO_SGP, StatusReabertura
-from apps.reaberturas.models import FechamentoReabertura, FechamentoReaberturaBimestre
+from apps.reaberturas.models import (
+    FechamentoReabertura,
+    FechamentoReaberturaBimestre,
+)
 from apps.reaberturas.repository import HorarioLocal
 from apps.reaberturas.services import ServicoReabertura
 from apps.reaberturas.tests.test_repository import (
@@ -72,7 +75,9 @@ class CadastrarTest(EscritaBase):
             self._dados(dre_codigo=DRE_A, ue_codigo=UE_A), USUARIO
         )
 
-        reabertura = FechamentoReabertura.objects.get(codigo_uuid=detalhe["codigo_uuid"])
+        reabertura = FechamentoReabertura.objects.get(
+            codigo_uuid=detalhe["codigo_uuid"]
+        )
         self.assertEqual(reabertura.status, StatusReabertura.APROVADA)
         self.assertEqual(reabertura.aplicacao, APLICACAO_SGP)
         self.assertIs(reabertura.migrado, False)
@@ -85,7 +90,9 @@ class CadastrarTest(EscritaBase):
         self.assertEqual(reabertura.criado_rf, "000123")
         self.assertIsNotNone(reabertura.criado_em)
         self.assertIsNone(reabertura.wf_aprovacao_id)
-        bimestres = FechamentoReaberturaBimestre.objects.filter(reabertura=reabertura)
+        bimestres = FechamentoReaberturaBimestre.objects.filter(
+            reabertura=reabertura
+        )
         self.assertEqual(
             sorted(bimestres.values_list("bimestre", flat=True)), [1, 2]
         )
@@ -278,7 +285,9 @@ class SobreposicaoTest(EscritaBase):
 
     def test_sem_conflito(self) -> None:
         """Outro período, escopo, calendário ou excluída não conflitam."""
-        FechamentoReabertura.objects.filter(id=self.rede.id).update(excluido=True)
+        FechamentoReabertura.objects.filter(id=self.rede.id).update(
+            excluido=True
+        )
         casos = (
             {"data_inicio": date(2026, 8, 21), "data_fim": date(2026, 8, 30)},
             {"dre_codigo": DRE_B},
@@ -359,7 +368,9 @@ class AlterarTest(EscritaBase):
             ),
             OUTRO_USUARIO,
         )
-        FechamentoReabertura.objects.filter(id=self.reabertura.id).update(status=None)
+        FechamentoReabertura.objects.filter(id=self.reabertura.id).update(
+            status=None
+        )
         self.servico.alterar(
             self.reabertura.codigo_uuid,
             self._dados(
@@ -383,7 +394,9 @@ class AlterarTest(EscritaBase):
         self.assertEqual(reabertura.alterado_por, "Outra Pessoa")
         self.assertEqual(reabertura.alterado_rf, "000456")
         self.assertIsNotNone(reabertura.alterado_em)
-        bimestres = FechamentoReaberturaBimestre.objects.filter(reabertura=reabertura)
+        bimestres = FechamentoReaberturaBimestre.objects.filter(
+            reabertura=reabertura
+        )
         ativos = bimestres.filter(excluido=False)
         self.assertEqual(
             sorted(ativos.values_list("bimestre", flat=True)), [1, 2]
@@ -480,7 +493,9 @@ class AlterarTest(EscritaBase):
         reabertura = FechamentoReabertura.objects.get(id=self.reabertura.id)
         self.assertIsNone(reabertura.alterado_rf)
         self.assertEqual(
-            FechamentoReaberturaBimestre.objects.filter(reabertura=reabertura).count(),
+            FechamentoReaberturaBimestre.objects.filter(
+                reabertura=reabertura
+            ).count(),
             2,
         )
 
@@ -488,71 +503,52 @@ class AlterarTest(EscritaBase):
 class ExcluirTest(EscritaBase):
     """Confere a exclusão em lote."""
 
-    def test_resultado_por_item(self) -> None:
-        """Válida é excluída; inexistente e já excluída são informadas."""
-        valida = self._reabertura()
-        ja_excluida = self._reabertura(excluido=True)
-        inexistente = uuid4()
+    def test_exclui_todas_do_lote(self) -> None:
+        """Exclui reaberturas e bimestres, ignorando códigos repetidos."""
+        primeira = self._reabertura()
+        segunda = self._reabertura()
 
-        resultado = self.servico.excluir(
-            [
-                valida.codigo_uuid,
-                inexistente,
-                valida.codigo_uuid,
-                ja_excluida.codigo_uuid,
-            ],
+        self.servico.excluir(
+            [primeira.codigo_uuid, segunda.codigo_uuid, primeira.codigo_uuid],
             OUTRO_USUARIO,
         )
 
-        self.assertEqual(
-            resultado,
-            [
-                {
-                    "codigo_uuid": valida.codigo_uuid,
-                    "sucesso": True,
-                    "codigo": None,
-                    "mensagem": "Reabertura excluída com sucesso.",
-                },
-                {
-                    "codigo_uuid": inexistente,
-                    "sucesso": False,
-                    "codigo": "REABERTURA_NAO_ENCONTRADA",
-                    "mensagem": (
-                        "Não foi possível localizar esta Reabertura de "
-                        "Fechamento."
+        for reabertura in (primeira, segunda):
+            excluida = FechamentoReabertura.objects.get(id=reabertura.id)
+            self.assertIs(excluida.excluido, True)
+            self.assertEqual(excluida.alterado_rf, "000456")
+            bimestres = FechamentoReaberturaBimestre.objects.filter(
+                reabertura=excluida
+            )
+            self.assertTrue(bimestres.exists())
+            self.assertEqual(
+                set(bimestres.values_list("excluido", "alterado_rf")),
+                {(True, "000456")},
+            )
+
+    def test_codigo_invalido_impede_o_lote(self) -> None:
+        """Código inexistente ou já excluído impede excluir o lote."""
+        valida = self._reabertura()
+        ja_excluida = self._reabertura(excluido=True)
+
+        for invalido in (uuid4(), ja_excluida.codigo_uuid):
+            with self.subTest(invalido=invalido):
+                self.assertEqual(
+                    self._erro(
+                        self.servico.excluir,
+                        [valida.codigo_uuid, invalido],
+                        USUARIO,
                     ),
-                },
-                {
-                    "codigo_uuid": ja_excluida.codigo_uuid,
-                    "sucesso": False,
-                    "codigo": "REABERTURA_NAO_ENCONTRADA",
-                    "mensagem": (
-                        "Não foi possível localizar esta Reabertura de "
-                        "Fechamento."
-                    ),
-                },
-            ],
-        )
-        excluida = FechamentoReabertura.objects.get(id=valida.id)
-        self.assertIs(excluida.excluido, True)
-        self.assertEqual(excluida.alterado_rf, "000456")
-        bimestres = FechamentoReaberturaBimestre.objects.filter(reabertura=excluida)
-        self.assertTrue(bimestres.exists())
-        self.assertEqual(
-            set(bimestres.values_list("excluido", "alterado_rf")),
-            {(True, "000456")},
+                    "EXCLUSAO_SEM_REGISTROS",
+                )
+
+        self.assertIs(
+            FechamentoReabertura.objects.get(id=valida.id).excluido, False
         )
         self.assertFalse(
-            FechamentoReaberturaBimestre.objects.get(
-                reabertura=ja_excluida
-            ).excluido
-        )
-
-    def test_nenhuma_valida(self) -> None:
-        """Sem reabertura ativa no lote, nada é excluído."""
-        self.assertEqual(
-            self._erro(self.servico.excluir, [uuid4()], USUARIO),
-            "EXCLUSAO_SEM_REGISTROS",
+            FechamentoReaberturaBimestre.objects.filter(
+                reabertura=valida, excluido=True
+            ).exists()
         )
 
     def test_aguardando_aprovacao_pode_ser_excluida(self) -> None:
@@ -561,9 +557,11 @@ class ExcluirTest(EscritaBase):
             status=StatusReabertura.AGUARDANDO_APROVACAO
         )
 
-        resultado = self.servico.excluir([reabertura.codigo_uuid], USUARIO)
+        self.servico.excluir([reabertura.codigo_uuid], USUARIO)
 
-        self.assertTrue(resultado[0]["sucesso"])
+        self.assertIs(
+            FechamentoReabertura.objects.get(id=reabertura.id).excluido, True
+        )
 
 
 class OutboxTest(EscritaBase):
@@ -575,8 +573,9 @@ class OutboxTest(EscritaBase):
     def _mensagens(self) -> list[tuple[str, int, str]]:
         """Lista tabela, id e ação das mensagens, na ordem gravada."""
         return list(
-            Outbox.objects.order_by("criado_em", "tabela", "registro_id")
-            .values_list("tabela", "registro_id", "acao")
+            Outbox.objects.order_by(
+                "criado_em", "tabela", "registro_id"
+            ).values_list("tabela", "registro_id", "acao")
         )
 
     def test_cadastro_insere_reabertura_e_bimestres(self) -> None:
@@ -645,15 +644,12 @@ class OutboxTest(EscritaBase):
         self.assertEqual(exclusao.payload["bimestre"], 1)
         self.assertIs(exclusao.payload["excluido"], True)
 
-    def test_exclusao_so_das_validas(self) -> None:
-        """Só as excluídas e seus bimestres geram mensagem, já excluídos."""
+    def test_exclusao_gera_mensagens(self) -> None:
+        """A reabertura e seus bimestres geram mensagem, já excluídos."""
         valida = self._reabertura(bimestres=(1, 2))
-        ja_excluida = self._reabertura(excluido=True)
+        self._reabertura(excluido=True)
 
-        self.servico.excluir(
-            [valida.codigo_uuid, ja_excluida.codigo_uuid, uuid4()],
-            OUTRO_USUARIO,
-        )
+        self.servico.excluir([valida.codigo_uuid], OUTRO_USUARIO)
 
         bimestres = FechamentoReaberturaBimestre.objects.filter(
             reabertura=valida
@@ -677,9 +673,7 @@ class OutboxTest(EscritaBase):
         """Cadastro, alteração e exclusão recusados não gravam na outbox."""
         reabertura = self._reabertura(dre=self.dre_a, bimestres=(1, 2))
 
-        self._erro(
-            self.servico.cadastrar, self._dados(bimestres=[5]), USUARIO
-        )
+        self._erro(self.servico.cadastrar, self._dados(bimestres=[5]), USUARIO)
         self._erro(
             self.servico.alterar,
             reabertura.codigo_uuid,
@@ -740,7 +734,9 @@ class HorarioLocalTest(TestCase):
         if connection.vendor != "sqlite":
             self.skipTest("Só se aplica ao SQLite.")
         expressao = HorarioLocal(datetime(2026, 7, 4, tzinfo=FUSO))
-        compilador = FechamentoReabertura.objects.all().query.get_compiler("default")
+        compilador = FechamentoReabertura.objects.all().query.get_compiler(
+            "default"
+        )
 
         sql, parametros = expressao.as_sqlite(compilador, connection)
 

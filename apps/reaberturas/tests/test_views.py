@@ -436,16 +436,9 @@ class AlterarViewTest(EscritaViewsBase):
 class ExcluirViewTest(EscritaViewsBase):
     """Confere a rota de exclusão."""
 
-    def test_exclui_e_devolve_resultado_por_item(self) -> None:
-        """Responde 200 com o resultado de cada código."""
-        self.servico.excluir.return_value = [
-            {
-                "codigo_uuid": UUID(REABERTURA),
-                "sucesso": True,
-                "codigo": None,
-                "mensagem": "Reabertura excluída com sucesso.",
-            }
-        ]
+    def test_exclui_e_responde_sem_corpo(self) -> None:
+        """Responde 204, sem corpo."""
+        self.servico.excluir.return_value = None
 
         resposta = self.cliente.delete(
             reverse("reaberturas-lista"),
@@ -453,18 +446,8 @@ class ExcluirViewTest(EscritaViewsBase):
             format="json",
         )
 
-        self.assertEqual(resposta.status_code, 200)
-        self.assertEqual(
-            resposta.json(),
-            [
-                {
-                    "codigo_uuid": REABERTURA,
-                    "sucesso": True,
-                    "codigo": None,
-                    "mensagem": "Reabertura excluída com sucesso.",
-                }
-            ],
-        )
+        self.assertEqual(resposta.status_code, 204)
+        self.assertEqual(resposta.content, b"")
         codigos, usuario = self.servico.excluir.call_args.args
         self.assertEqual(codigos, [UUID(REABERTURA)])
         self.assertEqual(usuario.nome, "Pessoa de Teste")
@@ -480,8 +463,8 @@ class ExcluirViewTest(EscritaViewsBase):
                 self.assertEqual(resposta.status_code, 400)
         self.servico.excluir.assert_not_called()
 
-    def test_nenhuma_valida(self) -> None:
-        """Sem reabertura ativa no lote, responde 400."""
+    def test_codigo_invalido_no_lote(self) -> None:
+        """Código que não é de reabertura ativa responde 400."""
         self.servico.excluir.side_effect = erro_reabertura(
             CodigoErroReabertura.EXCLUSAO_SEM_REGISTROS
         )

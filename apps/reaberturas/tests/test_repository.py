@@ -12,7 +12,10 @@ from django.test import SimpleTestCase, TestCase
 from apps.calendario.models import Dre, Modalidade, TipoCalendario, Ue
 from apps.core.constants import ModalidadeTipoCalendario
 from apps.reaberturas.constants import StatusReabertura
-from apps.reaberturas.models import FechamentoReabertura, FechamentoReaberturaBimestre
+from apps.reaberturas.models import (
+    FechamentoReabertura,
+    FechamentoReaberturaBimestre,
+)
 from apps.reaberturas.repository import (
     RepositorioReabertura,
     data_local,

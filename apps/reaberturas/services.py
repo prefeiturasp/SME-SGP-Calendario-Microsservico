@@ -14,11 +14,9 @@ from apps.core.constants import (
     QUANTIDADE_REGISTROS_PADRAO,
 )
 from apps.core.repository import RespostaPaginada
-from apps.reaberturas.constants import MENSAGEM_REABERTURA_EXCLUIDA
 from apps.reaberturas.erros import (
     CodigoErroReabertura,
     erro_reabertura,
-    mensagem_reabertura,
 )
 from apps.reaberturas.repository import RepositorioReabertura
 from apps.reaberturas.validators import (
@@ -180,47 +178,26 @@ class ServicoReabertura:
 
     def excluir(
         self, codigos_uuid: Sequence[UUID], usuario: UsuarioAuditoria
-    ) -> list[dict[str, Any]]:
-        """Exclui logicamente as reaberturas e informa o resultado de cada.
+    ) -> None:
+        """Exclui logicamente as reaberturas, todas ou nenhuma.
 
         Args:
             codigos_uuid: Códigos UUID das reaberturas.
             usuario: Quem fez a exclusão.
 
-        Returns:
-            Resultado por código, na ordem recebida e sem repetição.
-
         Raises:
-            ErroDominio: ``EXCLUSAO_SEM_REGISTROS`` quando nenhum código é
-                de uma reabertura ativa.
+            ErroDominio: ``EXCLUSAO_SEM_REGISTROS`` quando algum código
+                não é de uma reabertura ativa; nesse caso nada é
+                excluído.
         """
-        codigos = list(dict.fromkeys(codigos_uuid))
+        codigos = set(codigos_uuid)
         with transaction.atomic():
-            ids = self._repositorio.listar_ids_ativos(codigos)
-            if not ids:
+            ids = self._repositorio.listar_ids_ativos(list(codigos))
+            if len(ids) != len(codigos):
                 raise erro_reabertura(
                     CodigoErroReabertura.EXCLUSAO_SEM_REGISTROS
                 )
             self._repositorio.excluir(list(ids.values()), usuario)
-        nao_encontrada = CodigoErroReabertura.REABERTURA_NAO_ENCONTRADA
-        return [
-            (
-                {
-                    "codigo_uuid": codigo,
-                    "sucesso": True,
-                    "codigo": None,
-                    "mensagem": MENSAGEM_REABERTURA_EXCLUIDA,
-                }
-                if codigo in ids
-                else {
-                    "codigo_uuid": codigo,
-                    "sucesso": False,
-                    "codigo": nao_encontrada.value,
-                    "mensagem": mensagem_reabertura(nao_encontrada),
-                }
-            )
-            for codigo in codigos
-        ]
 
     def _validar(
         self,

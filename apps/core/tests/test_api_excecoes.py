@@ -41,6 +41,9 @@ class TratarErroDominioTest(SimpleTestCase):
             "CALENDARIO_NAO_ENCONTRADO",
             "VISAO_NAO_GERADA",
             "EVENTO_NAO_ENCONTRADO",
+            "REABERTURA_NAO_ENCONTRADA",
+            "DRE_NAO_ENCONTRADA",
+            "UE_NAO_ENCONTRADA",
         ):
             with self.subTest(codigo=codigo):
                 resposta = _tratar(ErroDominio(codigo, "x"), {})

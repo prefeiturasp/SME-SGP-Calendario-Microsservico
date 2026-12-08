@@ -17,7 +17,10 @@ from apps.reaberturas.constants import (
     APLICACAO_SGP,
     StatusReabertura,
 )
-from apps.reaberturas.models import FechamentoReabertura, FechamentoReaberturaBimestre
+from apps.reaberturas.models import (
+    FechamentoReabertura,
+    FechamentoReaberturaBimestre,
+)
 
 CAMPOS_LISTA = ("id", "codigo_uuid", "descricao", "inicio", "fim")
 CAMPOS_DETALHE = (

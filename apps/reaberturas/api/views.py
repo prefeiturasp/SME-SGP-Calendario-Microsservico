@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -19,7 +19,6 @@ from apps.reaberturas.serializers import (
     ReaberturaDetalheSerializer,
     ReaberturaEntradaSerializer,
     ReaberturaPaginadaSerializer,
-    ResultadoExclusaoSerializer,
 )
 from apps.reaberturas.services import ServicoReabertura
 
@@ -107,15 +106,14 @@ class ReaberturasView(ViewAutenticadaComPermissao):
         tags=TAGS,
         summary="Exclui reaberturas",
         description=(
-            "Exclui logicamente as reaberturas informadas e devolve o "
-            "resultado de cada código. Falha só quando nenhum código é de "
-            "uma reabertura ativa."
+            "Exclui logicamente as reaberturas informadas. O lote não é "
+            "excluído se algum código não for de uma reabertura ativa."
         ),
         operation_id="reaberturas_excluir",
         request=ExclusaoReaberturasSerializer,
         responses={
             **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
-            200: ResultadoExclusaoSerializer(many=True),
+            204: OpenApiResponse(description="Reaberturas excluídas."),
             400: RespostaErroSerializer,
         },
     )
@@ -127,14 +125,14 @@ class ReaberturasView(ViewAutenticadaComPermissao):
             request: Requisição HTTP com os códigos UUID no corpo.
 
         Returns:
-            Resposta 200 com o resultado de cada código.
+            Resposta 204, sem corpo.
         """
         entrada = ExclusaoReaberturasSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
-        resultado = ServicoReabertura().excluir(
+        ServicoReabertura().excluir(
             entrada.validated_data["codigos_uuid"], exigir_usuario(request)
         )
-        return Response(ResultadoExclusaoSerializer(resultado, many=True).data)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class ReaberturaDetalheView(ViewAutenticadaComPermissao):

@@ -38,5 +38,3 @@ APLICACAO_SGP: Final = 1
 
 TAMANHO_MAXIMO_CODIGO_EOL: Final = 15
 """Tamanho máximo dos códigos de DRE e UE."""
-
-MENSAGEM_REABERTURA_EXCLUIDA: Final = "Reabertura excluída com sucesso."

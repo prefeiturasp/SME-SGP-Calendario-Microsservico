@@ -188,16 +188,3 @@ class ExclusaoReaberturasSerializer(serializers.Serializer):
             f"(máximo de {TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE})."
         ),
     )
-
-
-class ResultadoExclusaoSerializer(serializers.Serializer):
-    """Resultado da exclusão de uma reabertura."""
-
-    codigo_uuid = serializers.UUIDField(help_text="Código UUID informado.")
-    sucesso = serializers.BooleanField(
-        help_text="Se a reabertura foi excluída."
-    )
-    codigo = serializers.CharField(
-        allow_null=True, help_text="Código do erro, quando não foi excluída."
-    )
-    mensagem = serializers.CharField(help_text="Texto para o usuário.")
