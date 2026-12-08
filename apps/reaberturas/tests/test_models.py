@@ -2,6 +2,7 @@
 
 from django.test import SimpleTestCase
 
+from apps.core.models import ModeloBase
 from apps.reaberturas.models import FechamentoReabertura, FechamentoReaberturaBimestre
 
 
@@ -34,14 +35,20 @@ class MapeamentoTest(SimpleTestCase):
         )
 
     def test_campos_anulaveis_como_no_banco(self) -> None:
-        """Exclusão e criação podem estar nulas nos registros carregados."""
-        for nome in ("excluido", "criado_em", "status", "inicio", "fim"):
+        """Situação e período podem estar nulos nos registros carregados."""
+        for nome in ("status", "inicio", "fim"):
             with self.subTest(campo=nome):
                 campo = FechamentoReabertura._meta.get_field(nome)
-                self.assertTrue(getattr(campo, "null" \
-                "", False))
-        codigo = FechamentoReabertura._meta.get_field("codigo_uuid")
-        self.assertFalse(getattr(codigo, "null", True))
+                self.assertTrue(getattr(campo, "null", False))
+
+    def test_auditoria_obrigatoria_como_no_modelo_base(self) -> None:
+        """As duas tabelas herdam as colunas obrigatórias da base."""
+        for modelo in (FechamentoReabertura, FechamentoReaberturaBimestre):
+            self.assertTrue(issubclass(modelo, ModeloBase))
+            for nome in ("excluido", "criado_em", "codigo_uuid"):
+                with self.subTest(modelo=modelo.__name__, campo=nome):
+                    campo = modelo._meta.get_field(nome)
+                    self.assertFalse(getattr(campo, "null", True))
 
     def test_bimestres_pela_reabertura(self) -> None:
         """Os bimestres são acessados por ``reabertura.bimestres``."""

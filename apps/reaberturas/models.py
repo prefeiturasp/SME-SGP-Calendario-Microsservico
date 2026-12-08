@@ -3,9 +3,10 @@
 from django.db import models
 
 from apps.calendario.models import Dre, TipoCalendario, Ue
+from apps.core.models import ModeloBase
 
 
-class FechamentoReabertura(models.Model):
+class FechamentoReabertura(ModeloBase):
     """Reabertura do fechamento de bimestres de um calendário.
 
     Vale para toda a rede (sem DRE), para as escolas de uma DRE (DRE sem
@@ -39,30 +40,6 @@ class FechamentoReabertura(models.Model):
     aprovador_id = models.BigIntegerField(null=True)
     aprovado_em = models.DateTimeField(null=True)
     aplicacao = models.IntegerField(null=True)
-    criado_em = models.DateTimeField(null=True)
-    criado_por = models.CharField(
-        max_length=200,
-        null=True,  # NOSONAR
-        blank=True,
-    )
-    criado_rf = models.CharField(
-        max_length=200,
-        null=True,  # NOSONAR
-        blank=True,
-    )
-    alterado_em = models.DateTimeField(null=True)
-    alterado_por = models.CharField(
-        max_length=200,
-        null=True,  # NOSONAR
-        blank=True,
-    )
-    alterado_rf = models.CharField(
-        max_length=200,
-        null=True,  # NOSONAR
-        blank=True,
-    )
-    excluido = models.BooleanField(null=True)
-    codigo_uuid = models.UUIDField(unique=True)
 
     class Meta:
         """Configura o mapeamento da tabela."""
@@ -71,7 +48,7 @@ class FechamentoReabertura(models.Model):
         db_table = "fechamento_reabertura"
 
 
-class FechamentoReaberturaBimestre(models.Model):
+class FechamentoReaberturaBimestre(ModeloBase):
     """Bimestre liberado por uma reabertura."""
 
     id = models.BigAutoField(primary_key=True)
@@ -83,29 +60,6 @@ class FechamentoReaberturaBimestre(models.Model):
         on_delete=models.DO_NOTHING,
     )
     bimestre = models.IntegerField(null=True)
-    criado_em = models.DateTimeField(null=True)
-    criado_por = models.CharField(
-        max_length=200,
-        null=True,  # NOSONAR
-        blank=True,
-    )
-    criado_rf = models.CharField(
-        max_length=200,
-        null=True,  # NOSONAR
-        blank=True,
-    )
-    alterado_em = models.DateTimeField(null=True)
-    alterado_por = models.CharField(
-        max_length=200,
-        null=True,  # NOSONAR
-        blank=True,
-    )
-    alterado_rf = models.CharField(
-        max_length=200,
-        null=True,  # NOSONAR
-        blank=True,
-    )
-    codigo_uuid = models.UUIDField(unique=True)
 
     class Meta:
         """Configura o mapeamento da tabela."""

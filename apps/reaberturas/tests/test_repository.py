@@ -198,11 +198,8 @@ class SituacaoTest(RepositorioReaberturaBase):
     """Confere quais registros contam como ativos."""
 
     def test_ignora_excluidas_e_recusadas(self) -> None:
-        """Excluídas e recusadas ficam de fora; nulos continuam ativos."""
+        """Excluídas e recusadas ficam de fora; status nulo continua."""
         ativa = self._reabertura(inicio=_local(2026, 7, 1))
-        sem_exclusao = self._reabertura(
-            inicio=_local(2026, 7, 2), excluido=None
-        )
         aguardando = self._reabertura(
             inicio=_local(2026, 7, 3),
             status=StatusReabertura.AGUARDANDO_APROVACAO,
@@ -215,7 +212,6 @@ class SituacaoTest(RepositorioReaberturaBase):
             self._codigos(self._listar()),
             [
                 ativa.codigo_uuid,
-                sem_exclusao.codigo_uuid,
                 aguardando.codigo_uuid,
                 sem_status.codigo_uuid,
             ],
@@ -286,6 +282,21 @@ class ItemTest(RepositorioReaberturaBase):
                 "data_fim": date(2026, 9, 14),
                 "bimestres": [1, 3],
             },
+        )
+
+    def test_bimestre_excluido_nao_aparece(self) -> None:
+        """Bimestre excluído fica fora da lista e do detalhe."""
+        reabertura = self._reabertura(bimestres=(1, 2))
+        FechamentoReaberturaBimestre.objects.filter(
+            reabertura=reabertura, bimestre=1
+        ).update(excluido=True)
+
+        self.assertEqual(self._listar()["itens"][0]["bimestres"], [2])
+        self.assertEqual(
+            self.repositorio.obter_por_uuid(reabertura.codigo_uuid)[
+                "bimestres"
+            ],
+            [2],
         )
 
     def test_reabertura_sem_bimestres_lista_vazia(self) -> None:

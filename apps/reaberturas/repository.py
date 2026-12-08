@@ -11,7 +11,8 @@ from django.utils import timezone
 
 from apps.calendario.models import Dre, TipoCalendario, Ue
 from apps.core.auditoria import UsuarioAuditoria
-from apps.core.repository import RespostaPaginada
+from apps.core.models import AcaoOutbox
+from apps.core.repository import RepositorioOutbox, RespostaPaginada
 from apps.reaberturas.constants import (
     APLICACAO_SGP,
     StatusReabertura,
@@ -127,19 +128,26 @@ def agora() -> HorarioLocal:
 
 
 class RepositorioReabertura:
-    """Consulta e grava as reaberturas pelo código UUID."""
+    """Consulta e grava as reaberturas pelo código UUID.
+
+    Cada linha gravada, alterada ou excluída gera uma mensagem na outbox,
+    na mesma transação da escrita.
+    """
+
+    def __init__(self) -> None:
+        """Configura o repositório da outbox transacional."""
+        self.repositorio_outbox = RepositorioOutbox()
 
     @staticmethod
     def _ativas() -> QuerySet[FechamentoReabertura]:
         """FechamentoReaberturas não excluídas e não recusadas.
 
-        Registros com ``excluido`` ou ``status`` nulos continuam
-        ativos.
+        Registros com ``status`` nulo continuam ativos.
 
         Returns:
             Consulta das reaberturas ativas.
         """
-        return FechamentoReabertura.objects.exclude(excluido=True).exclude(
+        return FechamentoReabertura.objects.filter(excluido=False).exclude(
             status=StatusReabertura.RECUSADA
         )
 
@@ -296,6 +304,9 @@ class RepositorioReabertura:
             codigo_uuid=codigo_uuid,
         )
         reabertura.save()
+        self.repositorio_outbox.inserir_registro(
+            reabertura, AcaoOutbox.INSERIR
+        )
         self._inserir_bimestres(reabertura.id, bimestres, usuario)
         return codigo_uuid
 
@@ -308,8 +319,8 @@ class RepositorioReabertura:
     ) -> None:
         """Altera a reabertura e sincroniza os bimestres.
 
-        Os bimestres retirados são apagados e os novos são incluídos; os
-        que continuam ficam como estão.
+        Os bimestres retirados são excluídos logicamente e os novos são
+        incluídos; os que continuam ficam como estão.
 
         Args:
             reabertura_id: Id da reabertura.
@@ -328,8 +339,16 @@ class RepositorioReabertura:
             alterado_por=usuario.nome,
             alterado_rf=usuario.rf,
         )
-        atuais = FechamentoReaberturaBimestre.objects.filter(reabertura_id=reabertura_id)
-        atuais.exclude(bimestre__in=bimestres).delete()
+        self.repositorio_outbox.inserir_registro(
+            FechamentoReabertura.objects.get(id=reabertura_id),
+            AcaoOutbox.ALTERAR,
+        )
+        atuais = FechamentoReaberturaBimestre.objects.filter(
+            reabertura_id=reabertura_id, excluido=False
+        )
+        self._excluir_bimestres(
+            atuais.exclude(bimestre__in=bimestres), usuario
+        )
         mantidos = set(atuais.values_list("bimestre", flat=True))
         self._inserir_bimestres(
             reabertura_id,
@@ -356,7 +375,7 @@ class RepositorioReabertura:
         )
 
     def excluir(self, ids: Sequence[int], usuario: UsuarioAuditoria) -> int:
-        """Exclui logicamente as reaberturas; os bimestres ficam.
+        """Exclui logicamente as reaberturas e os seus bimestres.
 
         Args:
             ids: Ids das reaberturas.
@@ -365,15 +384,52 @@ class RepositorioReabertura:
         Returns:
             Quantidade de reaberturas excluídas.
         """
-        return FechamentoReabertura.objects.filter(id__in=list(ids)).update(
+        registros = FechamentoReabertura.objects.filter(id__in=list(ids))
+        quantidade = registros.update(
             excluido=True,
             alterado_em=agora(),
             alterado_por=usuario.nome,
             alterado_rf=usuario.rf,
         )
+        for reabertura in registros.order_by("id"):
+            self.repositorio_outbox.inserir_registro(
+                reabertura, AcaoOutbox.EXCLUIR
+            )
+        self._excluir_bimestres(
+            FechamentoReaberturaBimestre.objects.filter(
+                reabertura_id__in=list(ids), excluido=False
+            ),
+            usuario,
+        )
+        return quantidade
 
-    @staticmethod
+    def _excluir_bimestres(
+        self,
+        registros: QuerySet[FechamentoReaberturaBimestre],
+        usuario: UsuarioAuditoria,
+    ) -> None:
+        """Exclui logicamente os bimestres, com quem e quando.
+
+        Args:
+            registros: Bimestres ativos a excluir.
+            usuario: Quem fez a exclusão.
+        """
+        bimestres = list(registros.order_by("id"))
+        FechamentoReaberturaBimestre.objects.filter(
+            id__in=[bimestre.id for bimestre in bimestres]
+        ).update(
+            excluido=True,
+            alterado_em=agora(),
+            alterado_por=usuario.nome,
+            alterado_rf=usuario.rf,
+        )
+        for bimestre in bimestres:
+            self.repositorio_outbox.inserir_registro(
+                bimestre, AcaoOutbox.EXCLUIR
+            )
+
     def _inserir_bimestres(
+        self,
         reabertura_id: int,
         bimestres: Iterable[int],
         usuario: UsuarioAuditoria,
@@ -386,14 +442,18 @@ class RepositorioReabertura:
             usuario: Quem fez a gravação.
         """
         for numero in bimestres:
-            FechamentoReaberturaBimestre(
+            bimestre = FechamentoReaberturaBimestre(
                 reabertura_id=reabertura_id,
                 bimestre=numero,
                 criado_em=agora(),
                 criado_por=usuario.nome,
                 criado_rf=usuario.rf,
                 codigo_uuid=uuid4(),
-            ).save()
+            )
+            bimestre.save()
+            self.repositorio_outbox.inserir_registro(
+                bimestre, AcaoOutbox.INSERIR
+            )
 
     def listar_por_escopo(
         self,
@@ -490,7 +550,9 @@ class RepositorioReabertura:
         """
         por_reabertura: defaultdict[int, set[int]] = defaultdict(set)
         linhas = FechamentoReaberturaBimestre.objects.filter(
-            reabertura_id__in=list(ids), bimestre__isnull=False
+            reabertura_id__in=list(ids),
+            bimestre__isnull=False,
+            excluido=False,
         ).values_list("reabertura_id", "bimestre")
         for reabertura_id, bimestre in linhas:
             por_reabertura[reabertura_id].add(cast(int, bimestre))

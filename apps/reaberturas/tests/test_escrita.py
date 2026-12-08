@@ -13,6 +13,7 @@ from apps.calendario.models import (
     PeriodoFechamentoBimestre,
 )
 from apps.core.auditoria import UsuarioAuditoria
+from apps.core.models import AcaoOutbox, Outbox
 from apps.core.excecoes import ErroDominio
 from apps.eventos.models import Evento, EventoFechamento
 from apps.reaberturas.constants import APLICACAO_SGP, StatusReabertura
@@ -341,7 +342,11 @@ class AlterarTest(EscritaBase):
         )
 
     def test_altera_campos_e_sincroniza_bimestres(self) -> None:
-        """Bimestre retirado sai, o novo entra e o mantido continua."""
+        """Retirado é excluído logicamente, o novo entra e o mantido fica.
+
+        O bimestre 1 sai na primeira alteração e volta na segunda: a
+        linha antiga continua excluída e uma nova é incluída.
+        """
         self.servico.alterar(
             self.reabertura.codigo_uuid,
             self._dados(
@@ -379,10 +384,17 @@ class AlterarTest(EscritaBase):
         self.assertEqual(reabertura.alterado_rf, "000456")
         self.assertIsNotNone(reabertura.alterado_em)
         bimestres = FechamentoReaberturaBimestre.objects.filter(reabertura=reabertura)
+        ativos = bimestres.filter(excluido=False)
         self.assertEqual(
-            sorted(bimestres.values_list("bimestre", flat=True)), [1, 2]
+            sorted(ativos.values_list("bimestre", flat=True)), [1, 2]
         )
-        self.assertTrue(bimestres.filter(id=self.bimestre_mantido.id).exists())
+        self.assertTrue(ativos.filter(id=self.bimestre_mantido.id).exists())
+        retirado = bimestres.get(excluido=True)
+        self.assertEqual(retirado.bimestre, 1)
+        self.assertEqual(retirado.alterado_rf, "000456")
+        self.assertIsNotNone(retirado.alterado_em)
+        mantido = bimestres.get(id=self.bimestre_mantido.id)
+        self.assertIsNone(mantido.alterado_rf)
 
     def test_devolve_o_detalhe(self) -> None:
         """A resposta é o detalhe atualizado."""
@@ -524,8 +536,16 @@ class ExcluirTest(EscritaBase):
         excluida = FechamentoReabertura.objects.get(id=valida.id)
         self.assertIs(excluida.excluido, True)
         self.assertEqual(excluida.alterado_rf, "000456")
-        self.assertTrue(
-            FechamentoReaberturaBimestre.objects.filter(reabertura=excluida).exists()
+        bimestres = FechamentoReaberturaBimestre.objects.filter(reabertura=excluida)
+        self.assertTrue(bimestres.exists())
+        self.assertEqual(
+            set(bimestres.values_list("excluido", "alterado_rf")),
+            {(True, "000456")},
+        )
+        self.assertFalse(
+            FechamentoReaberturaBimestre.objects.get(
+                reabertura=ja_excluida
+            ).excluido
         )
 
     def test_nenhuma_valida(self) -> None:
@@ -544,6 +564,131 @@ class ExcluirTest(EscritaBase):
         resultado = self.servico.excluir([reabertura.codigo_uuid], USUARIO)
 
         self.assertTrue(resultado[0]["sucesso"])
+
+
+class OutboxTest(EscritaBase):
+    """Cada linha gravada gera sua mensagem na outbox."""
+
+    TABELA = "fechamento_reabertura"
+    TABELA_BIMESTRE = "fechamento_reabertura_bimestre"
+
+    def _mensagens(self) -> list[tuple[str, int, str]]:
+        """Lista tabela, id e ação das mensagens, na ordem gravada."""
+        return list(
+            Outbox.objects.order_by("criado_em", "tabela", "registro_id")
+            .values_list("tabela", "registro_id", "acao")
+        )
+
+    def test_cadastro_insere_reabertura_e_bimestres(self) -> None:
+        """A reabertura e cada bimestre geram uma inserção."""
+        detalhe = self.servico.cadastrar(self._dados(), USUARIO)
+
+        reabertura = FechamentoReabertura.objects.get(
+            codigo_uuid=detalhe["codigo_uuid"]
+        )
+        bimestres = sorted(
+            FechamentoReaberturaBimestre.objects.filter(
+                reabertura=reabertura
+            ).values_list("id", flat=True)
+        )
+        self.assertCountEqual(
+            self._mensagens(),
+            [
+                (self.TABELA, reabertura.id, AcaoOutbox.INSERIR),
+                *(
+                    (self.TABELA_BIMESTRE, id_, AcaoOutbox.INSERIR)
+                    for id_ in bimestres
+                ),
+            ],
+        )
+        mensagem = Outbox.objects.get(tabela=self.TABELA)
+        self.assertEqual(mensagem.codigo_uuid, reabertura.codigo_uuid)
+        self.assertEqual(mensagem.payload["descricao"], "Reabertura de teste")
+        self.assertEqual(mensagem.payload["criado_rf"], "000123")
+
+    def test_alteracao_sincroniza_bimestres(self) -> None:
+        """Retirado gera exclusão, novo gera inserção e mantido nada."""
+        reabertura = self._reabertura(
+            dre=self.dre_a,
+            bimestres=(1, 2),
+            tipo_calendario=self.outro_calendario,
+        )
+        retirado = FechamentoReaberturaBimestre.objects.get(
+            reabertura=reabertura, bimestre=1
+        )
+
+        self.servico.alterar(
+            reabertura.codigo_uuid,
+            self._dados(
+                tipo_calendario_uuid=self.outro_calendario.codigo_uuid,
+                dre_codigo=DRE_A,
+                bimestres=[2, 3],
+            ),
+            OUTRO_USUARIO,
+        )
+
+        novo = FechamentoReaberturaBimestre.objects.get(
+            reabertura=reabertura, bimestre=3
+        )
+        self.assertCountEqual(
+            self._mensagens(),
+            [
+                (self.TABELA, reabertura.id, AcaoOutbox.ALTERAR),
+                (self.TABELA_BIMESTRE, retirado.id, AcaoOutbox.EXCLUIR),
+                (self.TABELA_BIMESTRE, novo.id, AcaoOutbox.INSERIR),
+            ],
+        )
+        alteracao = Outbox.objects.get(tabela=self.TABELA)
+        self.assertEqual(alteracao.payload["alterado_rf"], "000456")
+        exclusao = Outbox.objects.get(acao=AcaoOutbox.EXCLUIR)
+        self.assertEqual(exclusao.codigo_uuid, retirado.codigo_uuid)
+        self.assertEqual(exclusao.payload["bimestre"], 1)
+        self.assertIs(exclusao.payload["excluido"], True)
+
+    def test_exclusao_so_das_validas(self) -> None:
+        """Só as excluídas e seus bimestres geram mensagem, já excluídos."""
+        valida = self._reabertura(bimestres=(1, 2))
+        ja_excluida = self._reabertura(excluido=True)
+
+        self.servico.excluir(
+            [valida.codigo_uuid, ja_excluida.codigo_uuid, uuid4()],
+            OUTRO_USUARIO,
+        )
+
+        bimestres = FechamentoReaberturaBimestre.objects.filter(
+            reabertura=valida
+        ).values_list("id", flat=True)
+        self.assertCountEqual(
+            self._mensagens(),
+            [
+                (self.TABELA, valida.id, AcaoOutbox.EXCLUIR),
+                *(
+                    (self.TABELA_BIMESTRE, id_, AcaoOutbox.EXCLUIR)
+                    for id_ in bimestres
+                ),
+            ],
+        )
+        for mensagem in Outbox.objects.all():
+            with self.subTest(tabela=mensagem.tabela):
+                self.assertIs(mensagem.payload["excluido"], True)
+                self.assertEqual(mensagem.payload["alterado_rf"], "000456")
+
+    def test_erro_de_validacao_nao_gera_mensagem(self) -> None:
+        """Cadastro, alteração e exclusão recusados não gravam na outbox."""
+        reabertura = self._reabertura(dre=self.dre_a, bimestres=(1, 2))
+
+        self._erro(
+            self.servico.cadastrar, self._dados(bimestres=[5]), USUARIO
+        )
+        self._erro(
+            self.servico.alterar,
+            reabertura.codigo_uuid,
+            self._dados(dre_codigo=DRE_A, bimestres=[1, 5]),
+            USUARIO,
+        )
+        self._erro(self.servico.excluir, [uuid4()], USUARIO)
+
+        self.assertFalse(Outbox.objects.exists())
 
 
 class NaoAcoplamentoTest(EscritaBase):
