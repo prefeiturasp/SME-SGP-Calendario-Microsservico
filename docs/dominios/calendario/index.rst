@@ -179,5 +179,6 @@ letivos seja gerada de novo.
    :maxdepth: 1
 
    motor_dias_letivos
+   reabertura_fechamento
    periodos_escolares
    evidencias_periodos_escolares

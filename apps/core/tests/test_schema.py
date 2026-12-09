@@ -37,6 +37,7 @@ class OpenAPITest(SimpleTestCase):
                 "/api/v1/calendarios/tipos/excluir",
                 "/api/v1/eventos/",
                 "/api/v1/eventos/tipos-de-evento/excluir/",
+                "/api/v1/reaberturas/",
             ],
         )
 
