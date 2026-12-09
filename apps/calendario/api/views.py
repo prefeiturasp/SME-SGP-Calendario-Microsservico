@@ -273,7 +273,13 @@ _EXEMPLO_ALTERADO = OpenApiExample(
 _EXEMPLO_MODALIDADES = OpenApiExample(
     "Página de modalidades",
     value={
-        "itens": [{"descricao": "EJA", "codigo_uuid": _CODIGO_MODALIDADE}],
+        "itens": [
+            {
+                "descricao": "EJA",
+                "codigo_uuid": _CODIGO_MODALIDADE,
+                "exigir_semestre": True,
+            }
+        ],
         "total_itens": 1,
         "pagina_atual": 1,
         "tamanho_pagina": 1,
@@ -428,9 +434,9 @@ class TiposCalendarioView(ViewAutenticadaComPermissao):
         tags=[_TAG],
         summary="Cadastrar tipo de calendário",
         description=(
-            "Cadastra um tipo de calendário. EJA e CELP usam período "
-            "semestral com semestre obrigatório; as demais modalidades usam "
-            "período anual sem semestre. O "
+            "Cadastra um tipo de calendário. Modalidades configuradas para "
+            "exigir semestre usam período semestral; as demais usam período "
+            "anual sem semestre. O "
             "nome não pode repetir o de outro tipo de calendário não "
             "excluído."
         ),
