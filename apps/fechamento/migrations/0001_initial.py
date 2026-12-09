@@ -72,6 +72,7 @@ class Migration(migrations.Migration):
                     "alterado_rf",
                     models.CharField(blank=True, max_length=200, null=True),
                 ),
+                ("excluido", models.BooleanField(null=True)),
                 ("codigo_uuid", models.UUIDField(unique=True)),
             ],
             options={
