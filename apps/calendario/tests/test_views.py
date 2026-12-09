@@ -614,13 +614,14 @@ class TestModalidadesView(SimpleTestCase):
 
     @patch(_SERVICO_MODALIDADE)
     def test_lista_modalidades(self, servico: MagicMock) -> None:
-        """Devolve a descrição e o código, sem o id."""
+        """Devolve a identificação e as configurações da modalidade."""
         servico.return_value.listar.return_value = _pagina(
             [
                 {
                     "id": 2,
                     "descricao": "EJA",
                     "codigo_uuid": UUID(_CODIGO_MODALIDADE),
+                    "exigir_semestre": True,
                 }
             ],
             1,
@@ -635,7 +636,11 @@ class TestModalidadesView(SimpleTestCase):
             resposta.json(),
             {
                 "itens": [
-                    {"descricao": "EJA", "codigo_uuid": _CODIGO_MODALIDADE}
+                    {
+                        "descricao": "EJA",
+                        "codigo_uuid": _CODIGO_MODALIDADE,
+                        "exigir_semestre": True,
+                    }
                 ],
                 "tamanho_pagina": 10,
                 "total_itens": 1,

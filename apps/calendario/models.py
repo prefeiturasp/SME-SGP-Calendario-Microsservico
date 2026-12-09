@@ -4,7 +4,7 @@ from django.contrib.postgres.functions import RandomUUID
 from django.db import models
 from django.db.models.functions import Now
 
-from apps.core.campos import DataSemHora, InteiroEmTexto
+from apps.core.campos import DataSemHora, InteiroEmTexto, ListaInteiros
 from apps.core.models import ModeloBase
 
 
@@ -21,6 +21,17 @@ class Modalidade(models.Model):
         db_default=RandomUUID(),
         null=True,
         unique=True,
+    )
+    modalidades_pedagogicas = ListaInteiros(
+        default=list,
+        db_default=[],
+        blank=True,
+        null=True,
+    )
+    exigir_semestre = models.BooleanField(
+        default=False,
+        db_default=False,
+        null=True,
     )
 
     class Meta:

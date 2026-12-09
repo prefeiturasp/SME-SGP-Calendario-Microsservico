@@ -8,6 +8,7 @@ from django.db.models.functions import Now
 from django.test import SimpleTestCase
 
 from apps.calendario.models import Modalidade, TipoCalendario
+from apps.core.campos import ListaInteiros
 from apps.core.models import ModeloBase
 
 
@@ -24,6 +25,10 @@ class TestModalidade(SimpleTestCase):
         identificador = Modalidade._meta.get_field("id")
         descricao = Modalidade._meta.get_field("descricao")
         codigo_uuid = Modalidade._meta.get_field("codigo_uuid")
+        modalidades_pedagogicas = Modalidade._meta.get_field(
+            "modalidades_pedagogicas"
+        )
+        exigir_semestre = Modalidade._meta.get_field("exigir_semestre")
 
         self.assertIsInstance(identificador, models.BigAutoField)
         self.assertTrue(identificador.primary_key)
@@ -35,6 +40,17 @@ class TestModalidade(SimpleTestCase):
         self.assertTrue(codigo_uuid.null)
         self.assertTrue(codigo_uuid.unique)
         self.assertIsInstance(codigo_uuid.db_default, RandomUUID)
+        self.assertIsInstance(modalidades_pedagogicas, ListaInteiros)
+        self.assertIsInstance(
+            modalidades_pedagogicas.base_field,
+            models.IntegerField,
+        )
+        self.assertTrue(modalidades_pedagogicas.null)
+        self.assertTrue(modalidades_pedagogicas.blank)
+        self.assertEqual(modalidades_pedagogicas.default(), [])
+        self.assertIsInstance(exigir_semestre, models.BooleanField)
+        self.assertTrue(exigir_semestre.null)
+        self.assertIs(exigir_semestre.default, False)
 
 
 class TestTipoCalendario(SimpleTestCase):

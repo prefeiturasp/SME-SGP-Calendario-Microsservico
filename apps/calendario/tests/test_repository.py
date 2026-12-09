@@ -1,7 +1,7 @@
 """Testes dos repositórios do app calendario."""
 
 from datetime import UTC, date, datetime
-from unittest.mock import create_autospec
+from unittest.mock import MagicMock, create_autospec
 from uuid import UUID, uuid4
 
 from django.db import models
@@ -297,6 +297,8 @@ class TestRepositorioModalidade(TransactionTestCase):
         modalidade = Modalidade.objects.create(
             descricao="EJA",
             codigo_uuid=uuid4(),
+            modalidades_pedagogicas=[3],
+            exigir_semestre=True,
         )
         codigo_uuid = modalidade.codigo_uuid
         assert isinstance(codigo_uuid, UUID)
@@ -305,3 +307,35 @@ class TestRepositorioModalidade(TransactionTestCase):
 
         self.assertEqual(resultado["id"], modalidade.id)
         self.assertEqual(resultado["descricao"], "EJA")
+        self.assertEqual(resultado["modalidades_pedagogicas"], [3])
+        self.assertIs(resultado["exigir_semestre"], True)
+
+    def test_lista_por_modalidades_pedagogicas_com_intersecao(self) -> None:
+        """Filtra arrays com interseção e ordena pelo identificador."""
+        gerenciador = MagicMock()
+        registros = gerenciador.filter.return_value.order_by.return_value
+        registros.values.return_value = [
+            {"id": 1, "modalidades_pedagogicas": [5, 6]}
+        ]
+        self.repositorio.gerenciador = gerenciador
+
+        resultado = self.repositorio.listar_por_modalidades_pedagogicas([5, 6])
+
+        self.assertEqual(
+            resultado,
+            [{"id": 1, "modalidades_pedagogicas": [5, 6]}],
+        )
+        gerenciador.filter.assert_called_once_with(
+            modalidades_pedagogicas__overlap=[5, 6]
+        )
+        gerenciador.filter.return_value.order_by.assert_called_once_with("id")
+
+    def test_lista_vazia_sem_consultar_banco(self) -> None:
+        """Não monta consulta quando nenhum código foi informado."""
+        gerenciador = MagicMock()
+        self.repositorio.gerenciador = gerenciador
+
+        resultado = self.repositorio.listar_por_modalidades_pedagogicas([])
+
+        self.assertEqual(resultado, [])
+        gerenciador.filter.assert_not_called()

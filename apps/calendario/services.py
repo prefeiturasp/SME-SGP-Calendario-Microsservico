@@ -57,7 +57,7 @@ from apps.calendario.validators import (
     ValidadorTipoCalendario,
 )
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
-from apps.core.constants import StatusEvento, TipoFeriado
+from apps.core.constants import ModalidadePedagogica, StatusEvento, TipoFeriado
 from apps.core.repository import RespostaPaginada
 from apps.eventos.repository import RepositorioEvento, RepositorioTipoEvento
 from apps.motor_dias_letivos.dominio.dados_calendario import Bimestre, Escopo
@@ -483,6 +483,24 @@ class ServicoModalidade:
             ValueError: Quando os parâmetros de paginação são negativos.
         """
         return self.repositorio.listar(pagina_atual, tamanho_pagina)
+
+    def listar_por_modalidades_pedagogicas(
+        self,
+        modalidades_pedagogicas: Sequence[ModalidadePedagogica],
+    ) -> list[dict[str, object]]:
+        """Lista modalidades de calendário pelos códigos pedagógicos.
+
+        Args:
+            modalidades_pedagogicas: Modalidades pedagógicas procuradas.
+
+        Returns:
+            Modalidades associadas a pelo menos um dos códigos, sem
+            repetições e ordenadas pelo identificador interno.
+        """
+        codigos = sorted(
+            {int(modalidade) for modalidade in modalidades_pedagogicas}
+        )
+        return self.repositorio.listar_por_modalidades_pedagogicas(codigos)
 
 
 class ServicoPeriodoEscolar:
