@@ -161,7 +161,9 @@ class RepositorioTipoEvento(RepositorioBase[EventoTipo]):
             ValueError: Quando os parâmetros são negativos.
         """
         registros = (
-            self._registros_enriquecidos().filter(**filtros).order_by("id")
+            self._registros_enriquecidos()
+            .filter(**filtros)
+            .order_by("-criado_em", "-id")
         )
         return self._paginar(
             registros,
