@@ -9,6 +9,8 @@ from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
+from apps.abrangencia.constants import TipoNivelAcesso
+from apps.abrangencia.dominio.abrangencia_vigente import ABRANGENCIA_SME
 from apps.core.excecoes import ErroDominio
 from apps.core.tests.usuarios import USUARIO_TESTE, autenticar_usuario
 from apps.eventos.constants import (
@@ -99,6 +101,31 @@ class ListarTest(ViewsEventoBase):
         self.assertEqual(filtro["tipo_calendario_id"], 1)
         self.assertEqual(filtro["data_inicio"], date(2026, 3, 1))
 
+    def test_lista_pelo_codigo_do_calendario_com_a_abrangencia(self) -> None:
+        """Aceita o calendário por UUID e repassa a abrangência do usuário."""
+        autenticar_usuario(
+            self.cliente,
+            nivel_acesso=TipoNivelAcesso.DRE,
+            dres=("100000",),
+        )
+        self.servico.listar.return_value = {
+            "itens": [],
+            "tamanho_pagina": 10,
+            "total_itens": 0,
+            "pagina_atual": 1,
+        }
+        codigo = "00000000-0000-4000-8000-000000000011"
+
+        resposta = self.cliente.get(
+            reverse("eventos-lista"), {"tipo_calendario_uuid": codigo}
+        )
+
+        self.assertEqual(resposta.status_code, 200)
+        filtro, abrangencia = self.servico.listar.call_args.args
+        self.assertEqual(filtro["tipo_calendario_uuid"], UUID(codigo))
+        self.assertEqual(abrangencia.nivel, TipoNivelAcesso.DRE)
+        self.assertEqual(abrangencia.dres, frozenset({"100000"}))
+
     def test_filtro_invalido_responde_400(self) -> None:
         """Sem o calendário, o erro vem no formato padrão."""
         resposta = self.cliente.get(reverse("eventos-lista"))
@@ -106,7 +133,7 @@ class ListarTest(ViewsEventoBase):
         self.assertEqual(resposta.status_code, 400)
         corpo = resposta.json()
         self.assertEqual(corpo["codigo"], "VALIDACAO")
-        self.assertEqual(corpo["erros"][0]["campo"], "tipo_calendario_id")
+        self.assertEqual(corpo["erros"][0]["campo"], "tipo_calendario_uuid")
         self.servico.listar.assert_not_called()
 
     def test_pagina_zero_responde_400(self) -> None:
@@ -152,7 +179,7 @@ class CriarTest(ViewsEventoBase):
         campos = {erro["campo"] for erro in resposta.json()["erros"]}
         self.assertEqual(
             campos,
-            {"tipo_calendario_id", "tipo_evento_id", "nome", "data_inicio"},
+            {"tipo_evento_id", "nome", "data_inicio"},
         )
 
     def test_violacao_de_regra_responde_400_com_detalhes(self) -> None:
@@ -293,7 +320,11 @@ class DetalheTest(ViewsEventoBase):
             "pode_alterar_excluir_por_perfil_abrangencia": True,
             "recorrencia_eventos": None,
             "feriado_id": None,
+            "feriado_uuid": None,
             "tipo_calendario_id": 1,
+            "tipo_calendario_uuid": UUID(
+                "00000000-0000-4000-8000-000000000011"
+            ),
             "tipo_evento_id": 2,
             "dre_id": None,
             "ue_id": None,
@@ -319,7 +350,9 @@ class DetalheTest(ViewsEventoBase):
         self.assertEqual(corpo["letivo"], 2)
         self.assertIs(corpo["pode_alterar"], True)
         self.assertIsNone(corpo["recorrencia_eventos"])
-        self.servico.obter.assert_called_once_with(UUID(_CODIGO_EVENTO))
+        self.servico.obter.assert_called_once_with(
+            UUID(_CODIGO_EVENTO), ABRANGENCIA_SME
+        )
 
     def test_consulta_inexistente_responde_404(self) -> None:
         """Evento que não existe responde 404 no formato padrão."""

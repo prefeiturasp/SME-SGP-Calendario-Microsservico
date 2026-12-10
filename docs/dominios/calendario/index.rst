@@ -95,6 +95,19 @@ A lista é paginada: ``pagina_atual`` começa em 1 (padrão 1) e
 ``tamanho_pagina`` vai de 1 a 100 (padrão 10). A resposta traz os itens,
 o tamanho da página, o total de eventos encontrados e a página atual.
 
+A lista começa pelo evento criado ou alterado mais recentemente. Eventos
+com a mesma data de criação, como os de uma série, saem do último gravado
+ao primeiro.
+
+Com ``dre_id``, entram só os eventos da DRE e das suas UEs; com
+``dre_id`` e ``ue_id``, só os da UE. Os eventos de toda a rede vêm com
+``eh_eventos_toda_rede``. Sem DRE, entram os eventos de todos os níveis.
+
+O calendário e o feriado podem ser informados pela chave interna
+(``tipo_calendario_id``, ``feriado_id``) ou pelo código UUID
+(``tipo_calendario_uuid``, ``feriado_uuid``), inclusive nos calendários
+de cópia. A lista e o detalhe devolvem os dois.
+
 Usuário
 ^^^^^^^
 
@@ -102,12 +115,20 @@ O usuário envia o JWT do NOVO-SGP como Bearer. A API usa o perfil ativo
 para verificar a permissão da ação e lê o nome e o RF do token para
 gravar a autoria da escrita.
 
+A lista, o detalhe e as escritas respeitam a abrangência do usuário (as
+DREs e UEs do perfil ativo). Enquanto o usuário não traz a abrangência,
+vale a de nível SME, que alcança qualquer DRE e UE. Fora da abrangência,
+a resposta é ``403`` com o código ``PERMISSION_DENIED``. O detalhe
+informa em ``pode_alterar_excluir_por_perfil_abrangencia`` se o usuário
+pode alterar e excluir o evento.
+
 Formato dos erros
 ^^^^^^^^^^^^^^^^^
 
 Todo erro traz ``codigo``, ``mensagem`` e a lista ``erros`` com os
 detalhes, como o campo e a regra de cada violação. Códigos que mudam o
-status: ``EVENTO_NAO_ENCONTRADO`` e ``CALENDARIO_NAO_ENCONTRADO`` (404) e
+status: ``EVENTO_NAO_ENCONTRADO``, ``CALENDARIO_NAO_ENCONTRADO`` e
+``FERIADO_NAO_ENCONTRADO`` (404), ``PERMISSION_DENIED`` (403) e
 ``CONFIRMACAO_NECESSARIA`` (602). Os demais, inclusive ``VALIDACAO``, são
 400.
 
@@ -172,8 +193,10 @@ traz uma linha por destino.
 Alteração e exclusão
 ^^^^^^^^^^^^^^^^^^^^
 
-Um evento aguardando aprovação, ou de tipo somente leitura, não pode ser
-alterado. A exclusão é lógica e em lote.
+Um evento aguardando aprovação, de tipo somente leitura ou de um feriado
+de data fixa não pode ser alterado. A exclusão é lógica e em lote; se
+algum evento do lote estiver fora da abrangência do usuário, nenhum é
+excluído.
 
 Toda escrita avisa o calendário afetado, para que a visão de dias
 letivos seja gerada de novo.

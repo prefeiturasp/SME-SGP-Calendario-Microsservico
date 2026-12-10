@@ -22,6 +22,7 @@ from apps.core.permissoes import exige_permissao
 from apps.core.permissoes_novosgp import Permissao
 from apps.core.serializers import ErroSerializer, RespostaErroSerializer
 from apps.core.usuario_requisicao import exigir_usuario
+from apps.eventos.abrangencia import abrangencia_do_usuario
 from apps.eventos.api.exemplos import (
     EXEMPLOS_ALTERACAO,
     EXEMPLOS_CADASTRO,
@@ -100,7 +101,9 @@ class EventoListaView(ViewAutenticadaComPermissao):
         """
         filtro = FiltroEventoSerializer(data=request.query_params)
         filtro.is_valid(raise_exception=True)
-        pagina = ServicoEvento().listar(filtro.validated_data)
+        pagina = ServicoEvento().listar(
+            filtro.validated_data, abrangencia_do_usuario(request.user)
+        )
         return Response(EventoPaginadoSerializer(pagina).data)
 
     @extend_schema(
@@ -136,7 +139,9 @@ class EventoListaView(ViewAutenticadaComPermissao):
         entrada = EventoEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
         resultado = ServicoEvento().criar(
-            entrada.validated_data, usuario=exigir_usuario(request)
+            entrada.validated_data,
+            usuario=exigir_usuario(request),
+            abrangencia=abrangencia_do_usuario(request.user),
         )
         return Response(ResultadoSerializer(resultado, many=True).data)
 
@@ -178,6 +183,7 @@ class EventoListaView(ViewAutenticadaComPermissao):
         ServicoEvento().excluir(
             entrada.validated_data["codigos_uuid"],
             usuario=exigir_usuario(request),
+            abrangencia=abrangencia_do_usuario(request.user),
         )
         resultado = [{"mensagem": MENSAGEM_EVENTOS_EXCLUIDOS, "sucesso": True}]
         return Response(ResultadoSerializer(resultado, many=True).data)
@@ -209,7 +215,9 @@ class EventoDetalheView(ViewAutenticadaComPermissao):
         Returns:
             Resposta 200 com os dados do evento.
         """
-        evento = ServicoEvento().obter(codigo_uuid)
+        evento = ServicoEvento().obter(
+            codigo_uuid, abrangencia_do_usuario(request.user)
+        )
         return Response(EventoDetalheSerializer(evento).data)
 
     @extend_schema(
@@ -250,6 +258,7 @@ class EventoDetalheView(ViewAutenticadaComPermissao):
             codigo_uuid,
             entrada.validated_data,
             usuario=exigir_usuario(request),
+            abrangencia=abrangencia_do_usuario(request.user),
         )
         return Response(ResultadoSerializer(resultado, many=True).data)
 
