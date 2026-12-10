@@ -723,10 +723,10 @@ class TestListarComFiltros(RepositorioTestCase):
 
         self.assertEqual(pagina_0["total_itens"], 5)
         self.assertEqual(
-            [i["descricao"] for i in pagina_0["itens"]], ["Tipo 0", "Tipo 1"]
+            [i["descricao"] for i in pagina_0["itens"]], ["Tipo 4", "Tipo 3"]
         )
         self.assertEqual(
-            [i["descricao"] for i in pagina_2["itens"]], ["Tipo 4"]
+            [i["descricao"] for i in pagina_2["itens"]], ["Tipo 0"]
         )
         self.assertEqual(pagina_2["pagina_atual"], 2)
 

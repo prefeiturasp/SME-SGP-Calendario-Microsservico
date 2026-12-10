@@ -53,6 +53,13 @@ BEARER_TOKEN_ALGORITHMS = [
     if algoritmo.strip()
 ]
 
+APIS_EXTERNAS = {
+    "abrangencia": {
+        "URL": os.environ.get("ABRANGENCIA_API_URL", ""),
+        "API_KEY": os.environ.get("ABRANGENCIA_API_KEY", ""),
+    },
+}
+
 RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
 RABBITMQ_EXCHANGE = os.environ.get(
     "RABBITMQ_EXCHANGE", "sme.sgp.calendario.integracao"
@@ -111,6 +118,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "sme_sidecar_sdk.integrations.django.ObservabilityMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "apps.core.middleware.VerificarProtecaoDaApiMiddleware",
@@ -143,6 +151,11 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = "config.wsgi.application"
+
+LANGUAGE_CODE = "pt-br"
+TIME_ZONE = "America/Sao_Paulo"
+USE_I18N = True
+USE_TZ = True
 
 # Banco de dados.
 _DB_POOL_SIZE = int(os.environ.get("DB_POOL_SIZE", "5"))
@@ -180,6 +193,7 @@ def _url_para_bd(url: str, search_path: str = "") -> dict[str, Any]:
         "HOST": partes.hostname or "",
         "PORT": str(partes.port or ""),
         "OPTIONS": {"options": "-c search_path=public"},
+        "TIME_ZONE": TIME_ZONE,
         "POOL_OPTIONS": _POOL_OPTIONS,
     }
     if search_path:
@@ -201,11 +215,6 @@ else:
             os.environ.get("BANCO_SCHEMA", "public"),
         ),
     }
-
-LANGUAGE_CODE = "pt-br"
-TIME_ZONE = "America/Sao_Paulo"
-USE_I18N = True
-USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"

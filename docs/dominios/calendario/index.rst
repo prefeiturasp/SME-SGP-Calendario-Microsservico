@@ -18,6 +18,9 @@ Tipos de calendário
 -------------------
 
 Cada tipo é anual ou semestral e se vincula a uma modalidade de ensino.
+Cada modalidade informa os códigos das modalidades pedagógicas associadas e
+se exige semestre. Essa configuração define se o tipo de calendário deve ser
+semestral com semestre informado ou anual sem semestre.
 Exemplos:
 
 - Calendário 2026 para Ensino Fundamental e Médio.

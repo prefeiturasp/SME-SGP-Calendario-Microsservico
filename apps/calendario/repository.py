@@ -213,9 +213,11 @@ class RepositorioModalidade:
         fim = inicio + tamanho_pagina
         itens = [
             dict(registro)
-            for registro in registros.values("descricao", "codigo_uuid")[
-                inicio:fim
-            ]
+            for registro in registros.values(
+                "descricao",
+                "codigo_uuid",
+                "exigir_semestre",
+            )[inicio:fim]
         ]
         return {
             "itens": itens,
@@ -238,6 +240,25 @@ class RepositorioModalidade:
         """
         registro = self.gerenciador.values().get(codigo_uuid=codigo_uuid)
         return cast(dict[str, object], registro)
+
+    def listar_por_modalidades_pedagogicas(
+        self,
+        codigos: Sequence[int],
+    ) -> list[dict[str, object]]:
+        """Lista modalidades associadas a algum código pedagógico.
+
+        Args:
+            codigos: Códigos das modalidades pedagógicas procuradas.
+
+        Returns:
+            Modalidades ordenadas pelo identificador interno.
+        """
+        if not codigos:
+            return []
+        registros = self.gerenciador.filter(
+            modalidades_pedagogicas__overlap=codigos
+        ).order_by(Modalidade._meta.pk.name)
+        return [dict(registro) for registro in registros.values()]
 
 
 class RepositorioPeriodoEscolar:
