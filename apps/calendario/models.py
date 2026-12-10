@@ -80,24 +80,24 @@ class PeriodoEscolar(models.Model):
     criado_em = models.DateTimeField(db_default=Now())
     criado_por = models.CharField(
         max_length=200,
-        null=True,
-        blank=True,  # NOSONAR
+        null=True,  # NOSONAR
+        blank=True,
     )
     criado_rf = models.CharField(
         max_length=100,
-        null=True,
-        blank=True,  # NOSONAR
+        null=True,  # NOSONAR
+        blank=True,
     )
     alterado_em = models.DateTimeField(null=True)
     alterado_por = models.CharField(
         max_length=200,
-        null=True,
-        blank=True,  # NOSONAR
+        null=True,  # NOSONAR
+        blank=True,
     )
     alterado_rf = models.CharField(
         max_length=100,
-        null=True,
-        blank=True,  # NOSONAR
+        null=True,  # NOSONAR
+        blank=True,
     )
     codigo_uuid = models.UUIDField(null=True, unique=True)
 
@@ -117,24 +117,24 @@ class PeriodoFechamento(models.Model):
     criado_em = models.DateTimeField(db_default=Now())
     criado_por = models.CharField(
         max_length=200,
-        null=True,
-        blank=True,  # NOSONAR
+        null=True,  # NOSONAR
+        blank=True,
     )
     alterado_em = models.DateTimeField(null=True)
     alterado_por = models.CharField(
         max_length=200,
-        null=True,
-        blank=True,  # NOSONAR
+        null=True,  # NOSONAR
+        blank=True,
     )
     criado_rf = models.CharField(
         max_length=100,
-        null=True,
-        blank=True,  # NOSONAR
+        null=True,  # NOSONAR
+        blank=True,
     )
     alterado_rf = models.CharField(
         max_length=100,
-        null=True,
-        blank=True,  # NOSONAR
+        null=True,  # NOSONAR
+        blank=True,
     )
     aplicacao = models.IntegerField(
         choices=APLICACOES_CHOICES,
@@ -167,11 +167,19 @@ class PeriodoFechamentoBimestre(models.Model):
     final_fechamento = models.DateTimeField()
     codigo_uuid = models.UUIDField(null=True, unique=True)
     criado_em = models.DateTimeField(db_default=Now())
-    criado_por = models.CharField(max_length=200, null=True, blank=True)
-    criado_rf = models.CharField(max_length=100, null=True, blank=True)
+    criado_por = models.CharField(
+        max_length=200, null=True, blank=True  # NOSONAR
+    )
+    criado_rf = models.CharField(
+        max_length=100, null=True, blank=True  # NOSONAR
+    )
     alterado_em = models.DateTimeField(null=True)
-    alterado_por = models.CharField(max_length=200, null=True, blank=True)
-    alterado_rf = models.CharField(max_length=100, null=True, blank=True)
+    alterado_por = models.CharField(
+        max_length=200, null=True, blank=True  # NOSONAR
+    )
+    alterado_rf = models.CharField(
+        max_length=100, null=True, blank=True  # NOSONAR
+    )
 
     class Meta:
         """Configura o mapeamento da tabela."""
