@@ -4,6 +4,7 @@ from django.contrib.postgres.functions import RandomUUID
 from django.db import models
 from django.db.models.functions import Now
 
+from apps.calendario.constants import APLICACOES_CHOICES
 from apps.core.campos import DataSemHora, InteiroEmTexto
 from apps.core.models import ModeloBase
 
@@ -67,17 +68,25 @@ class PeriodoEscolar(models.Model):
     periodo_fim = models.DateTimeField()
     criado_em = models.DateTimeField(db_default=Now())
     criado_por = models.CharField(
-        max_length=200, null=True, blank=True  # NOSONAR
+        max_length=200,
+        null=True,
+        blank=True,  # NOSONAR
     )
     criado_rf = models.CharField(
-        max_length=100, null=True, blank=True  # NOSONAR
+        max_length=100,
+        null=True,
+        blank=True,  # NOSONAR
     )
     alterado_em = models.DateTimeField(null=True)
     alterado_por = models.CharField(
-        max_length=200, null=True, blank=True  # NOSONAR
+        max_length=200,
+        null=True,
+        blank=True,  # NOSONAR
     )
     alterado_rf = models.CharField(
-        max_length=100, null=True, blank=True  # NOSONAR
+        max_length=100,
+        null=True,
+        blank=True,  # NOSONAR
     )
     codigo_uuid = models.UUIDField(null=True, unique=True)
 
@@ -96,19 +105,31 @@ class PeriodoFechamento(models.Model):
     migrado = models.BooleanField(default=False, db_default=False)
     criado_em = models.DateTimeField(db_default=Now())
     criado_por = models.CharField(
-        max_length=200, null=True, blank=True  # NOSONAR
+        max_length=200,
+        null=True,
+        blank=True,  # NOSONAR
     )
     alterado_em = models.DateTimeField(null=True)
     alterado_por = models.CharField(
-        max_length=200, null=True, blank=True  # NOSONAR
+        max_length=200,
+        null=True,
+        blank=True,  # NOSONAR
     )
     criado_rf = models.CharField(
-        max_length=100, null=True, blank=True  # NOSONAR
+        max_length=100,
+        null=True,
+        blank=True,  # NOSONAR
     )
     alterado_rf = models.CharField(
-        max_length=100, null=True, blank=True  # NOSONAR
+        max_length=100,
+        null=True,
+        blank=True,  # NOSONAR
     )
-    aplicacao = models.IntegerField()
+    aplicacao = models.IntegerField(
+        choices=APLICACOES_CHOICES,
+        blank=True,
+        null=True,
+    )
     codigo_uuid = models.UUIDField(null=True, unique=True)
 
     class Meta:
@@ -124,18 +145,22 @@ class PeriodoFechamentoBimestre(models.Model):
     periodo_fechamento = models.ForeignKey(
         PeriodoFechamento,
         db_column="periodo_fechamento_id",
-        null=True,
         on_delete=models.DO_NOTHING,
     )
     periodo_escolar = models.ForeignKey(
         PeriodoEscolar,
         db_column="periodo_escolar_id",
-        null=True,
         on_delete=models.DO_NOTHING,
     )
-    inicio_fechamento = models.DateTimeField(blank=True, null=True)
+    inicio_fechamento = models.DateTimeField()
     final_fechamento = models.DateTimeField()
     codigo_uuid = models.UUIDField(null=True, unique=True)
+    criado_em = models.DateTimeField(db_default=Now())
+    criado_por = models.CharField(max_length=200, null=True, blank=True)
+    criado_rf = models.CharField(max_length=100, null=True, blank=True)
+    alterado_em = models.DateTimeField(null=True)
+    alterado_por = models.CharField(max_length=200, null=True, blank=True)
+    alterado_rf = models.CharField(max_length=100, null=True, blank=True)
 
     class Meta:
         """Configura o mapeamento da tabela."""

@@ -1,14 +1,17 @@
 """Testes das views do app fechamento."""
 
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import MagicMock, patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.core.checks import Tags, run_checks
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.calendario.models import PeriodoEscolar
+from apps.core.constants import Aplicacao
 from apps.core.permissoes import obter_permissoes_exigidas
 from apps.core.permissoes_novosgp import Permissao
 from apps.core.tests.test_bearer import (
@@ -20,6 +23,7 @@ from apps.core.tests.test_bearer import (
 from apps.core.tests.usuarios import autenticar_usuario
 from apps.fechamento.api import views
 from apps.fechamento.erros import CodigoErroReabertura, erro_reabertura
+from apps.fechamento.tests.base_periodos import PeriodoFechamentoApiBase
 
 SERVICO = "apps.fechamento.api.views.ServicoReabertura"
 CALENDARIO = "00000000-0000-0000-0000-000000000001"
@@ -516,3 +520,166 @@ class PermissaoEscritaTest(ViewsReaberturaBase):
         self.servico.cadastrar.assert_not_called()
         self.servico.alterar.assert_not_called()
         self.servico.excluir.assert_not_called()
+
+
+@override_settings(
+    API_KEY="chave-de-teste",
+    API_KEY_HEADER="X-API-Key",
+    BEARER_TOKEN_SIGNING_KEY="chave-de-teste-bearer",
+    BEARER_TOKEN_ISSUER="emissor-de-teste",
+    BEARER_TOKEN_AUDIENCE="audiencia-de-teste",
+)
+class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
+    """Valida a consulta HTTP dos períodos de fechamento."""
+
+    def test_rota_compativel_com_legado(self) -> None:
+        """Mantém o endereço usado pela tela de fechamento e abertura."""
+        self.assertEqual(
+            self.url,
+            "/api/v1/periodos/fechamentos/aberturas",
+        )
+
+    def test_sem_fechamento_usa_datas_dos_periodos(self) -> None:
+        """Monta valores iniciais e consulta a modalidade por UUID."""
+        resposta = self.cliente.get(
+            self.url,
+            {
+                "tipoCalendarioId": self.tipo_calendario_uuid,
+                "aplicacao": "null",
+            },
+        )
+
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        self.assertEqual(resposta.data["id"], 0)
+        self.assertEqual(
+            resposta.data["tipoCalendarioId"], self.tipo_calendario_uuid
+        )
+        self.assertFalse(resposta.data["ehRegistroExistente"])
+        self.assertEqual(resposta.data["aplicacao"], Aplicacao.SGP.value)
+        self.assertEqual(
+            resposta.data["fechamentosBimestres"][0]["bimestre"], 1
+        )
+        self.assertEqual(
+            resposta.data["fechamentosBimestres"][0]["periodoEscolar"][
+                "tipoCalendario"
+            ]["modalidade"],
+            str(self.modalidade.codigo_uuid),
+        )
+        self.assertTrue(
+            resposta.data["fechamentosBimestres"][0][
+                "inicioDoFechamento"
+            ].startswith("2026-02-01T00:00:00")
+        )
+
+    def test_aplicacao_nula_persistida_equivale_a_sgp(self) -> None:
+        """Reproduz o COALESCE do legado para registros antigos."""
+        fechamento = self._criar_fechamento(None)
+
+        resposta = self.cliente.get(
+            self.url,
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 1},
+        )
+
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        self.assertEqual(resposta.data["id"], fechamento.id)
+        self.assertEqual(resposta.data["aplicacao"], 1)
+        self.assertTrue(resposta.data["ehRegistroExistente"])
+
+    def test_retorna_mais_recente_da_aplicacao_solicitada(self) -> None:
+        """Separa aplicações e ordena pela última alteração ou criação."""
+        antigo = timezone.make_aware(datetime(2026, 1, 1))
+        recente = timezone.make_aware(datetime(2026, 1, 2))
+        self._criar_fechamento(2, criado_em=antigo)
+        esperado = self._criar_fechamento(2, criado_em=recente)
+        self._criar_fechamento(1, criado_em=timezone.now())
+
+        resposta = self.cliente.get(
+            self.url,
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 2},
+        )
+
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        self.assertEqual(resposta.data["id"], esperado.id)
+        self.assertEqual(resposta.data["aplicacao"], 2)
+
+    def test_normaliza_aplicacao_ausente_ou_zero_para_sgp(self) -> None:
+        """Usa SGP sem uma aplicação válida explícita na query."""
+        for parametros in (
+            {"tipoCalendarioId": self.tipo_calendario_uuid},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 0},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": ""},
+        ):
+            with self.subTest(parametros=parametros):
+                resposta = self.cliente.get(self.url, parametros)
+                self.assertEqual(resposta.status_code, 200, resposta.data)
+                self.assertEqual(resposta.data["aplicacao"], 1)
+
+    def test_rejeita_aplicacao_fora_do_enum(self) -> None:
+        """Aceita somente os códigos definidos pelo legado."""
+        resposta = self.cliente.get(
+            self.url,
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 4},
+        )
+
+        self.assertEqual(resposta.status_code, 400)
+        self.assertEqual(
+            resposta.data["codigo"],
+            "PERIODO_FECHAMENTO_APLICACAO_INVALIDA",
+        )
+
+    def test_rejeita_id_numerico_no_lugar_do_uuid(self) -> None:
+        """Não consulta o calendário pela chave primária interna."""
+        resposta = self.cliente.get(
+            self.url,
+            {"tipoCalendarioId": self.calendario.id, "aplicacao": 1},
+        )
+
+        self.assertEqual(resposta.status_code, 400)
+        self.assertEqual(resposta.data["codigo"], "INVALID")
+
+    def test_retorna_404_para_calendario_ou_periodos_ausentes(self) -> None:
+        """Diferencia calendário inexistente de calendário sem períodos."""
+        inexistente = self.cliente.get(
+            self.url, {"tipoCalendarioId": str(uuid4()), "aplicacao": 1}
+        )
+        self.assertEqual(inexistente.status_code, 404)
+        PeriodoEscolar.objects.all().delete()
+        sem_periodos = self.cliente.get(
+            self.url,
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 1},
+        )
+        self.assertEqual(sem_periodos.status_code, 404)
+
+    def test_exige_api_key(self) -> None:
+        """Recusa a consulta quando só o token é enviado."""
+        self.cliente.credentials(
+            HTTP_AUTHORIZATION="Bearer " + gerar_token(roles=["72"]),
+        )
+
+        resposta = self.cliente.get(
+            self.url,
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 1},
+        )
+
+        self.assertEqual(resposta.status_code, 401)
+
+    def test_exige_token_e_permissao_de_consulta(self) -> None:
+        """Recusa a API Key isolada e o token sem a permissão 72."""
+        casos = (
+            {"HTTP_X_API_KEY": "chave-de-teste"},
+            {
+                "HTTP_X_API_KEY": "chave-de-teste",
+                "HTTP_AUTHORIZATION": "Bearer " + gerar_token(roles=["73"]),
+            },
+        )
+        for credenciais in casos:
+            with self.subTest(credenciais=tuple(credenciais)):
+                self.cliente.credentials(**credenciais)
+                resposta = self.cliente.get(
+                    self.url,
+                    {
+                        "tipoCalendarioId": self.tipo_calendario_uuid,
+                        "aplicacao": 1,
+                    },
+                )
+                self.assertIn(resposta.status_code, (401, 403))

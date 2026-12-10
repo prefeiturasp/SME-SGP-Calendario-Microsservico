@@ -5,14 +5,17 @@ from typing import Any
 from uuid import uuid4
 
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
+from apps.abrangencia.constants import TipoNivelAcesso
 from apps.calendario.models import (
     PeriodoEscolar,
     PeriodoFechamento,
     PeriodoFechamentoBimestre,
+    TipoCalendario,
 )
 from apps.core.auditoria import UsuarioAuditoria
+from apps.core.constants import Aplicacao, StatusEvento
 from apps.core.excecoes import ErroDominio
 from apps.core.models import AcaoOutbox, Outbox
 from apps.eventos.models import Evento, EventoFechamento
@@ -23,6 +26,7 @@ from apps.fechamento.models import (
 )
 from apps.fechamento.repository import HorarioLocal
 from apps.fechamento.services import ServicoReabertura
+from apps.fechamento.tests.base_periodos import PeriodoFechamentoApiBase
 from apps.fechamento.tests.test_repository import (
     DRE_A,
     DRE_B,
@@ -742,3 +746,348 @@ class HorarioLocalTest(TestCase):
 
         self.assertNotIn("timezone", sql.lower())
         self.assertEqual(len(parametros), 1)
+
+
+@override_settings(
+    API_KEY="chave-de-teste",
+    API_KEY_HEADER="X-API-Key",
+    BEARER_TOKEN_SIGNING_KEY="chave-de-teste-bearer",
+    BEARER_TOKEN_ISSUER="emissor-de-teste",
+    BEARER_TOKEN_AUDIENCE="audiencia-de-teste",
+)
+class PeriodosFechamentosEscritaTest(PeriodoFechamentoApiBase):
+    """Valida a gravação e a sincronização dos períodos de fechamento."""
+
+    def test_post_cadastra_fechamento_com_bimestres(self) -> None:
+        """O POST legado cria o fechamento quando ele ainda não existe."""
+        payload = self._payload_salvar()
+
+        resposta = self.cliente.post(self.url, payload, format="json")
+
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        fechamento = PeriodoFechamento.objects.get()
+        self.assertEqual(fechamento.aplicacao, Aplicacao.SGP.value)
+        self.assertEqual(fechamento.criado_por, "Pessoa de Teste")
+        self.assertEqual(fechamento.criado_rf, "000123")
+        self.assertIsNotNone(fechamento.criado_em)
+        self.assertEqual(
+            PeriodoFechamentoBimestre.objects.filter(
+                periodo_fechamento=fechamento
+            ).count(),
+            2,
+        )
+        for bimestre in PeriodoFechamentoBimestre.objects.all():
+            self.assertEqual(bimestre.criado_por, "Pessoa de Teste")
+            self.assertEqual(bimestre.criado_rf, "000123")
+            self.assertIsNotNone(bimestre.criado_em)
+        eventos = Evento.objects.order_by("data_inicio")
+        self.assertEqual(eventos.count(), 2)
+        self.assertEqual(
+            list(eventos.values_list("nome", flat=True)),
+            ["Fechamento do 1º bimestre", "Fechamento do 2º bimestre"],
+        )
+        for evento in eventos:
+            with self.subTest(evento=evento.nome):
+                self.assertIsNone(evento.dre_id)
+                self.assertIsNone(evento.ue_id)
+                self.assertEqual(
+                    evento.tipo_perfil_cadastro, TipoNivelAcesso.SME
+                )
+                self.assertEqual(evento.status, StatusEvento.APROVADO)
+                self.assertEqual(
+                    evento.tipo_evento_id, self.tipo_evento_fechamento.id
+                )
+        self.assertEqual(EventoFechamento.objects.count(), 2)
+        self.assertEqual(
+            set(
+                EventoFechamento.objects.values_list(
+                    "fechamento_id", flat=True
+                )
+            ),
+            set(
+                PeriodoFechamentoBimestre.objects.values_list("id", flat=True)
+            ),
+        )
+        self.assertEqual(
+            Outbox.objects.filter(
+                tabela="evento", acao=AcaoOutbox.INSERIR
+            ).count(),
+            2,
+        )
+        self.assertEqual(
+            Outbox.objects.filter(
+                tabela="evento_fechamento", acao=AcaoOutbox.INSERIR
+            ).count(),
+            2,
+        )
+
+    def test_post_repetido_atualiza_eventos_sem_duplicar(self) -> None:
+        """Mantém um único evento e vínculo para cada fechamento-bimestre."""
+        payload = self._payload_salvar()
+        primeira = self.cliente.post(self.url, payload, format="json")
+        self.assertEqual(primeira.status_code, 200, primeira.data)
+        ids_eventos = list(Evento.objects.order_by("id").values_list("id"))
+        ids_vinculos = list(
+            EventoFechamento.objects.order_by("id").values_list("id")
+        )
+        Outbox.objects.all().delete()
+        payload["fechamentosBimestres"][0]["inicioDoFechamento"] = (
+            "2026-02-03T00:00:00-03:00"
+        )
+
+        segunda = self.cliente.post(self.url, payload, format="json")
+
+        self.assertEqual(segunda.status_code, 200, segunda.data)
+        self.assertEqual(
+            list(Evento.objects.order_by("id").values_list("id")),
+            ids_eventos,
+        )
+        self.assertEqual(
+            list(EventoFechamento.objects.order_by("id").values_list("id")),
+            ids_vinculos,
+        )
+        primeiro = Evento.objects.get(nome="Fechamento do 1º bimestre")
+        self.assertEqual(primeiro.data_inicio.day, 3)
+        self.assertEqual(
+            Outbox.objects.filter(
+                tabela="evento", acao=AcaoOutbox.ALTERAR
+            ).count(),
+            2,
+        )
+        self.assertFalse(
+            Outbox.objects.filter(tabela="evento_fechamento").exists()
+        )
+
+    def test_post_reativa_evento_de_fechamento_excluido(self) -> None:
+        """Atualiza e reativa o evento já associado ao fechamento."""
+        payload = self._payload_salvar()
+        primeira = self.cliente.post(self.url, payload, format="json")
+        self.assertEqual(primeira.status_code, 200, primeira.data)
+        evento = Evento.objects.get(nome="Fechamento do 1º bimestre")
+        Evento.objects.filter(id=evento.id).update(excluido=True)
+
+        segunda = self.cliente.post(self.url, payload, format="json")
+
+        self.assertEqual(segunda.status_code, 200, segunda.data)
+        evento.refresh_from_db()
+        self.assertFalse(evento.excluido)
+        self.assertEqual(Evento.objects.count(), 2)
+
+    def test_post_sem_tipo_evento_desfaz_toda_a_gravacao(self) -> None:
+        """A ausência do tipo código 3 causa rollback do fechamento."""
+        payload = self._payload_salvar()
+        self.tipo_evento_fechamento.delete()
+
+        resposta = self.cliente.post(self.url, payload, format="json")
+
+        self.assertEqual(resposta.status_code, 400, resposta.data)
+        self.assertEqual(
+            resposta.data["codigo"],
+            "PERIODO_FECHAMENTO_TIPO_EVENTO_NAO_ENCONTRADO",
+        )
+        self.assertFalse(PeriodoFechamento.objects.exists())
+        self.assertFalse(PeriodoFechamentoBimestre.objects.exists())
+        self.assertFalse(Evento.objects.exists())
+        self.assertFalse(EventoFechamento.objects.exists())
+        self.assertFalse(Outbox.objects.exists())
+
+    def test_post_altera_fechamento_e_bimestres_existentes(self) -> None:
+        """Altera o registro consultado sem criar outro fechamento."""
+        fechamento = self._criar_fechamento(None)
+        payload = self._payload_salvar()
+        payload["migrado"] = True
+        payload["fechamentosBimestres"][0]["inicioDoFechamento"] = (
+            "2026-02-02T00:00:00-03:00"
+        )
+        resposta = self.cliente.post(self.url, payload, format="json")
+
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        self.assertEqual(PeriodoFechamento.objects.count(), 1)
+        fechamento.refresh_from_db()
+        self.assertEqual(fechamento.aplicacao, Aplicacao.SGP.value)
+        self.assertTrue(fechamento.migrado)
+        self.assertEqual(fechamento.alterado_por, "Pessoa de Teste")
+        self.assertEqual(fechamento.alterado_rf, "000123")
+        primeiro = PeriodoFechamentoBimestre.objects.get(
+            periodo_fechamento=fechamento,
+            periodo_escolar=self.periodos[0],
+        )
+        self.assertEqual(primeiro.inicio_fechamento.day, 2)
+        self.assertEqual(primeiro.alterado_por, "Pessoa de Teste")
+        self.assertEqual(primeiro.alterado_rf, "000123")
+        self.assertIsNotNone(primeiro.alterado_em)
+        self.assertEqual(
+            PeriodoFechamentoBimestre.objects.filter(
+                periodo_fechamento=fechamento
+            ).count(),
+            2,
+        )
+
+    def test_post_rejeita_periodo_de_outro_calendario(self) -> None:
+        """Não permite vincular bimestre pertencente a outro calendário."""
+        outro = TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Outro calendário",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        periodo_externo = PeriodoEscolar.objects.create(
+            tipo_calendario=outro,
+            bimestre=1,
+            periodo_inicio="2026-02-01T00:00:00-03:00",
+            periodo_fim="2026-04-30T00:00:00-03:00",
+        )
+        payload = self._payload_salvar()
+        payload["fechamentosBimestres"][0]["periodoEscolarId"] = (
+            periodo_externo.id
+        )
+
+        resposta = self.cliente.post(self.url, payload, format="json")
+
+        self.assertEqual(resposta.status_code, 400, resposta.data)
+        self.assertEqual(
+            resposta.data["codigo"],
+            "PERIODO_FECHAMENTO_PERIODO_INVALIDO",
+        )
+        self.assertFalse(PeriodoFechamento.objects.exists())
+
+    def test_post_rejeita_bimestre_ausente_duplicado_ou_divergente(
+        self,
+    ) -> None:
+        """Exige exatamente os IDs e números dos períodos do calendário."""
+        casos = (
+            (
+                "ausente",
+                "PERIODO_FECHAMENTO_BIMESTRES_AUSENTES",
+            ),
+            (
+                "duplicado",
+                "PERIODO_FECHAMENTO_BIMESTRES_DUPLICADOS",
+            ),
+            (
+                "divergente",
+                "PERIODO_FECHAMENTO_PERIODO_INVALIDO",
+            ),
+        )
+        for alteracao, codigo in casos:
+            with self.subTest(alteracao=alteracao):
+                payload = self._payload_salvar()
+                bimestres = payload["fechamentosBimestres"]
+                if alteracao == "ausente":
+                    bimestres.pop()
+                elif alteracao == "duplicado":
+                    bimestres[1]["periodoEscolarId"] = bimestres[0][
+                        "periodoEscolarId"
+                    ]
+                else:
+                    bimestres[0]["bimestre"] = 2
+
+                resposta = self.cliente.post(self.url, payload, format="json")
+
+                self.assertEqual(resposta.status_code, 400, resposta.data)
+                self.assertEqual(resposta.data["codigo"], codigo)
+                self.assertFalse(PeriodoFechamento.objects.exists())
+
+    def test_post_rejeita_calendario_sem_periodos_escolares(self) -> None:
+        """Não cadastra fechamento quando o calendário não tem períodos."""
+        payload = self._payload_salvar()
+        PeriodoEscolar.objects.all().delete()
+
+        resposta = self.cliente.post(self.url, payload, format="json")
+
+        self.assertEqual(resposta.status_code, 404, resposta.data)
+        self.assertEqual(
+            resposta.data["codigo"],
+            "PERIODO_FECHAMENTO_PERIODOS_NAO_ENCONTRADOS",
+        )
+        self.assertFalse(PeriodoFechamento.objects.exists())
+
+    def test_post_rejeita_calendario_inexistente(self) -> None:
+        """Não inicia a gravação para um UUID desconhecido."""
+        payload = self._payload_salvar()
+        payload["tipoCalendarioId"] = str(uuid4())
+
+        resposta = self.cliente.post(self.url, payload, format="json")
+
+        self.assertEqual(resposta.status_code, 404, resposta.data)
+        self.assertEqual(
+            resposta.data["codigo"],
+            "PERIODO_FECHAMENTO_CALENDARIO_NAO_ENCONTRADO",
+        )
+        self.assertFalse(PeriodoFechamento.objects.exists())
+
+    def test_post_cadastra_aplicacao_diferente_de_sgp(self) -> None:
+        """Mantém registros separados para as aplicações do legado."""
+        payload = self._payload_salvar()
+        payload["aplicacao"] = Aplicacao.SONDAGEM_APLICACAO.value
+
+        resposta = self.cliente.post(self.url, payload, format="json")
+
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        self.assertEqual(
+            PeriodoFechamento.objects.get().aplicacao,
+            Aplicacao.SONDAGEM_APLICACAO.value,
+        )
+
+    def test_post_exige_datas_inicial_e_final(self) -> None:
+        """Recusa bimestres sem qualquer uma das datas obrigatórias."""
+        for campo in ("inicioDoFechamento", "finalDoFechamento"):
+            with self.subTest(campo=campo):
+                payload = self._payload_salvar()
+                payload["fechamentosBimestres"][0].pop(campo)
+
+                resposta = self.cliente.post(self.url, payload, format="json")
+
+                self.assertEqual(resposta.status_code, 400, resposta.data)
+                self.assertFalse(PeriodoFechamento.objects.exists())
+
+    def test_post_aceita_datas_diferentes_do_periodo_escolar(self) -> None:
+        """As datas de fechamento não ficam limitadas ao período escolar."""
+        payload = self._payload_salvar()
+        primeiro, segundo = payload["fechamentosBimestres"]
+        primeiro["inicioDoFechamento"] = "2026-01-05T00:00:00-03:00"
+        primeiro["finalDoFechamento"] = "2026-01-10T00:00:00-03:00"
+        segundo["inicioDoFechamento"] = "2026-06-01T00:00:00-03:00"
+        segundo["finalDoFechamento"] = "2026-06-05T00:00:00-03:00"
+
+        resposta = self.cliente.post(self.url, payload, format="json")
+
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        datas = list(
+            PeriodoFechamentoBimestre.objects.order_by(
+                "periodo_escolar__bimestre"
+            ).values_list("inicio_fechamento", flat=True)
+        )
+        self.assertEqual([data.month for data in datas], [1, 6])
+
+    def test_post_rejeita_datas_invertidas_ou_concomitantes(self) -> None:
+        """Mantém as validações de datas existentes no legado."""
+        casos = (
+            (
+                "2026-04-10T00:00:00-03:00",
+                "2026-04-01T00:00:00-03:00",
+                "PERIODO_FECHAMENTO_DATAS_INVALIDAS",
+            ),
+            (
+                "2026-04-01T00:00:00-03:00",
+                "2026-04-10T00:00:00-03:00",
+                "PERIODO_FECHAMENTO_PERIODOS_CONCOMITANTES",
+            ),
+        )
+        for inicio, final, codigo in casos:
+            with self.subTest(codigo=codigo):
+                payload = self._payload_salvar()
+                payload["fechamentosBimestres"][0]["inicioDoFechamento"] = (
+                    inicio
+                )
+                payload["fechamentosBimestres"][0]["finalDoFechamento"] = final
+                if codigo.endswith("CONCOMITANTES"):
+                    payload["fechamentosBimestres"][1][
+                        "inicioDoFechamento"
+                    ] = "2026-04-05T00:00:00-03:00"
+
+                resposta = self.cliente.post(self.url, payload, format="json")
+
+                self.assertEqual(resposta.status_code, 400, resposta.data)
+                self.assertEqual(resposta.data["codigo"], codigo)
+                self.assertFalse(PeriodoFechamento.objects.exists())

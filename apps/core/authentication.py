@@ -173,3 +173,20 @@ class AutenticacaoBearer(BaseAuthentication):
     def authenticate_header(self, request: Request) -> str:
         """Retorna o tipo de autenticação."""
         return "Bearer"
+
+
+class AutenticacaoApiKeyEBearer(BaseAuthentication):
+    """Exige a chave do serviço e o token do usuário na mesma requisição."""
+
+    def authenticate(self, request: Request) -> tuple[UsuarioSGP, None]:
+        """Valida primeiro a API Key e depois identifica o usuário."""
+        if AutenticacaoApiKey().authenticate(request) is None:
+            raise exceptions.AuthenticationFailed("API Key não informada.")
+        usuario = AutenticacaoBearer().authenticate(request)
+        if usuario is None:
+            raise exceptions.AuthenticationFailed("Token não informado.")
+        return usuario
+
+    def authenticate_header(self, request: Request) -> str:
+        """Informa os dois mecanismos esperados pela rota."""
+        return f"{settings.API_KEY_HEADER}, Bearer"

@@ -1,17 +1,22 @@
 """Testes do serviço do app fechamento."""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from unittest.mock import MagicMock
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.test import SimpleTestCase
 
-from apps.core.constants import ModalidadeTipoCalendario
+from apps.core.constants import Aplicacao, ModalidadeTipoCalendario
 from apps.core.excecoes import ErroDominio
 from apps.fechamento.constants import Abrangencia
-from apps.fechamento.services import ServicoReabertura
+from apps.fechamento.erros import PeriodoFechamentoError
+from apps.fechamento.services import (
+    ServicoPeriodoFechamento,
+    ServicoReabertura,
+)
+from apps.fechamento.tests.base_periodos import PeriodoFechamentoApiBase
 
 CALENDARIO = UUID("00000000-0000-0000-0000-000000000001")
 REABERTURA = UUID("00000000-0000-0000-0000-000000000002")
@@ -174,3 +179,205 @@ class ObterTest(ServicoReaberturaBase):
             self.servico.obter(REABERTURA)
 
         self.assertEqual(erro.exception.codigo, "REABERTURA_NAO_ENCONTRADA")
+
+
+class ConsultaInternaPeriodoFechamentoTest(SimpleTestCase):
+    """Valida o contrato usado por outras regras do microserviço."""
+
+    def setUp(self) -> None:
+        """Prepara calendário, períodos e repositório substituído."""
+        self.repositorio = MagicMock()
+        self.calendario_uuid = uuid4()
+        self.periodos_uuid = [uuid4(), uuid4()]
+        self.datas = (
+            datetime(2026, 2, 1),
+            datetime(2026, 4, 30),
+            datetime(2026, 7, 1),
+            datetime(2026, 9, 30),
+        )
+        self.repositorio.obter_calendario.return_value = {
+            "id": 100,
+            "codigo_uuid": self.calendario_uuid,
+            "periodo": 2,
+        }
+        self.repositorio.listar_periodos.return_value = [
+            {
+                "id": 12,
+                "codigo_uuid": self.periodos_uuid[1],
+                "bimestre": 2,
+                "periodo_inicio": self.datas[2],
+                "periodo_fim": self.datas[3],
+            },
+            {
+                "id": 11,
+                "codigo_uuid": self.periodos_uuid[0],
+                "bimestre": 1,
+                "periodo_inicio": self.datas[0],
+                "periodo_fim": self.datas[1],
+            },
+        ]
+        self.repositorio.obter_mais_recente.return_value = None
+        self.servico = ServicoPeriodoFechamento(repositorio=self.repositorio)
+
+    def test_sem_registro_usa_periodos_escolares(self) -> None:
+        """Reproduz o fallback do legado e ordena os bimestres."""
+        consulta = self.servico.obter_por_tipo_calendario_sme(
+            self.calendario_uuid
+        )
+
+        self.assertEqual(consulta["id"], 0)
+        self.assertIsNone(consulta["codigo_uuid"])
+        self.assertFalse(consulta["eh_registro_existente"])
+        self.assertEqual(consulta["aplicacao"], Aplicacao.SGP)
+        self.assertEqual(
+            [item["bimestre"] for item in consulta["bimestres"]],
+            [1, 2],
+        )
+        self.assertEqual(
+            consulta["bimestres"][0]["inicio_fechamento"],
+            self.datas[0],
+        )
+        self.assertEqual(
+            consulta["bimestres"][0]["final_fechamento"],
+            self.datas[1],
+        )
+        self.repositorio.obter_mais_recente.assert_called_once_with(
+            100, Aplicacao.SGP
+        )
+
+    def test_com_registro_devolve_datas_do_fechamento(self) -> None:
+        """Não limita as datas internas ao período escolar."""
+        fechamento_uuid = uuid4()
+        bimestre_uuid = uuid4()
+        inicio = datetime(2026, 1, 5)
+        final = datetime(2026, 1, 10)
+        self.repositorio.obter_mais_recente.return_value = {
+            "id": 50,
+            "codigo_uuid": fechamento_uuid,
+            "dre_id": None,
+            "ue_id": None,
+            "bimestres": [
+                {
+                    "id": 70,
+                    "codigo_uuid": bimestre_uuid,
+                    "periodo_escolar_id": 11,
+                    "inicio_fechamento": inicio,
+                    "final_fechamento": final,
+                }
+            ],
+        }
+
+        consulta = self.servico.obter_por_tipo_calendario_sme(
+            self.calendario_uuid,
+            Aplicacao.SONDAGEM_APLICACAO,
+        )
+
+        self.assertTrue(consulta["eh_registro_existente"])
+        self.assertEqual(consulta["id"], 50)
+        self.assertEqual(consulta["codigo_uuid"], fechamento_uuid)
+        primeiro = consulta["bimestres"][0]
+        self.assertEqual(primeiro["codigo_uuid"], bimestre_uuid)
+        self.assertEqual(primeiro["inicio_fechamento"], inicio)
+        self.assertEqual(primeiro["final_fechamento"], final)
+        self.assertEqual(
+            consulta["bimestres"][1]["inicio_fechamento"], self.datas[2]
+        )
+        self.repositorio.obter_mais_recente.assert_called_once_with(
+            100, Aplicacao.SONDAGEM_APLICACAO
+        )
+
+    def test_aplicacao_nula_ou_zero_equivale_a_sgp(self) -> None:
+        """Mantém a normalização usada pelo endpoint e pelo legado."""
+        for aplicacao in (None, 0, "null", ""):
+            with self.subTest(aplicacao=aplicacao):
+                self.repositorio.reset_mock()
+
+                consulta = self.servico.obter_por_tipo_calendario_sme(
+                    self.calendario_uuid,
+                    aplicacao,
+                )
+
+                self.assertEqual(consulta["aplicacao"], Aplicacao.SGP)
+                self.repositorio.obter_mais_recente.assert_called_once_with(
+                    100, Aplicacao.SGP
+                )
+
+    def test_calendario_ou_periodos_ausentes_geram_erro(self) -> None:
+        """Usa os mesmos erros de domínio da consulta HTTP."""
+        self.repositorio.obter_calendario.side_effect = ObjectDoesNotExist
+        with self.assertRaises(PeriodoFechamentoError) as calendario:
+            self.servico.obter_por_tipo_calendario_sme(self.calendario_uuid)
+        self.assertEqual(
+            calendario.exception.codigo,
+            "PERIODO_FECHAMENTO_CALENDARIO_NAO_ENCONTRADO",
+        )
+
+        self.repositorio.obter_calendario.side_effect = None
+        self.repositorio.listar_periodos.return_value = []
+        with self.assertRaises(PeriodoFechamentoError) as periodos:
+            self.servico.obter_por_tipo_calendario_sme(self.calendario_uuid)
+        self.assertEqual(
+            periodos.exception.codigo,
+            "PERIODO_FECHAMENTO_PERIODOS_NAO_ENCONTRADOS",
+        )
+
+    def test_rejeita_quantidade_incompativel_com_o_calendario(self) -> None:
+        """Não expõe um calendário anual incompleto."""
+        self.repositorio.obter_calendario.return_value["periodo"] = 1
+
+        with self.assertRaises(PeriodoFechamentoError) as erro:
+            self.servico.obter_por_tipo_calendario_sme(self.calendario_uuid)
+
+        self.assertEqual(
+            erro.exception.codigo,
+            "PERIODO_FECHAMENTO_PERIODOS_INCONSISTENTES",
+        )
+
+    def test_normalizacao_rejeita_booleano_e_texto(self) -> None:
+        """Valores que não representam uma aplicação são recusados."""
+        for aplicacao in (True, "invalida"):
+            with (
+                self.subTest(aplicacao=aplicacao),
+                self.assertRaises(PeriodoFechamentoError),
+            ):
+                self.servico.normalizar_aplicacao(aplicacao)
+
+    def test_data_aceita_date_sem_conversao(self) -> None:
+        """Uma data já normalizada é mantida ao criar o evento."""
+        valor = date(2026, 2, 1)
+
+        self.assertIs(self.servico._data(valor), valor)
+
+
+class ConsultaInternaPeriodoFechamentoIntegracaoTest(PeriodoFechamentoApiBase):
+    """Confere o contrato interno sobre os models reais."""
+
+    def test_fallback_e_fechamento_persistido(self) -> None:
+        """Distingue datas escolares de um fechamento cadastrado."""
+        servico = ServicoPeriodoFechamento()
+
+        inicial = servico.obter_por_tipo_calendario_sme(
+            self.calendario.codigo_uuid
+        )
+        self.assertFalse(inicial["eh_registro_existente"])
+        self.assertEqual(inicial["bimestres"][0]["bimestre"], 1)
+        self.assertEqual(inicial["bimestres"][0]["inicio_fechamento"].month, 2)
+
+        fechamento = self._criar_fechamento(
+            Aplicacao.SGP,
+            inicio="2026-01-05T00:00:00Z",
+            final="2026-01-10T00:00:00Z",
+        )
+        persistido = servico.obter_por_tipo_calendario_sme(
+            self.calendario.codigo_uuid
+        )
+
+        self.assertTrue(persistido["eh_registro_existente"])
+        self.assertEqual(persistido["id"], fechamento.id)
+        self.assertEqual(
+            persistido["bimestres"][0]["inicio_fechamento"].month, 1
+        )
+        self.assertEqual(
+            persistido["bimestres"][0]["periodo_escolar_uuid"],
+            self.periodos[0].codigo_uuid,
+        )

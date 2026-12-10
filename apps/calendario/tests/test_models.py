@@ -7,7 +7,11 @@ from django.db import models
 from django.db.models.functions import Now
 from django.test import SimpleTestCase
 
-from apps.calendario.models import Modalidade, TipoCalendario
+from apps.calendario.models import (
+    Modalidade,
+    PeriodoFechamento,
+    TipoCalendario,
+)
 from apps.core.models import ModeloBase
 
 
@@ -159,3 +163,21 @@ class TestTipoCalendario(SimpleTestCase):
         self.assertTrue(campo.unique)
         self.assertTrue(callable(campo.default))
         self.assertIsInstance(campo.db_default, RandomUUID)
+
+
+class TestPeriodoFechamento(SimpleTestCase):
+    """Valida o mapeamento do período de fechamento."""
+
+    def test_aplicacao_restringe_valores_ao_enum_legado(self) -> None:
+        """Expõe os códigos e descrições definidos pelo SGP legado."""
+        campo = PeriodoFechamento._meta.get_field("aplicacao")
+
+        self.assertIsInstance(campo, models.IntegerField)
+        self.assertEqual(
+            campo.choices,
+            [
+                (1, "SGP"),
+                (2, "Sondagem Aplicação"),
+                (3, "Sondagem Digitação"),
+            ],
+        )

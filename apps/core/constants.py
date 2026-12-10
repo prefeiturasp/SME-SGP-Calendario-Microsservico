@@ -23,6 +23,14 @@ class ModalidadeTipoCalendario(IntEnum):
     CELP = 4
 
 
+class Aplicacao(IntEnum):
+    """Aplicação de origem do período de fechamento, como no legado."""
+
+    SGP = 1
+    SONDAGEM_APLICACAO = 2
+    SONDAGEM_DIGITACAO = 3
+
+
 class EventoLetivo(IntEnum):
     """Valores de ``letivo`` do evento e do tipo de evento."""
 

@@ -9,12 +9,15 @@ from datetime import date
 from typing import Any, NotRequired, TypedDict, cast
 from uuid import UUID
 
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q, QuerySet
 from django.db.models.functions import Lower, Trim
+from django.utils import timezone
 
 from apps.calendario.models import Dre, Ue
+from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import CodigoTipoEvento
+from apps.core.models import AcaoOutbox
 from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento, EventoFechamento, EventoTipo
 
@@ -120,6 +123,24 @@ class RepositorioTipoEvento(RepositorioBase[EventoTipo]):
             ativo=True,
             excluido=False,
         )
+        return cast(dict[str, object], registro)
+
+    def obter_ativo_por_codigo(
+        self, codigo: CodigoTipoEvento
+    ) -> dict[str, object]:
+        """Obtém um tipo de evento ativo pelo código de negócio."""
+        registro = (
+            self.gerenciador.filter(
+                codigo=codigo,
+                ativo=True,
+                excluido=False,
+            )
+            .order_by("id")
+            .values()
+            .first()
+        )
+        if registro is None:
+            raise EventoTipo.DoesNotExist
         return cast(dict[str, object], registro)
 
     def _registros_enriquecidos(self) -> models.QuerySet[EventoTipo]:
@@ -239,6 +260,35 @@ class RepositorioEvento(RepositorioBase[Evento]):
             excluido=False,
         ).exists()
 
+    def atualizar_incluindo_excluido(
+        self,
+        identificador: int,
+        dados: Mapping[str, object],
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> dict[str, object]:
+        """Atualiza e, quando necessário, reativa um evento de fechamento."""
+        with transaction.atomic():
+            instancia = self.gerenciador.select_for_update().get(
+                pk=identificador
+            )
+            for campo, valor in dados.items():
+                setattr(instancia, campo, valor)
+            instancia.marcar_alteracao(usuario)
+            instancia.save(
+                update_fields=[
+                    *dados,
+                    "alterado_em",
+                    "alterado_por",
+                    "alterado_rf",
+                ]
+            )
+            self.repositorio_outbox.inserir_registro(
+                instancia,
+                AcaoOutbox.ALTERAR,
+            )
+            registro = self._obter_dados(instancia.pk)
+        return registro
+
     def listar_filtrado(
         self,
         filtro: Mapping[str, Any],
@@ -319,7 +369,20 @@ class RepositorioEvento(RepositorioBase[Evento]):
             .order_by("fechamento__periodo_escolar__bimestre")
             .values_list("fechamento__periodo_escolar__bimestre", flat=True)
         )
-        return {**evento, "bimestre": list(bimestres)}
+        return {
+            **evento,
+            "bimestre": list(bimestres),
+            "originado_por_fechamento": self.originado_por_fechamento(
+                cast(int, evento["id"])
+            ),
+        }
+
+    def originado_por_fechamento(self, evento_id: int) -> bool:
+        """Indica se o evento foi gerado pelo cadastro de fechamento."""
+        return EventoFechamento.objects.filter(
+            evento_id=evento_id,
+            excluido=False,
+        ).exists()
 
     def listar_por_uuids(
         self, codigos_uuid: Sequence[UUID]
@@ -452,3 +515,71 @@ class RepositorioEvento(RepositorioBase[Evento]):
             "dre"
         ].get(item["dre_id"])
         return item
+
+
+class RepositorioEventoFechamento(RepositorioBase[EventoFechamento]):
+    """Persiste a origem dos eventos criados pelo fechamento bimestral."""
+
+    def __init__(self) -> None:
+        """Configura o model do vínculo evento-fechamento."""
+        super().__init__(EventoFechamento)
+
+    def obter_por_fechamento(
+        self,
+        fechamento_id: int,
+        *,
+        bloquear: bool = False,
+    ) -> dict[str, object] | None:
+        """Obtém o vínculo mais recente, preferindo o registro ativo."""
+        registros = self.gerenciador.filter(fechamento_id=fechamento_id)
+        if bloquear:
+            registros = registros.select_for_update()
+        registro = (
+            registros.order_by("excluido", "-id")
+            .values("id", "evento_id", "fechamento_id", "excluido")
+            .first()
+        )
+        return cast(dict[str, object] | None, registro)
+
+    def garantir_vinculo(
+        self,
+        evento_id: int,
+        fechamento_id: int,
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> dict[str, object]:
+        """Cria o vínculo ou reativa o registro já associado ao bimestre."""
+        existente = self.obter_por_fechamento(
+            fechamento_id,
+            bloquear=True,
+        )
+        if existente is None:
+            return self.inserir(
+                {
+                    "evento_id": evento_id,
+                    "fechamento_id": fechamento_id,
+                },
+                usuario,
+            )
+        if not existente["excluido"] and existente["evento_id"] == evento_id:
+            return existente
+
+        instancia = self.gerenciador.get(pk=existente["id"])
+        instancia.evento_id = evento_id
+        instancia.excluido = False
+        instancia.alterado_em = timezone.now()
+        instancia.alterado_por = usuario.nome
+        instancia.alterado_rf = usuario.rf
+        instancia.save(
+            update_fields=[
+                "evento_id",
+                "excluido",
+                "alterado_em",
+                "alterado_por",
+                "alterado_rf",
+            ]
+        )
+        self.repositorio_outbox.inserir_registro(
+            instancia,
+            AcaoOutbox.ALTERAR,
+        )
+        return self._obter_dados(instancia.pk)

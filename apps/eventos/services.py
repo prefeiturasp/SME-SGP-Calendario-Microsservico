@@ -310,7 +310,15 @@ class ServicoEvento:
         tipo = self._buscar_tipo(atual.get("tipo_evento_id"))
         somente_leitura = bool(tipo and tipo.get("somente_leitura"))
         em_aprovacao = atual.get("status") == StatusEvento.AGUARDANDO_APROVACAO
-        return not (somente_leitura or em_aprovacao)
+        originado_por_fechamento = bool(
+            atual.get("originado_por_fechamento")
+            or self._repositorio.originado_por_fechamento(
+                cast(int, atual["id"])
+            )
+        )
+        return not (
+            somente_leitura or em_aprovacao or originado_por_fechamento
+        )
 
     def _alterar_serie(
         self,

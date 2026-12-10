@@ -115,6 +115,7 @@ class ServicoEventoTestCase(TestCase):
         self.repositorio_tipo = MagicMock()
         self.repositorio_tipo.obter_por_id.return_value = _tipo()
         self.repositorio.inserir.return_value = {"id": 7}
+        self.repositorio.originado_por_fechamento.return_value = False
         self.servico = ServicoEvento(self.repositorio, self.repositorio_tipo)
         self.calendario = _calendario()
         self.montar = self._substituir("montar_calendario")
@@ -794,6 +795,23 @@ class AlterarTest(ServicoEventoTestCase):
         }
         self.repositorio_tipo.obter_por_id.return_value = _tipo(
             somente_leitura=True
+        )
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO
+        )
+        self.repositorio.atualizar.assert_not_called()
+
+    def test_evento_originado_no_fechamento_nao_pode_ser_alterado(
+        self,
+    ) -> None:
+        """O vínculo do fechamento bloqueia até um tipo editável."""
+        self.repositorio.originado_por_fechamento.return_value = True
+        self.repositorio_tipo.obter_por_id.return_value = _tipo(
+            somente_leitura=False
         )
 
         with self.assertRaises(ErroDominio) as ctx:
