@@ -144,6 +144,11 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
+LANGUAGE_CODE = "pt-br"
+TIME_ZONE = "America/Sao_Paulo"
+USE_I18N = True
+USE_TZ = True
+
 # Banco de dados.
 _DB_POOL_SIZE = int(os.environ.get("DB_POOL_SIZE", "5"))
 _POOL_OPTIONS: dict[str, Any] = {
@@ -179,7 +184,8 @@ def _url_para_bd(url: str, search_path: str = "") -> dict[str, Any]:
         "PASSWORD": urllib.parse.unquote(partes.password or ""),
         "HOST": partes.hostname or "",
         "PORT": str(partes.port or ""),
-        "OPTIONS": {"options": "-c search_path=calendario,public"},
+        "OPTIONS": {"options": "-c search_path=public"},
+        "TIME_ZONE": TIME_ZONE,
         "POOL_OPTIONS": _POOL_OPTIONS,
     }
     if search_path:
@@ -201,11 +207,6 @@ else:
             os.environ.get("BANCO_SCHEMA", "public"),
         ),
     }
-
-LANGUAGE_CODE = "pt-br"
-TIME_ZONE = "America/Sao_Paulo"
-USE_I18N = True
-USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
