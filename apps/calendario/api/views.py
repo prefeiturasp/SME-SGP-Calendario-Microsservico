@@ -392,6 +392,7 @@ class TiposCalendarioView(ViewAutenticadaComPermissao):
     @exige_permissao(
         Permissao.TIPO_CALENDARIO_ESCOLAR_CONSULTA,
         Permissao.EVENTO_CONSULTA,
+        Permissao.PERIODO_ESCOLAR_CONSULTA,
     )
     def get(self, request: Request) -> Response:
         """Valida a paginação e devolve a página pedida.

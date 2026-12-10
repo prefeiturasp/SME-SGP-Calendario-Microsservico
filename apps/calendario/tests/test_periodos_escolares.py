@@ -478,7 +478,7 @@ class PeriodosApiTest(PeriodosBase):
         self.assertFalse(PeriodoEscolar.objects.exists())
 
     def test_permissoes_de_consulta_e_escrita(self) -> None:
-        """Exige consulta na leitura e inclusão ou alteração na escrita."""
+        """Exige permissões distintas para consultar, incluir e alterar."""
         self._usar_token(roles=["68"])
         self.assertEqual(self.cliente.get(self.url).status_code, 200)
         self.assertEqual(
@@ -493,9 +493,18 @@ class PeriodosApiTest(PeriodosBase):
         self.assertEqual(self.cliente.get(self.url).status_code, 403)
         self.assertEqual(
             self.cliente.post(self.url, payload(), format="json").status_code,
-            201,
+            403,
         )
         self._usar_token(roles=["69"])
+        self.assertEqual(
+            self.cliente.post(self.url, payload(), format="json").status_code,
+            201,
+        )
+        self.assertEqual(
+            self.cliente.put(self.url, payload(), format="json").status_code,
+            403,
+        )
+        self._usar_token(roles=["71"])
         self.assertEqual(
             self.cliente.put(self.url, payload(), format="json").status_code,
             200,
