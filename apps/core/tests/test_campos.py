@@ -2,9 +2,10 @@
 
 from datetime import date, datetime
 
+from django.db import connection
 from django.test import SimpleTestCase
 
-from apps.core.campos import DataSemHora, InteiroEmTexto
+from apps.core.campos import DataSemHora, InteiroEmTexto, ListaInteiros
 
 
 class DataSemHoraTest(SimpleTestCase):
@@ -53,4 +54,30 @@ class InteiroEmTextoTest(SimpleTestCase):
         """Normaliza valores vindos de formulário ou fixture."""
         self.assertEqual(self.campo.to_python("1"), 1)
         self.assertEqual(self.campo.to_python(2), 2)
+        self.assertIsNone(self.campo.to_python(None))
+
+
+class ListaInteirosTest(SimpleTestCase):
+    """Confere o array PostgreSQL adaptado ao SQLite dos testes."""
+
+    def setUp(self) -> None:
+        """Cria o campo usado nos testes."""
+        self.campo = ListaInteiros()
+
+    def test_usa_texto_e_json_no_sqlite(self) -> None:
+        """Representa a coluna e os valores no banco de testes."""
+        self.assertEqual(self.campo.db_type(connection), "text")
+        self.assertEqual(
+            self.campo.get_db_prep_value([1, 3], connection),
+            "[1, 3]",
+        )
+        self.assertEqual(
+            self.campo.from_db_value("[1, 3]", None, connection),
+            [1, 3],
+        )
+
+    def test_normaliza_json_lista_e_nulo(self) -> None:
+        """Converte as representações aceitas para listas de inteiros."""
+        self.assertEqual(self.campo.to_python('["1", 3]'), [1, 3])
+        self.assertEqual(self.campo.to_python([1, 3]), [1, 3])
         self.assertIsNone(self.campo.to_python(None))

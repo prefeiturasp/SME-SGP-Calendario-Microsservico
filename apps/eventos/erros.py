@@ -22,6 +22,8 @@ class CodigoErroEvento(StrEnum):
     EVENTO_NAO_PODE_SER_ALTERADO = "EVENTO_NAO_PODE_SER_ALTERADO"
     RECORRENCIA_INVALIDA = "RECORRENCIA_INVALIDA"
     RECORRENCIA_EXCEDE_LIMITE = "RECORRENCIA_EXCEDE_LIMITE"
+    CALENDARIO_NAO_ENCONTRADO = "CALENDARIO_NAO_ENCONTRADO"
+    FERIADO_NAO_ENCONTRADO = "FERIADO_NAO_ENCONTRADO"
 
 
 MENSAGENS_ERRO_EVENTO = {
@@ -56,13 +58,20 @@ MENSAGENS_ERRO_EVENTO = {
         "Confirme a data para manter o evento."
     ),
     CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO: (
-        "Não é possível alterar um evento em aprovação ou somente leitura."
+        "Não é possível alterar um evento em aprovação, somente leitura ou "
+        "de feriado fixo."
     ),
     CodigoErroEvento.RECORRENCIA_INVALIDA: (
         "A recorrência informada é inválida."
     ),
     CodigoErroEvento.RECORRENCIA_EXCEDE_LIMITE: (
         "A recorrência gera mais eventos do que o permitido."
+    ),
+    CodigoErroEvento.CALENDARIO_NAO_ENCONTRADO: (
+        "O tipo de calendário informado não existe."
+    ),
+    CodigoErroEvento.FERIADO_NAO_ENCONTRADO: (
+        "O feriado informado não existe."
     ),
 }
 

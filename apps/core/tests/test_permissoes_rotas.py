@@ -27,7 +27,7 @@ class MatrizPermissoesTest(SimpleTestCase):
     def test_operacoes_seguem_a_matriz(self) -> None:
         """Compara as permissões declaradas com os IDs."""
         operacoes = (
-            (calendario.TiposCalendarioView.get, {"64", "88"}),
+            (calendario.TiposCalendarioView.get, {"64", "68", "88"}),
             (calendario.TiposCalendarioView.post, {"65"}),
             (calendario.TipoCalendarioDetalheView.get, {"64", "88"}),
             (calendario.TipoCalendarioDetalheView.put, {"67"}),
@@ -39,8 +39,8 @@ class MatrizPermissoesTest(SimpleTestCase):
             (calendario.FeriadoCalendarioDetalheView.delete, {"82"}),
             (calendario.FeriadoCalendarioExcluirView.delete, {"82"}),
             (bimestres.BimestresView.get, {"68"}),
-            (bimestres.BimestresView.post, {"69", "71"}),
-            (bimestres.BimestresView.put, {"69", "71"}),
+            (bimestres.BimestresView.post, {"69"}),
+            (bimestres.BimestresView.put, {"71"}),
             (eventos.EventoListaView.get, {"88"}),
             (eventos.EventoListaView.post, {"89"}),
             (eventos.EventoListaView.delete, {"90"}),
@@ -95,6 +95,25 @@ class TestPermissoesRotas(SimpleTestCase):
                 url = reverse(nome)
                 self.assertEqual(cliente.get(url).status_code, 200)
                 self.assertEqual(cliente.head(url).status_code, 200)
+
+    def test_periodos_escolares_podem_listar_calendarios(self) -> None:
+        """Permite selecionar calendários apenas com a permissão 68."""
+        cliente = APIClient()
+        token = gerar_token(roles=["68"])
+        cliente.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        with patch(
+            "apps.calendario.api.views.ServicoTipoCalendario"
+        ) as servico:
+            servico.return_value.listar.return_value = {
+                "itens": [],
+                "tamanho_pagina": 10,
+                "total_itens": 0,
+                "pagina_atual": 0,
+            }
+            self.assertEqual(
+                cliente.get(reverse("tipo-calendario-lista")).status_code,
+                200,
+            )
 
     def test_tipo_calendario_exige_bearer_e_permissao(self) -> None:
         """Exige permissão em GET e HEAD e permite OPTIONS autenticado."""

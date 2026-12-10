@@ -181,18 +181,24 @@ class TipoCalendarioDetalheSerializerTest(SimpleTestCase):
 class ModalidadeItemSerializerTest(SimpleTestCase):
     """Testes do ``ModalidadeItemSerializer``."""
 
-    def test_devolve_descricao_e_codigo(self) -> None:
-        """Devolve só a descrição e o código, sem o id."""
+    def test_devolve_configuracao_da_modalidade(self) -> None:
+        """Devolve a identificação e as configurações da modalidade."""
         dados = ModalidadeItemSerializer(
             {
                 "id": 2,
                 "descricao": "EJA",
                 "codigo_uuid": UUID(CODIGO_MODALIDADE),
+                "exigir_semestre": True,
             }
         ).data
 
         self.assertEqual(
-            dados, {"descricao": "EJA", "codigo_uuid": CODIGO_MODALIDADE}
+            dados,
+            {
+                "descricao": "EJA",
+                "codigo_uuid": CODIGO_MODALIDADE,
+                "exigir_semestre": True,
+            },
         )
 
 

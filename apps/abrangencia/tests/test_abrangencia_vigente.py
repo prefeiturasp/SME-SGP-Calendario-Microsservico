@@ -108,6 +108,34 @@ class AbrangenciaDRETest(SimpleTestCase):
         self.assertFalse(sem_dres.pode_escrever(DRE, None))
 
 
+class AbrangenciaDREComUesTest(SimpleTestCase):
+    """Valida o nível DRE com DREs e com UEs da lista."""
+
+    def test_so_com_ues_acessa_a_dre_e_as_ues_da_lista(self) -> None:
+        """Acessa a DRE das UEs da lista e só essas UEs."""
+        usuario = AbrangenciaVigente(
+            TipoNivelAcesso.DRE, frozenset(), frozenset({(DRE, UE)})
+        )
+        exemplos = (
+            ((None, None), True, False),
+            ((DRE, None), True, True),
+            ((DRE, UE), True, True),
+            ((DRE, OUTRA_UE), False, False),
+            ((OUTRA_DRE, None), False, False),
+        )
+        for (dre, ue), ve, escreve in exemplos:
+            with self.subTest(dre=dre, ue=ue):
+                self.assertEqual(usuario.pode_ver(dre, ue), ve)
+                self.assertEqual(usuario.pode_escrever(dre, ue), escreve)
+
+    def test_dre_inteira_acessa_a_dre_e_qualquer_ue(self) -> None:
+        """Acessa a DRE inteira e qualquer UE dela."""
+        for dre, ue in ((DRE, None), (DRE, UE), (DRE, OUTRA_UE)):
+            with self.subTest(dre=dre, ue=ue):
+                self.assertTrue(USUARIO_DRE.pode_ver(dre, ue))
+                self.assertTrue(USUARIO_DRE.pode_escrever(dre, ue))
+
+
 class AbrangenciaSMETest(SimpleTestCase):
     """Confere o nível SME."""
 

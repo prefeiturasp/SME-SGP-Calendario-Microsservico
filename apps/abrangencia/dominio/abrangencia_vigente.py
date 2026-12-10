@@ -16,8 +16,9 @@ class AbrangenciaVigente:
 
     Attributes:
         nivel: Nível de acesso do perfil.
-        dres: Códigos das DREs do usuário de nível DRE.
-        ues: Pares (DRE, UE) do usuário de nível UE.
+        dres: Códigos das DREs vistas inteiras, em qualquer nível.
+        ues: (DRE, UE) das UEs vistas uma a uma, em qualquer
+            nível; a DRE do par pode estar também em `dres`.
     """
 
     nivel: TipoNivelAcesso
@@ -45,8 +46,13 @@ class AbrangenciaVigente:
         if dre is None:
             return False
         if self.nivel == TipoNivelAcesso.DRE:
-            return dre in self.dres
+            return dre in self.dres or self._acessa_pelas_ues(dre, ue)
         return ue is not None and (dre, ue) in self.ues
+
+    def _acessa_pelas_ues(self, dre: str, ue: str | None) -> bool:
+        if ue is None:
+            return any(dre_da_ue == dre for dre_da_ue, _ in self.ues)
+        return (dre, ue) in self.ues
 
     def conferir_visao(self, dre: str | None, ue: str | None) -> None:
         """Garante que o usuário vê o registro.

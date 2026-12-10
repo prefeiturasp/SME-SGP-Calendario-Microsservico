@@ -55,7 +55,6 @@ from apps.calendario.exceptions import (
 from apps.core.constants import Periodo, TipoFeriado
 
 PERIODOS_VALIDOS: Final = frozenset(periodo.value for periodo in Periodo)
-MODALIDADES_COM_SEMESTRE: Final = frozenset({"EJA", "CELP"})
 
 
 class DadosTipoCalendarioValidos(TypedDict):
@@ -271,13 +270,12 @@ class ValidadorTipoCalendario:
             periodo: Código da duração anual ou semestral.
 
         Raises:
-            TipoCalendarioError: Quando EJA ou CELP não são semestrais ou
-                outra modalidade não é anual.
+            TipoCalendarioError: Quando o período diverge da configuração
+                da modalidade.
         """
-        descricao = str(modalidade.get("descricao") or "").strip().upper()
         periodo_esperado = (
             Periodo.SEMESTRAL
-            if descricao in MODALIDADES_COM_SEMESTRE
+            if modalidade.get("exigir_semestre") is True
             else Periodo.ANUAL
         )
         if periodo != periodo_esperado:
@@ -298,11 +296,10 @@ class ValidadorTipoCalendario:
             semestre: Semestre recebido, quando aplicável.
 
         Raises:
-            TipoCalendarioError: Quando o semestre está ausente para EJA ou
-                CELP, ou foi informado para outra modalidade.
+            TipoCalendarioError: Quando o semestre diverge da configuração
+                da modalidade.
         """
-        descricao = str(modalidade.get("descricao") or "").strip().upper()
-        exige_semestre = descricao in MODALIDADES_COM_SEMESTRE
+        exige_semestre = modalidade.get("exigir_semestre") is True
         if exige_semestre and semestre is None:
             raise TipoCalendarioError(
                 CODIGO_SEMESTRE_OBRIGATORIO,
