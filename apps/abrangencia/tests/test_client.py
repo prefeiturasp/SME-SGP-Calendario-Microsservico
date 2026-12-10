@@ -17,7 +17,7 @@ from apps.abrangencia.constants import CODIGO_ABRANGENCIA_INDISPONIVEL
 from apps.core.cliente_http import ClienteServico, fechar_clientes
 from apps.core.excecoes import ErroDominio
 
-URL_BASE = "http://abrangencia.teste/api/abrangencia"
+URL_BASE = "https://abrangencia.teste/api/abrangencia"
 CHAVE = "chave-de-teste"
 APIS_EXTERNAS = {"abrangencia": {"URL": URL_BASE, "API_KEY": CHAVE}}
 PERFIL = UUID("40e1e074-37d6-e911-abd6-f81654fe895d")

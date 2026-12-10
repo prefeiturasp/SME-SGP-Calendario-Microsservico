@@ -20,7 +20,7 @@ from apps.core.excecoes import ErroDominio
 
 LOGIN = "1234567"
 PERFIL = UUID("40e1e074-37d6-e911-abd6-f81654fe895d")
-PEDIDO = httpx.Request("GET", "http://abrangencia.teste/usuarios")
+PEDIDO = httpx.Request("GET", "https://abrangencia.teste/usuarios")
 SEM_CORPO = object()
 
 
