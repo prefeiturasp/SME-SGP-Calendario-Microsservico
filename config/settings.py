@@ -53,6 +53,13 @@ BEARER_TOKEN_ALGORITHMS = [
     if algoritmo.strip()
 ]
 
+APIS_EXTERNAS = {
+    "abrangencia": {
+        "URL": os.environ.get("ABRANGENCIA_API_URL", ""),
+        "API_KEY": os.environ.get("ABRANGENCIA_API_KEY", ""),
+    },
+}
+
 RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
 RABBITMQ_EXCHANGE = os.environ.get(
     "RABBITMQ_EXCHANGE", "sme.sgp.calendario.integracao"
@@ -111,6 +118,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "sme_sidecar_sdk.integrations.django.ObservabilityMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "apps.core.middleware.VerificarProtecaoDaApiMiddleware",

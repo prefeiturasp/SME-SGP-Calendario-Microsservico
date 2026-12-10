@@ -1,6 +1,7 @@
 """Configuração do app core."""
 
 from django.apps import AppConfig
+from sme_sidecar_sdk import runtime
 
 
 class CoreConfig(AppConfig):
@@ -11,5 +12,6 @@ class CoreConfig(AppConfig):
     verbose_name = "Core"
 
     def ready(self) -> None:
-        """Registra a extensão que documenta a autenticação no schema."""
+        """Inicializa o SDK Sidecar e registra a autenticação no schema."""
+        runtime.configure()
         from apps.core import middleware, schema  # noqa: F401
