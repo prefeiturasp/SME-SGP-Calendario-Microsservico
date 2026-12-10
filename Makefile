@@ -1,4 +1,7 @@
 COMPOSE = docker compose -f docker-compose-dev.yml
+ifneq ($(wildcard docker-compose-sdk-local.yml),)
+COMPOSE += -f docker-compose-sdk-local.yml
+endif
 RUN = $(COMPOSE) run --rm calendario
 
 .PHONY: help run build stop test lint coverage schema docs migrate \

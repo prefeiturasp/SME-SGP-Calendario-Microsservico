@@ -44,6 +44,30 @@ cp .env.example .env
 | `DB_POOL_SIZE` | Tamanho do pool de conexões. |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Banco do container de desenvolvimento. |
 | `PORT_WEB`, `PORT_DEBUGPY` | Portas expostas no host em desenvolvimento. |
+| `ABRANGENCIA_API_URL` | URL base do MS-Abrangência, já com `/api/abrangencia`. |
+| `ABRANGENCIA_API_KEY` | Chave enviada ao MS-Abrangência no header `X-API-Key`. |
+
+As variáveis `SME_*` configuram o SDK Sidecar, que cuida de logs, traces,
+timeout, retry e circuit breaker. O SDK lê os valores do ambiente e do
+`.env`.
+
+| Variável | Exemplo | Descrição |
+|----------|---------|-----------|
+| `SME_SERVICE_NAME` | `sme-sgp-calendario-ms` | Nome do serviço nos logs e traces. |
+| `SME_SERVICE_VERSION` | `0.1.0` | Versão do serviço nos logs e traces. |
+| `SME_ENVIRONMENT` | `local` | Ambiente: `local`, `dev`, `hom` ou `prod`. |
+| `SME_TIMEOUT_SECONDS` | `10` | Timeout das chamadas a outros serviços. |
+| `SME_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` ou `CRITICAL`. |
+| `SME_LOG_FORMAT` | `json` | `json` ou `console`. |
+| `SME_RETRY_ATTEMPTS` | `3` | Tentativas em erro de rede ou timeout. |
+| `SME_CIRCUIT_BREAKER_FAIL_MAX` | `5` | Falhas seguidas que abrem o circuito. |
+| `SME_CIRCUIT_BREAKER_RESET_TIMEOUT` | `30` | Segundos com o circuito aberto. |
+| `SME_OTEL_ENABLED` | `false` | Liga o tracing. |
+| `SME_OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4317` | Collector OTLP. |
+| `SME_OTEL_EXPORTER_OTLP_HEADERS` | vazio | Autenticação do exporter, ex.: `Authorization=Bearer%20token`. |
+| `SME_OTEL_EXPORTER_OTLP_INSECURE` | `true` | Sem TLS só no collector local; `false` fora do local. |
+| `SME_BROKER_URL` | `amqp://usuario:senha@rabbitmq:5672/%2Fdev` | Broker da fila de logs. |
+| `SME_LOG_QUEUE` | vazio | Fila de logs; vazio desliga o envio. |
 
 No `docker-compose-dev.yml`, o host do banco é `banco` e a porta é `5432`.
 O `.env` nunca é commitado.
