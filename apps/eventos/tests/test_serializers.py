@@ -19,6 +19,9 @@ from apps.eventos.serializers import (
     FiltroEventoSerializer,
 )
 
+CODIGO_CALENDARIO = UUID("00000000-0000-4000-8000-000000000011")
+CODIGO_FERIADO = UUID("00000000-0000-4000-8000-000000000021")
+
 
 class FiltroEventoSerializerTest(SimpleTestCase):
     """Confere a validação dos filtros da lista."""
@@ -30,7 +33,7 @@ class FiltroEventoSerializerTest(SimpleTestCase):
 
     def test_so_o_calendario_e_obrigatorio(self) -> None:
         """Sem calendário é erro; só com ele valem os padrões."""
-        self.assertEqual(set(self._validar().errors), {"tipo_calendario_id"})
+        self.assertEqual(set(self._validar().errors), {"tipo_calendario_uuid"})
 
         serializer = self._validar(tipo_calendario_id="3")
 
@@ -123,8 +126,56 @@ class EventoEntradaSerializerTest(SimpleTestCase):
         self.assertFalse(serializer.is_valid())
         self.assertEqual(
             set(serializer.errors),
-            {"tipo_calendario_id", "tipo_evento_id", "nome", "data_inicio"},
+            {"tipo_evento_id", "nome", "data_inicio"},
         )
+
+    def test_calendario_obrigatorio_pela_chave_ou_pelo_codigo(self) -> None:
+        """Sem chave e sem código UUID, o calendário é cobrado."""
+        dados = self._dados()
+        del dados["tipo_calendario_id"]
+
+        sem_calendario = EventoEntradaSerializer(data=dados)
+        pelo_codigo = EventoEntradaSerializer(
+            data={**dados, "tipo_calendario_uuid": str(CODIGO_CALENDARIO)}
+        )
+
+        self.assertFalse(sem_calendario.is_valid())
+        self.assertEqual(set(sem_calendario.errors), {"tipo_calendario_uuid"})
+        self.assertTrue(pelo_codigo.is_valid(), pelo_codigo.errors)
+        self.assertEqual(
+            pelo_codigo.validated_data["tipo_calendario_uuid"],
+            CODIGO_CALENDARIO,
+        )
+
+    def test_feriado_pelo_codigo_uuid(self) -> None:
+        """O feriado pode vir pelo código UUID."""
+        serializer = EventoEntradaSerializer(
+            data=self._dados(feriado_uuid=str(CODIGO_FERIADO))
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(
+            serializer.validated_data["feriado_uuid"], CODIGO_FERIADO
+        )
+
+    def test_copia_pelo_codigo_uuid_do_destino(self) -> None:
+        """O destino da cópia vem pela chave ou pelo código UUID."""
+        com_codigo = EventoEntradaSerializer(
+            data=self._dados(
+                tipos_calendario_para_copiar=[
+                    {"tipo_calendario_uuid": str(CODIGO_CALENDARIO)}
+                ]
+            )
+        )
+        sem_destino = EventoEntradaSerializer(
+            data=self._dados(
+                tipos_calendario_para_copiar=[{"nome_calendario": "X"}]
+            )
+        )
+
+        self.assertTrue(com_codigo.is_valid(), com_codigo.errors)
+        self.assertFalse(sem_destino.is_valid())
+        self.assertIn("tipos_calendario_para_copiar", sem_destino.errors)
 
     def test_aceita_campos_opcionais_vazios(self) -> None:
         """Descrição, DRE, UE, letivo e feriado aceitam vazio ou nulo."""
@@ -273,6 +324,7 @@ class SaidaTest(SimpleTestCase):
             "id": 1,
             "codigo_uuid": UUID("00000000-0000-0000-0000-000000000005"),
             "tipo_calendario_id": 1,
+            "tipo_calendario_uuid": CODIGO_CALENDARIO,
             "nome": "Evento",
             "tipo_evento": {"id": 2, "descricao": "Tipo"},
             "dre_id": None,
@@ -301,6 +353,9 @@ class SaidaTest(SimpleTestCase):
             dados["itens"][0]["codigo_uuid"],
             "00000000-0000-0000-0000-000000000005",
         )
+        self.assertEqual(
+            dados["itens"][0]["tipo_calendario_uuid"], str(CODIGO_CALENDARIO)
+        )
         self.assertEqual(dados["total_itens"], 1)
 
     def test_detalhe_do_evento(self) -> None:
@@ -316,7 +371,9 @@ class SaidaTest(SimpleTestCase):
             "pode_alterar_excluir_por_perfil_abrangencia": True,
             "recorrencia_eventos": None,
             "feriado_id": None,
+            "feriado_uuid": None,
             "tipo_calendario_id": 1,
+            "tipo_calendario_uuid": CODIGO_CALENDARIO,
             "tipo_evento_id": 2,
             "dre_id": None,
             "ue_id": None,
@@ -340,6 +397,8 @@ class SaidaTest(SimpleTestCase):
         self.assertTrue(dados["pode_alterar"])
         self.assertIsNone(dados["recorrencia_eventos"])
         self.assertNotIn("migrado", dados)
+        self.assertEqual(dados["tipo_calendario_uuid"], str(CODIGO_CALENDARIO))
+        self.assertIsNone(dados["feriado_uuid"])
         self.assertEqual(
             dados["codigo_uuid"], "00000000-0000-0000-0000-000000000005"
         )

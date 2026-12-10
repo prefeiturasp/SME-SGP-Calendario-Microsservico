@@ -27,13 +27,38 @@ AJUDA_TIPO_EVENTO: Final = "Tipo do evento."
 AJUDA_CALENDARIO: Final = "Calendário."
 AJUDA_NOME_EVENTO: Final = "Nome do evento."
 AJUDA_CODIGO_UUID_EVENTO: Final = "Código UUID do evento."
+AJUDA_CALENDARIO_UUID: Final = "Código UUID do calendário."
+MENSAGEM_CALENDARIO_OBRIGATORIO: Final = "Informe o calendário."
+
+
+def _exigir_calendario(attrs: dict[str, Any]) -> None:
+    """Confere se o calendário veio pela chave ou pelo código UUID.
+
+    Args:
+        attrs: Valores já validados campo a campo.
+
+    Raises:
+        ValidationError: Quando nenhum dos dois foi informado.
+    """
+    if (
+        attrs.get("tipo_calendario_id") is None
+        and attrs.get("tipo_calendario_uuid") is None
+    ):
+        raise serializers.ValidationError(
+            {"tipo_calendario_uuid": MENSAGEM_CALENDARIO_OBRIGATORIO}
+        )
 
 
 class FiltroEventoSerializer(FiltroPaginacaoSerializer):
     """Critérios de busca da lista de eventos, com a paginação."""
 
     tipo_calendario_id = serializers.IntegerField(
-        help_text="Calendário dos eventos."
+        required=False,
+        help_text="Calendário dos eventos; ou informe o código UUID.",
+    )
+    tipo_calendario_uuid = serializers.UUIDField(
+        required=False,
+        help_text="Código UUID do calendário dos eventos.",
     )
     dre_id = serializers.CharField(
         required=False,
@@ -74,8 +99,10 @@ class FiltroEventoSerializer(FiltroPaginacaoSerializer):
             Os mesmos valores.
 
         Raises:
-            ValidationError: Quando a data final é anterior à inicial.
+            ValidationError: Quando falta o calendário ou a data final é
+                anterior à inicial.
         """
+        _exigir_calendario(attrs)
         inicio = attrs.get("data_inicio")
         fim = attrs.get("data_fim")
         if inicio and fim and fim < inicio:
@@ -98,6 +125,9 @@ class EventoListaSerializer(serializers.Serializer):
     id = serializers.IntegerField(help_text="Identificador do evento.")
     codigo_uuid = serializers.UUIDField(help_text=AJUDA_CODIGO_UUID_EVENTO)
     tipo_calendario_id = serializers.IntegerField(help_text=AJUDA_CALENDARIO)
+    tipo_calendario_uuid = serializers.UUIDField(
+        help_text=AJUDA_CALENDARIO_UUID
+    )
     nome = serializers.CharField(help_text=AJUDA_NOME_EVENTO)
     tipo_evento = EventoTipoResumoSerializer(help_text=AJUDA_TIPO_EVENTO)
     dre_id = serializers.CharField(
@@ -162,7 +192,13 @@ class EventoDetalheSerializer(serializers.Serializer):
     feriado_id = serializers.IntegerField(
         allow_null=True, help_text="Feriado do evento, quando há."
     )
+    feriado_uuid = serializers.UUIDField(
+        allow_null=True, help_text="Código UUID do feriado, quando há."
+    )
     tipo_calendario_id = serializers.IntegerField(help_text=AJUDA_CALENDARIO)
+    tipo_calendario_uuid = serializers.UUIDField(
+        help_text=AJUDA_CALENDARIO_UUID
+    )
     tipo_evento_id = serializers.IntegerField(help_text=AJUDA_TIPO_EVENTO)
     dre_id = serializers.CharField(
         allow_null=True, help_text="Código da DRE; nulo para toda a rede."
@@ -172,8 +208,8 @@ class EventoDetalheSerializer(serializers.Serializer):
     )
     pode_alterar = serializers.BooleanField(
         help_text=(
-            "Falso quando o evento está em aprovação ou o tipo dele é "
-            "somente leitura."
+            "Falso quando o evento está em aprovação, o tipo dele é "
+            "somente leitura ou ele é de um feriado de data fixa."
         )
     )
     pode_alterar_excluir_por_perfil_abrangencia = serializers.BooleanField(
@@ -279,7 +315,12 @@ class CopiaCalendarioSerializer(serializers.Serializer):
     """Calendário que recebe uma cópia do evento."""
 
     tipo_calendario_id = serializers.IntegerField(
-        help_text="Calendário de destino."
+        required=False,
+        help_text="Calendário de destino; ou informe o código UUID.",
+    )
+    tipo_calendario_uuid = serializers.UUIDField(
+        required=False,
+        help_text="Código UUID do calendário de destino.",
     )
     nome_calendario = serializers.CharField(
         required=False,
@@ -288,11 +329,32 @@ class CopiaCalendarioSerializer(serializers.Serializer):
         help_text="Nome do calendário, usado nas mensagens.",
     )
 
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Confere se o calendário de destino foi informado.
+
+        Args:
+            attrs: Valores já validados campo a campo.
+
+        Returns:
+            Os mesmos valores.
+
+        Raises:
+            ValidationError: Quando falta o calendário de destino.
+        """
+        _exigir_calendario(attrs)
+        return attrs
+
 
 class EventoEntradaSerializer(serializers.Serializer):
     """Dados para cadastrar ou alterar um evento."""
 
-    tipo_calendario_id = serializers.IntegerField(help_text=AJUDA_CALENDARIO)
+    tipo_calendario_id = serializers.IntegerField(
+        required=False,
+        help_text="Calendário; ou informe o código UUID.",
+    )
+    tipo_calendario_uuid = serializers.UUIDField(
+        required=False, help_text=AJUDA_CALENDARIO_UUID
+    )
     tipo_evento_id = serializers.IntegerField(help_text=AJUDA_TIPO_EVENTO)
     nome = serializers.CharField(
         max_length=TAMANHO_MAXIMO_NOME, help_text=AJUDA_NOME_EVENTO
@@ -323,6 +385,11 @@ class EventoEntradaSerializer(serializers.Serializer):
         required=False,
         allow_null=True,
         help_text="Feriado; obrigatório no tipo Feriado.",
+    )
+    feriado_uuid = serializers.UUIDField(
+        required=False,
+        allow_null=True,
+        help_text="Código UUID do feriado; substitui o feriado_id.",
     )
     dre_id = serializers.CharField(
         required=False,
@@ -368,6 +435,21 @@ class EventoEntradaSerializer(serializers.Serializer):
         default=list,
         help_text="Outros calendários que recebem uma cópia; só no cadastro.",
     )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Confere se o calendário do evento foi informado.
+
+        Args:
+            attrs: Valores já validados campo a campo.
+
+        Returns:
+            Os mesmos valores.
+
+        Raises:
+            ValidationError: Quando falta o calendário.
+        """
+        _exigir_calendario(attrs)
+        return attrs
 
 
 class ResultadoSerializer(serializers.Serializer):

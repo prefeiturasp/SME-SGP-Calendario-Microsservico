@@ -11,10 +11,12 @@ from uuid import UUID
 
 from django.db import models
 from django.db.models import Q, QuerySet
-from django.db.models.functions import Lower, Trim
+from django.db.models.functions import Coalesce, Lower, Trim
 
-from apps.calendario.models import Dre, Ue
-from apps.core.constants import CodigoTipoEvento
+from apps.abrangencia.constants import TipoNivelAcesso
+from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
+from apps.calendario.models import Dre, FeriadoCalendario, TipoCalendario, Ue
+from apps.core.constants import CodigoTipoEvento, TipoFeriado
 from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento, EventoFechamento, EventoTipo
 
@@ -22,6 +24,7 @@ CAMPOS_LISTA = (
     "id",
     "codigo_uuid",
     "tipo_calendario_id",
+    "tipo_calendario__codigo_uuid",
     "nome",
     "tipo_evento_id",
     "tipo_evento__descricao",
@@ -237,6 +240,60 @@ class RepositorioEvento(RepositorioBase[Evento]):
             excluido=False,
         ).exists()
 
+    def id_do_calendario(self, codigo_uuid: UUID) -> int:
+        """Obtém a chave interna de um tipo de calendário ativo.
+
+        Args:
+            codigo_uuid: Código UUID do tipo de calendário.
+
+        Returns:
+            Identificador do tipo de calendário.
+
+        Raises:
+            ObjectDoesNotExist: Quando o calendário não existe ou foi
+                excluído.
+        """
+        return cast(
+            int,
+            TipoCalendario.objects.values_list("id", flat=True).get(
+                codigo_uuid=codigo_uuid, excluido=False
+            ),
+        )
+
+    def id_do_feriado(self, codigo_uuid: UUID) -> int:
+        """Obtém a chave interna de um feriado ativo.
+
+        Args:
+            codigo_uuid: Código UUID do feriado.
+
+        Returns:
+            Identificador do feriado.
+
+        Raises:
+            ObjectDoesNotExist: Quando o feriado não existe ou foi excluído.
+        """
+        return cast(
+            int,
+            FeriadoCalendario.objects.values_list("id", flat=True).get(
+                codigo_uuid=codigo_uuid, excluido=False
+            ),
+        )
+
+    def feriado_eh_fixo(self, feriado_id: int | None) -> bool:
+        """Indica se o feriado é de data fixa.
+
+        Args:
+            feriado_id: Chave interna do feriado; pode ser nula.
+
+        Returns:
+            ``True`` quando o feriado existe e é de data fixa.
+        """
+        if feriado_id is None:
+            return False
+        return FeriadoCalendario.objects.filter(
+            pk=feriado_id, tipo=TipoFeriado.FIXO
+        ).exists()
+
     def listar_filtrado(
         self,
         filtro: Mapping[str, Any],
@@ -245,14 +302,15 @@ class RepositorioEvento(RepositorioBase[Evento]):
     ) -> RespostaPaginada:
         """Lista uma página de eventos de um calendário.
 
-        Sem DRE no filtro, nenhum recorte de abrangência é aplicado. Com
-        DRE, entram os eventos dela e os de toda a rede; com DRE e UE,
-        entram os da UE e os de toda a rede.
+        Sem DRE no filtro, entram os eventos de todas as DREs e UEs. Com
+        DRE, entram só os eventos dela; com DRE e UE, só os da UE. Os
+        eventos de toda a rede vêm apenas com o indicador próprio. Fora
+        desses critérios, a abrangência do usuário recorta o que ele vê.
 
         Args:
             filtro: Critérios da busca: calendário (obrigatório), DRE, UE,
-                tipo de evento, trecho do nome, período e indicador de
-                eventos de toda a rede.
+                tipo de evento, trecho do nome, período, indicador de
+                eventos de toda a rede e abrangência do usuário.
             pagina_atual: Número da página, iniciado em zero.
             tamanho_pagina: Quantidade máxima de itens da página.
 
@@ -303,12 +361,21 @@ class RepositorioEvento(RepositorioBase[Evento]):
             codigo_uuid: Código UUID do evento.
 
         Returns:
-            Todos os campos do evento e a lista de bimestres.
+            Todos os campos do evento, os códigos UUID do calendário e do
+            feriado e a lista de bimestres.
 
         Raises:
             ObjectDoesNotExist: Quando o evento não existe ou foi excluído.
         """
-        evento = self.obter_por_uuid(codigo_uuid)
+        evento = cast(
+            dict[str, object],
+            self.gerenciador.annotate(
+                tipo_calendario_uuid=models.F("tipo_calendario__codigo_uuid"),
+                feriado_uuid=models.F("feriado__codigo_uuid"),
+            )
+            .values()
+            .get(codigo_uuid=codigo_uuid, excluido=False),
+        )
         bimestres = (
             EventoFechamento.objects.filter(
                 evento_id=cast(int, evento["id"]), excluido=False
@@ -367,22 +434,23 @@ class RepositorioEvento(RepositorioBase[Evento]):
             filtro: Critérios da busca.
 
         Returns:
-            Eventos ativos do calendário, ordenados por data e identificador.
+            Eventos ativos do calendário, do criado ou alterado mais
+            recentemente ao mais antigo; no empate, o último gravado vem
+            primeiro.
         """
         eventos = self.gerenciador.filter(
             excluido=False,
             tipo_calendario_id=filtro["tipo_calendario_id"],
         )
+        eventos = self._recortar_pela_abrangencia(
+            eventos, filtro.get("abrangencia")
+        )
         if filtro.get("eh_eventos_toda_rede"):
             eventos = eventos.filter(dre_id__isnull=True, ue_id__isnull=True)
-        elif filtro.get("ue_id") and filtro.get("dre_id"):
-            eventos = eventos.filter(
-                Q(ue_id=filtro["ue_id"]) | Q(dre_id__isnull=True)
-            )
         elif filtro.get("dre_id"):
-            eventos = eventos.filter(
-                Q(dre_id=filtro["dre_id"]) | Q(dre_id__isnull=True)
-            )
+            eventos = eventos.filter(dre_id=filtro["dre_id"])
+            if filtro.get("ue_id"):
+                eventos = eventos.filter(ue_id=filtro["ue_id"])
         if filtro.get("tipo_evento_id"):
             eventos = eventos.filter(tipo_evento_id=filtro["tipo_evento_id"])
         if filtro.get("nome_evento"):
@@ -396,7 +464,34 @@ class RepositorioEvento(RepositorioBase[Evento]):
         fim = filtro.get("data_fim")
         if fim:
             eventos = eventos.filter(data_inicio__lte=fim)
-        return eventos.order_by("data_inicio", "id")
+        return eventos.order_by(
+            Coalesce("alterado_em", "criado_em").desc(), "-id"
+        )
+
+    def _recortar_pela_abrangencia(
+        self,
+        eventos: QuerySet[Evento],
+        abrangencia: AbrangenciaVigente | None,
+    ) -> QuerySet[Evento]:
+        """Mantém só os eventos que a abrangência do usuário vê.
+
+        Args:
+            eventos: Consulta de eventos.
+            abrangencia: Abrangência do usuário; sem ela, nada é recortado.
+
+        Returns:
+            Eventos de toda a rede e os das DREs ou UEs do usuário. O nível
+            SME vê todos.
+        """
+        if abrangencia is None or abrangencia.nivel == TipoNivelAcesso.SME:
+            return eventos
+        visiveis = Q(dre_id__isnull=True)
+        if abrangencia.nivel == TipoNivelAcesso.DRE:
+            visiveis |= Q(dre_id__in=abrangencia.dres)
+        else:
+            for dre, ue in abrangencia.ues:
+                visiveis |= Q(dre_id=dre, ue_id=ue)
+        return eventos.filter(visiveis)
 
     def _nomes_de_dre_e_ue(
         self, linhas: list[dict[str, Any]]
@@ -438,9 +533,11 @@ class RepositorioEvento(RepositorioBase[Evento]):
             nomes: Nomes de DREs e UEs da página.
 
         Returns:
-            Item com o tipo agrupado e a descrição da DRE ou UE.
+            Item com o tipo agrupado, o código UUID do calendário e a
+            descrição da DRE ou UE.
         """
         item = dict(linha)
+        item["tipo_calendario_uuid"] = item.pop("tipo_calendario__codigo_uuid")
         descricao_tipo = item.pop("tipo_evento__descricao")
         item["tipo_evento"] = {
             "id": item["tipo_evento_id"],
