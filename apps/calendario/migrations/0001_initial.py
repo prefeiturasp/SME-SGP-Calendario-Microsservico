@@ -153,6 +153,24 @@ class Migration(migrations.Migration):
                         unique=True,
                     ),
                 ),
+                (
+                    "modalidades_pedagogicas",
+                    apps.core.campos.ListaInteiros(
+                        blank=True,
+                        db_default=[],
+                        default=list,
+                        null=True,
+                        size=None,
+                    ),
+                ),
+                (
+                    "exigir_semestre",
+                    models.BooleanField(
+                        db_default=False,
+                        default=False,
+                        null=True,
+                    ),
+                ),
             ],
             options={"db_table": "modalidade"},
         ),

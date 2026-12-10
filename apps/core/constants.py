@@ -23,6 +23,20 @@ class ModalidadeTipoCalendario(IntEnum):
     CELP = 4
 
 
+class ModalidadePedagogica(IntEnum):
+    """Modalidade pedagógica usada pelas turmas."""
+
+    EDUCACAO_INFANTIL = 1
+    EDUCACAO_DE_JOVENS_E_ADULTOS = 3
+    CIEJA = 4
+    ENSINO_FUNDAMENTAL = 5
+    ENSINO_MEDIO = 6
+    CMCT = 7
+    MOVA = 8
+    ETEC = 9
+    CELP = 10
+
+
 class EventoLetivo(IntEnum):
     """Valores de ``letivo`` do evento e do tipo de evento."""
 
