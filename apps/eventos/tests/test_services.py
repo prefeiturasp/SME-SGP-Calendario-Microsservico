@@ -121,6 +121,7 @@ class ServicoEventoTestCase(TestCase):
         self.repositorio_tipo = MagicMock()
         self.repositorio_tipo.obter_por_id.return_value = _tipo()
         self.repositorio.inserir.return_value = {"id": 7}
+        self.repositorio.originado_por_fechamento.return_value = False
         self.servico = ServicoEvento(self.repositorio, self.repositorio_tipo)
         self.calendario = _calendario()
         self.montar = self._substituir("montar_calendario")
@@ -130,6 +131,12 @@ class ServicoEventoTestCase(TestCase):
         self.aprovacao = self._substituir("exige_aprovacao")
         self.aprovacao.return_value = False
         self.registrar = self._substituir("registrar_mudanca_no_calendario")
+        self.repositorio.feriado_eh_fixo.return_value = False
+        self.repositorio.obter_por_id.return_value = {
+            "tipo_evento_id": 20,
+            "feriado_id": None,
+            "status": StatusEvento.APROVADO,
+        }
 
     def _substituir(self, nome: str) -> MagicMock:
         """Substitui um nome importado no serviço até o fim do teste."""
@@ -815,6 +822,23 @@ class AlterarTest(ServicoEventoTestCase):
         )
         self.repositorio.atualizar.assert_not_called()
 
+    def test_evento_originado_no_fechamento_nao_pode_ser_alterado(
+        self,
+    ) -> None:
+        """O vínculo do fechamento bloqueia até um tipo editável."""
+        self.repositorio.originado_por_fechamento.return_value = True
+        self.repositorio_tipo.obter_por_id.return_value = _tipo(
+            somente_leitura=False
+        )
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO
+        )
+        self.repositorio.atualizar.assert_not_called()
+
     def test_altera_evento_aprovado_de_tipo_comum(self) -> None:
         """Evento aprovado, de tipo editável, é alterado."""
         self.repositorio.obter_por_uuid.return_value = {
@@ -1250,6 +1274,54 @@ class EventoGeradoPeloSistemaTest(ServicoEventoTestCase):
         self.repositorio.atualizar.assert_called_once()
         self.assertIs(self.servico.obter(CODIGO_EVENTO)["pode_alterar"], True)
 
+    def test_feriado_sem_vinculo_e_reconhecido_pelo_codigo_do_tipo(
+        self,
+    ) -> None:
+        """Pelo código do tipo, o feriado segue editável e não excluível."""
+        self._evento(USUARIO.rf)
+        self.repositorio.obter_detalhe.return_value["feriado_id"] = None
+        self.repositorio_tipo.obter_por_id.return_value = _tipo(
+            codigo=CodigoTipoEvento.FERIADO, somente_leitura=False
+        )
+        self.assertIs(self.servico.obter(CODIGO_EVENTO)["pode_alterar"], True)
+        self.assertIs(self.servico.obter(CODIGO_EVENTO)["pode_excluir"], False)
+
+    def test_exclusao_mista_nao_exclui_nenhum_evento(self) -> None:
+        """Todo o lote é recusado antes da primeira escrita."""
+        self.repositorio.listar_por_uuids.return_value = [
+            {"id": 1, "tipo_evento_id": 20, "feriado_id": None},
+            self.repositorio.obter_por_uuid.return_value,
+        ]
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.excluir([CODIGO_EVENTO], USUARIO)
+        self.assertEqual(
+            ctx.exception.codigo,
+            CodigoErroEvento.FERIADO_NAO_PODE_SER_EXCLUIDO,
+        )
+        self.repositorio.excluir.assert_not_called()
+        self.registrar.assert_not_called()
+
+    def test_serie_com_feriado_nao_e_alterada(self) -> None:
+        """Um evento comum não permite alterar feriado através da série."""
+        self.repositorio.obter_por_uuid.return_value = {
+            "id": 7,
+            "tipo_calendario_id": 1,
+            "tipo_evento_id": 20,
+            "feriado_id": None,
+            "evento_pai_id": 7,
+        }
+        self.repositorio.listar_ids_da_serie.return_value = [8]
+        self.repositorio.obter_por_id.return_value = {
+            "tipo_evento_id": 20,
+            "feriado_id": 3,
+        }
+        with self.assertRaises(ErroDominio):
+            self.servico.alterar(
+                CODIGO_EVENTO,
+                _dados_evento(alterar_a_recorrencia_completa=True),
+                USUARIO,
+            )
+
 
 CODIGO_CALENDARIO = UUID("00000000-0000-4000-8000-000000000011")
 CODIGO_FERIADO = UUID("00000000-0000-4000-8000-000000000021")
@@ -1288,6 +1360,15 @@ class CodigosUuidTest(ServicoEventoTestCase):
         self,
     ) -> None:
         """O evento é gravado com as chaves internas."""
+        self.repositorio_tipo.obter_por_id.return_value = _tipo(
+            codigo=CodigoTipoEvento.FERIADO,
+            local_ocorrencia=LocalOcorrencia.SME,
+        )
+        self.repositorio.obter_feriado_ativo.return_value = {
+            "data_feriado": date(2026, 3, 10),
+            "tipo": 2,
+        }
+        self.repositorio.existe_para_calendario_e_feriado.return_value = False
         self.servico.criar(
             self._sem_chaves(feriado_uuid=CODIGO_FERIADO), USUARIO
         )

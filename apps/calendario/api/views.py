@@ -409,6 +409,7 @@ class TiposCalendarioView(ViewAutenticadaComPermissao):
     @exige_permissao(
         Permissao.TIPO_CALENDARIO_ESCOLAR_CONSULTA,
         Permissao.EVENTO_CONSULTA,
+        Permissao.PERIODO_ESCOLAR_CONSULTA,
     )
     def get(self, request: Request) -> Response:
         """Valida a paginação e devolve a página pedida.
@@ -438,7 +439,10 @@ class TiposCalendarioView(ViewAutenticadaComPermissao):
             "exigir semestre usam período semestral; as demais usam período "
             "anual sem semestre. O "
             "nome não pode repetir o de outro tipo de calendário não "
-            "excluído."
+            "excluído. Inclui os feriados fixos ativos e móveis do ano como "
+            "eventos SME não letivos na mesma transação. Falha na replicação "
+            "reverte o calendário; tipo Feriado mal configurado retorna "
+            "TIPO_EVENTO_FERIADO_INVALIDO (400)."
         ),
         parameters=[_CABECALHO_LOCATION],
         request=TipoCalendarioCadastroSerializer,

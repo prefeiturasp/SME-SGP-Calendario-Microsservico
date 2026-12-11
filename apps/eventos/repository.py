@@ -9,14 +9,17 @@ from datetime import date
 from typing import Any, NotRequired, TypedDict, cast
 from uuid import UUID
 
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q, QuerySet
 from django.db.models.functions import Coalesce, Lower, Trim
+from django.utils import timezone
 
 from apps.abrangencia.constants import TipoNivelAcesso
 from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
 from apps.calendario.models import Dre, FeriadoCalendario, TipoCalendario, Ue
-from apps.core.constants import CodigoTipoEvento
+from apps.core.auditoria import SISTEMA, UsuarioAuditoria
+from apps.core.constants import CodigoTipoEvento, TipoFeriado
+from apps.core.models import AcaoOutbox
 from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento, EventoFechamento, EventoTipo
 
@@ -28,6 +31,8 @@ CAMPOS_LISTA = (
     "nome",
     "tipo_evento_id",
     "tipo_evento__descricao",
+    "tipo_evento__codigo",
+    "feriado_id",
     "dre_id",
     "ue_id",
     "status",
@@ -123,6 +128,24 @@ class RepositorioTipoEvento(RepositorioBase[EventoTipo]):
             ativo=True,
             excluido=False,
         )
+        return cast(dict[str, object], registro)
+
+    def obter_ativo_por_codigo(
+        self, codigo: CodigoTipoEvento
+    ) -> dict[str, object]:
+        """Obtém um tipo de evento ativo pelo código de negócio."""
+        registro = (
+            self.gerenciador.filter(
+                codigo=codigo,
+                ativo=True,
+                excluido=False,
+            )
+            .order_by("id")
+            .values()
+            .first()
+        )
+        if registro is None:
+            raise EventoTipo.DoesNotExist
         return cast(dict[str, object], registro)
 
     def _registros_enriquecidos(self) -> models.QuerySet[EventoTipo]:
@@ -225,22 +248,92 @@ class RepositorioEvento(RepositorioBase[Evento]):
         super().__init__(Evento)
 
     def existe_para_calendario_e_feriado(
-        self, tipo_calendario_id: int, feriado_id: int
+        self,
+        tipo_calendario_id: int,
+        feriado_id: int,
+        ignorar_evento_id: int | None = None,
     ) -> bool:
         """Verifica se o calendário já possui evento para o feriado.
 
         Args:
             tipo_calendario_id: Chave interna do tipo de calendário.
             feriado_id: Chave interna do feriado.
+            ignorar_evento_id: Evento desconsiderado na verificação, como
+                o próprio evento em alteração.
 
         Returns:
             ``True`` quando a associação já existe.
         """
-        return self.gerenciador.filter(
+        eventos = self.gerenciador.filter(
             tipo_calendario_id=tipo_calendario_id,
             feriado_id=feriado_id,
             excluido=False,
-        ).exists()
+        )
+        if ignorar_evento_id is not None:
+            eventos = eventos.exclude(id=ignorar_evento_id)
+        return eventos.exists()
+
+    def bloquear_calendario(self, tipo_calendario_id: int) -> None:
+        """Bloqueia o calendário durante a inclusão de feriados.
+
+        Deve ser chamado dentro de ``transaction.atomic``.
+
+        Args:
+            tipo_calendario_id: Chave interna do calendário de destino.
+
+        Raises:
+            ObjectDoesNotExist: Quando o calendário não existe.
+        """
+        TipoCalendario.objects.select_for_update().get(pk=tipo_calendario_id)
+
+    def obter_feriado_ativo(self, feriado_id: int) -> dict[str, Any]:
+        """Consulta o feriado ativo selecionado no cadastro do evento.
+
+        Args:
+            feriado_id: Chave interna do feriado.
+
+        Returns:
+            Tipo e data do feriado.
+
+        Raises:
+            ObjectDoesNotExist: Quando o feriado não existe, está inativo
+                ou foi excluído.
+        """
+        return cast(
+            dict[str, Any],
+            FeriadoCalendario.objects.values("tipo", "data_feriado").get(
+                pk=feriado_id, ativo=True, excluido=False
+            ),
+        )
+
+    def atualizar_incluindo_excluido(
+        self,
+        identificador: int,
+        dados: Mapping[str, object],
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> dict[str, object]:
+        """Atualiza e, quando necessário, reativa um evento de fechamento."""
+        with transaction.atomic():
+            instancia = self.gerenciador.select_for_update().get(
+                pk=identificador
+            )
+            for campo, valor in dados.items():
+                setattr(instancia, campo, valor)
+            instancia.marcar_alteracao(usuario)
+            instancia.save(
+                update_fields=[
+                    *dados,
+                    "alterado_em",
+                    "alterado_por",
+                    "alterado_rf",
+                ]
+            )
+            self.repositorio_outbox.inserir_registro(
+                instancia,
+                AcaoOutbox.ALTERAR,
+            )
+            registro = self._obter_dados(instancia.pk)
+        return registro
 
     def id_do_calendario(self, codigo_uuid: UUID) -> int:
         """Obtém a chave interna de um tipo de calendário ativo.
@@ -324,11 +417,14 @@ class RepositorioEvento(RepositorioBase[Evento]):
             "pagina_atual": pagina_atual,
         }
 
-    def obter_por_uuid(self, codigo_uuid: UUID | str) -> dict[str, object]:
+    def obter_por_uuid(
+        self, codigo_uuid: UUID | str, *, bloquear: bool = False
+    ) -> dict[str, object]:
         """Obtém um evento ativo pelo código UUID.
 
         Args:
             codigo_uuid: Código UUID do evento.
+            bloquear: Mantém o registro bloqueado durante a alteração.
 
         Returns:
             Todos os campos do evento.
@@ -336,7 +432,10 @@ class RepositorioEvento(RepositorioBase[Evento]):
         Raises:
             ObjectDoesNotExist: Quando o evento não existe ou foi excluído.
         """
-        evento = self.gerenciador.values().get(
+        registros = self.gerenciador.all()
+        if bloquear:
+            registros = registros.select_for_update()
+        evento = registros.values().get(
             codigo_uuid=codigo_uuid, excluido=False
         )
         return cast(dict[str, object], evento)
@@ -371,15 +470,29 @@ class RepositorioEvento(RepositorioBase[Evento]):
             .order_by("fechamento__periodo_escolar__bimestre")
             .values_list("fechamento__periodo_escolar__bimestre", flat=True)
         )
-        return {**evento, "bimestre": list(bimestres)}
+        return {
+            **evento,
+            "bimestre": list(bimestres),
+            "originado_por_fechamento": self.originado_por_fechamento(
+                cast(int, evento["id"])
+            ),
+        }
+
+    def originado_por_fechamento(self, evento_id: int) -> bool:
+        """Indica se o evento foi gerado pelo cadastro de fechamento."""
+        return EventoFechamento.objects.filter(
+            evento_id=evento_id,
+            excluido=False,
+        ).exists()
 
     def listar_por_uuids(
-        self, codigos_uuid: Sequence[UUID]
+        self, codigos_uuid: Sequence[UUID], *, bloquear: bool = False
     ) -> list[dict[str, object]]:
         """Lista os eventos ativos de uma lista de códigos UUID.
 
         Args:
             codigos_uuid: Códigos UUID dos eventos.
+            bloquear: Mantém os registros bloqueados durante a exclusão.
 
         Returns:
             Eventos encontrados; códigos inexistentes ou excluídos ficam de
@@ -388,6 +501,8 @@ class RepositorioEvento(RepositorioBase[Evento]):
         eventos = self.gerenciador.filter(
             codigo_uuid__in=codigos_uuid, excluido=False
         )
+        if bloquear:
+            eventos = eventos.select_for_update()
         return cast(
             list[dict[str, object]], list(eventos.order_by("id").values())
         )
@@ -524,6 +639,11 @@ class RepositorioEvento(RepositorioBase[Evento]):
             descrição da DRE ou UE.
         """
         item = dict(linha)
+        feriado_id = item.pop("feriado_id")
+        codigo_tipo = item.pop("tipo_evento__codigo")
+        item["pode_excluir"] = (
+            feriado_id is None and codigo_tipo != CodigoTipoEvento.FERIADO
+        )
         item["tipo_calendario_uuid"] = item.pop("tipo_calendario__codigo_uuid")
         descricao_tipo = item.pop("tipo_evento__descricao")
         item["tipo_evento"] = {
@@ -534,3 +654,72 @@ class RepositorioEvento(RepositorioBase[Evento]):
             "dre"
         ].get(item["dre_id"])
         return item
+
+
+class RepositorioEventoFechamento(RepositorioBase[EventoFechamento]):
+    """Persiste a origem dos eventos criados pelo fechamento bimestral."""
+
+    def __init__(self) -> None:
+        """Configura o model do vínculo evento-fechamento."""
+        super().__init__(EventoFechamento)
+
+    def obter_por_fechamento(
+        self,
+        fechamento_id: int,
+        *,
+        bloquear: bool = False,
+    ) -> dict[str, object] | None:
+        """Obtém o vínculo mais recente, preferindo o registro ativo."""
+        registros = self.gerenciador.filter(fechamento_id=fechamento_id)
+        if bloquear:
+            registros = registros.select_for_update()
+        registro = (
+            registros.order_by("excluido", "-id")
+            .values("id", "evento_id", "fechamento_id", "excluido")
+            .first()
+        )
+        return cast(dict[str, object] | None, registro)
+
+    @transaction.atomic
+    def garantir_vinculo(
+        self,
+        evento_id: int,
+        fechamento_id: int,
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> dict[str, object]:
+        """Cria o vínculo ou reativa o registro já associado ao bimestre."""
+        existente = self.obter_por_fechamento(
+            fechamento_id,
+            bloquear=True,
+        )
+        if existente is None:
+            return self.inserir(
+                {
+                    "evento_id": evento_id,
+                    "fechamento_id": fechamento_id,
+                },
+                usuario,
+            )
+        if not existente["excluido"] and existente["evento_id"] == evento_id:
+            return existente
+
+        instancia = self.gerenciador.get(pk=existente["id"])
+        instancia.evento_id = evento_id
+        instancia.excluido = False
+        instancia.alterado_em = timezone.now()
+        instancia.alterado_por = usuario.nome
+        instancia.alterado_rf = usuario.rf
+        instancia.save(
+            update_fields=[
+                "evento_id",
+                "excluido",
+                "alterado_em",
+                "alterado_por",
+                "alterado_rf",
+            ]
+        )
+        self.repositorio_outbox.inserir_registro(
+            instancia,
+            AcaoOutbox.ALTERAR,
+        )
+        return self._obter_dados(instancia.pk)

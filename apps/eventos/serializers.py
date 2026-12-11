@@ -129,6 +129,9 @@ class EventoListaSerializer(serializers.Serializer):
         help_text=AJUDA_CALENDARIO_UUID
     )
     nome = serializers.CharField(help_text=AJUDA_NOME_EVENTO)
+    pode_excluir = serializers.BooleanField(
+        help_text="Falso para feriados, inclusive móveis e manuais."
+    )
     tipo_evento = EventoTipoResumoSerializer(help_text=AJUDA_TIPO_EVENTO)
     dre_id = serializers.CharField(
         allow_null=True, help_text="Código da DRE; nulo para toda a rede."
@@ -211,6 +214,9 @@ class EventoDetalheSerializer(serializers.Serializer):
             "Falso quando o evento está em aprovação, o tipo dele é "
             "somente leitura ou ele foi gerado pelo sistema."
         )
+    )
+    pode_excluir = serializers.BooleanField(
+        help_text="Falso para feriados, inclusive móveis e manuais."
     )
     pode_alterar_excluir_por_perfil_abrangencia = serializers.BooleanField(
         help_text="Se o perfil e a abrangência do usuário permitem alterar."

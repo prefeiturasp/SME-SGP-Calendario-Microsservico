@@ -11,6 +11,8 @@ from apps.motor_dias_letivos.dominio.dados_calendario import (
 
 # Distância, em dias, de cada feriado móvel até a Páscoa.
 _FERIADOS_MOVEIS = (
+    (-48, "Carnaval (segunda-feira)"),
+    (-47, "Carnaval"),
     (-2, "Sexta-feira Santa"),
     (0, "Páscoa"),
     (60, "Corpus Christi"),
@@ -35,8 +37,8 @@ def _pascoa(ano: int) -> date:
 def feriados_moveis(ano: int) -> list[tuple[date, str]]:
     """Lista os feriados móveis do ano.
 
-    Inclui Sexta-feira Santa, Páscoa e Corpus Christi. O Carnaval depende
-    do evento cadastrado pela COPED/SME.
+    Inclui segunda e terça-feira de Carnaval, Sexta-feira Santa, Páscoa
+    e Corpus Christi. A terça mantém o nome Carnaval usado no legado.
 
     Args:
         ano: Ano dos feriados.

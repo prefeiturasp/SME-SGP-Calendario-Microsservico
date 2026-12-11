@@ -5,7 +5,7 @@ from unittest.mock import create_autospec
 from uuid import UUID
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from apps.calendario.exceptions import TipoCalendarioError
 from apps.calendario.repository import (
@@ -19,7 +19,12 @@ from apps.calendario.services import (
     ServicoTipoCalendario,
 )
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
-from apps.core.constants import EventoLetivo, ModalidadePedagogica, TipoFeriado
+from apps.core.constants import (
+    EventoLetivo,
+    LocalOcorrencia,
+    ModalidadePedagogica,
+    TipoFeriado,
+)
 from apps.eventos.repository import RepositorioEvento, RepositorioTipoEvento
 
 UUID_TIPO = UUID("e7412d9c-e17d-481a-9726-c1a531f42a3f")
@@ -27,7 +32,7 @@ UUID_MODALIDADE = UUID("a7412d9c-e17d-481a-9726-c1a531f42a3f")
 UUID_MODALIDADE_ALTERNATIVA = UUID("b7412d9c-e17d-481a-9726-c1a531f42a3f")
 
 
-class TestServicoReplicacaoEventosFeriado(SimpleTestCase):
+class TestServicoReplicacaoEventosFeriado(TestCase):
     """Valida a replicação interna dos feriados do calendário."""
 
     def setUp(self) -> None:
@@ -53,6 +58,7 @@ class TestServicoReplicacaoEventosFeriado(SimpleTestCase):
         self.repositorio_tipo_evento.obter_feriado_ativo.return_value = {
             "id": 4,
             "letivo": EventoLetivo.NAO,
+            "local_ocorrencia": LocalOcorrencia.SME,
         }
         existe_evento = (
             self.repositorio_evento.existe_para_calendario_e_feriado
@@ -86,8 +92,10 @@ class TestServicoReplicacaoEventosFeriado(SimpleTestCase):
         )
 
     def test_persiste_apenas_feriados_moveis_ausentes(self) -> None:
-        """Calcula os três feriados móveis e reutiliza os existentes."""
+        """Calcula os cinco feriados móveis e reutiliza os existentes."""
         self.repositorio_feriado.existe_com_nome.side_effect = [
+            True,
+            True,
             True,
             False,
             True,

@@ -36,6 +36,30 @@ class CorsTest(SimpleTestCase):
         self.assertIn("x-api-key", headers_permitidos)
         self.assertIn("content-type", headers_permitidos)
 
+    def test_preflight_bimestres_permite_bearer_e_gravacao(self) -> None:
+        """Libera GET, POST e PUT com Authorization na rota real."""
+        for metodo in ("GET", "POST", "PUT"):
+            with self.subTest(metodo=metodo):
+                resposta = self.cliente.options(
+                    "/api/v1/bimestres/calendarios/"
+                    "16006000-0000-4000-8000-000000000001",
+                    HTTP_ORIGIN="http://localhost:3000",
+                    HTTP_ACCESS_CONTROL_REQUEST_METHOD=metodo,
+                    HTTP_ACCESS_CONTROL_REQUEST_HEADERS=(
+                        "authorization,content-type"
+                    ),
+                )
+                self.assertEqual(resposta.status_code, 200)
+                self.assertEqual(
+                    resposta["Access-Control-Allow-Origin"],
+                    "http://localhost:3000",
+                )
+                self.assertIn(
+                    "authorization",
+                    resposta["Access-Control-Allow-Headers"].lower(),
+                )
+                self.assertIn(metodo, resposta["Access-Control-Allow-Methods"])
+
     def test_requisicao_inclui_origem_permitida(self) -> None:
         """Inclui o header CORS na resposta normal da API."""
         resposta = self.cliente.get(

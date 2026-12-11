@@ -27,7 +27,7 @@ class GerarVisoesTest(VisaoTestCase):
         """Grava a visão da SME e mostra os totais."""
         saida = executar("--calendario", "95")
         self.assertIn(
-            "Calendário 95, SME: 216 dias letivos (mínimo 200, faltam 0).",
+            "Calendário 95, SME: 214 dias letivos (mínimo 200, faltam 0).",
             saida,
         )
         self.assertTrue(VisaoCalendario.objects.exists())
@@ -35,9 +35,9 @@ class GerarVisoesTest(VisaoTestCase):
     def test_sem_gravar(self) -> None:
         """Mostra os totais por bimestre sem gravar."""
         saida = executar("--calendario", "95", "--sem-gravar")
-        self.assertIn("SME: 216 dias letivos", saida)
+        self.assertIn("SME: 214 dias letivos", saida)
         self.assertIn("Sem gravar.", saida)
-        self.assertIn("Por bimestre: 1º 60, 2º 44, 3º 53, 4º 59.", saida)
+        self.assertIn("Por bimestre: 1º 58, 2º 44, 3º 53, 4º 59.", saida)
         self.assertFalse(VisaoCalendario.objects.exists())
 
     def test_ue(self) -> None:
@@ -58,7 +58,7 @@ class GerarVisoesTest(VisaoTestCase):
             ]
         )
         saida = executar("--calendario", "95", "--ue", UE)
-        self.assertIn(f"Calendário 95, UE {UE}: 215 dias letivos", saida)
+        self.assertIn(f"Calendário 95, UE {UE}: 213 dias letivos", saida)
         self.assertTrue(VisaoCalendario.objects.filter(ue_codigo=UE).exists())
 
     def test_calendario_inexistente(self) -> None:

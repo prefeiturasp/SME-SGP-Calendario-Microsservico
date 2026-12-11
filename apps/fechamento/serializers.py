@@ -1,5 +1,8 @@
 """Serializers do app fechamento."""
 
+# O contrato legado de períodos de fechamento usa nomes em camelCase.
+# ruff: noqa: N815
+
 from typing import Any
 
 from rest_framework import serializers
@@ -188,3 +191,126 @@ class ExclusaoReaberturasSerializer(serializers.Serializer):
             f"(máximo de {TAMANHO_MAXIMO_EXCLUSAO_EM_LOTE})."
         ),
     )
+
+
+class ParametrosPeriodoFechamentoSerializer(serializers.Serializer):
+    """Parâmetros compatíveis com a consulta do legado."""
+
+    tipoCalendarioId = serializers.UUIDField(
+        help_text="UUID público do tipo de calendário."
+    )
+    aplicacao = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        help_text="1-SGP, 2-Sondagem Aplicação, 3-Sondagem Digitação.",
+    )
+
+
+class FechamentoBimestreEntradaSerializer(serializers.Serializer):
+    """Datas de abertura e fechamento recebidas da tela legada."""
+
+    id = serializers.IntegerField(required=False, min_value=0)
+    bimestre = serializers.IntegerField(required=False, min_value=1)
+    periodoEscolarId = serializers.IntegerField(min_value=1)
+    inicioDoFechamento = serializers.DateTimeField()
+    finalDoFechamento = serializers.DateTimeField()
+
+
+class PeriodoFechamentoEntradaSerializer(serializers.Serializer):
+    """Corpo legado usado para cadastrar ou alterar um fechamento."""
+
+    id = serializers.IntegerField(required=False, min_value=0)
+    dreId = serializers.IntegerField(required=False, allow_null=True)
+    tipoCalendarioId = serializers.UUIDField(
+        help_text="UUID público do tipo de calendário."
+    )
+    ueId = serializers.IntegerField(required=False, allow_null=True)
+    fechamentosBimestres = FechamentoBimestreEntradaSerializer(
+        many=True,
+        allow_empty=False,
+    )
+    confirmouAlteracaoHierarquica = serializers.BooleanField(
+        required=False,
+        default=False,
+    )
+    ehRegistroExistente = serializers.BooleanField(required=False)
+    migrado = serializers.BooleanField(required=False, default=False)
+    aplicacao = serializers.IntegerField(required=False, allow_null=True)
+
+
+class TipoCalendarioFechamentoSerializer(serializers.Serializer):
+    """Calendário associado ao período escolar."""
+
+    id = serializers.IntegerField()
+    codigoUuid = serializers.UUIDField()
+    anoLetivo = serializers.IntegerField()
+    nome = serializers.CharField()
+    periodo = serializers.IntegerField(allow_null=True)
+    modalidade = serializers.UUIDField(allow_null=True)
+    semestre = serializers.IntegerField(allow_null=True)
+    situacao = serializers.BooleanField()
+    migrado = serializers.BooleanField()
+    criadoEm = serializers.DateTimeField(allow_null=True)
+    criadoPor = serializers.CharField(allow_null=True)
+    criadoRF = serializers.CharField(allow_null=True)
+    alteradoEm = serializers.DateTimeField(allow_null=True)
+    alteradoPor = serializers.CharField(allow_null=True)
+    alteradoRF = serializers.CharField(allow_null=True)
+
+
+class PeriodoEscolarFechamentoSerializer(serializers.Serializer):
+    """Período escolar associado ao fechamento."""
+
+    id = serializers.IntegerField()
+    codigoUuid = serializers.UUIDField(allow_null=True)
+    bimestre = serializers.IntegerField()
+    periodoInicio = serializers.DateTimeField()
+    periodoFim = serializers.DateTimeField()
+    tipoCalendarioId = serializers.UUIDField()
+    tipoCalendario = TipoCalendarioFechamentoSerializer()
+    criadoEm = serializers.DateTimeField(allow_null=True)
+    criadoPor = serializers.CharField(allow_null=True)
+    criadoRF = serializers.CharField(allow_null=True)
+    alteradoEm = serializers.DateTimeField(allow_null=True)
+    alteradoPor = serializers.CharField(allow_null=True)
+    alteradoRF = serializers.CharField(allow_null=True)
+
+
+class FechamentoBimestreSerializer(serializers.Serializer):
+    """Datas de fechamento de um bimestre."""
+
+    id = serializers.IntegerField()
+    bimestre = serializers.IntegerField()
+    periodoEscolarId = serializers.IntegerField()
+    inicioDoFechamento = serializers.DateTimeField()
+    finalDoFechamento = serializers.DateTimeField()
+    inicioMinimo = serializers.DateTimeField()
+    finalMaximo = serializers.DateTimeField()
+    periodoEscolar = PeriodoEscolarFechamentoSerializer()
+    criadoEm = serializers.DateTimeField(allow_null=True)
+    criadoPor = serializers.CharField(allow_null=True)
+    criadoRF = serializers.CharField(allow_null=True)
+    alteradoEm = serializers.DateTimeField(allow_null=True)
+    alteradoPor = serializers.CharField(allow_null=True)
+    alteradoRF = serializers.CharField(allow_null=True)
+
+
+class PeriodoFechamentoSaidaSerializer(serializers.Serializer):
+    """Resposta compatível com a tela legada de fechamento e abertura."""
+
+    id = serializers.IntegerField()
+    dreId = serializers.IntegerField(allow_null=True)
+    tipoCalendarioId = serializers.UUIDField()
+    ueId = serializers.IntegerField(allow_null=True)
+    fechamentosBimestres = FechamentoBimestreSerializer(many=True)
+    confirmouAlteracaoHierarquica = serializers.BooleanField()
+    ehRegistroExistente = serializers.BooleanField()
+    migrado = serializers.BooleanField()
+    aplicacao = serializers.IntegerField()
+    criadoEm = serializers.DateTimeField(allow_null=True)
+    criadoPor = serializers.CharField(allow_null=True)
+    criadoRF = serializers.CharField(allow_null=True)
+    alteradoEm = serializers.DateTimeField(allow_null=True)
+    alteradoPor = serializers.CharField(allow_null=True)
+    alteradoRF = serializers.CharField(allow_null=True)

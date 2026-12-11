@@ -23,6 +23,7 @@ from apps.calendario.erros import (
     CODIGO_MODALIDADE_INVALIDA,
     CODIGO_NAO_ENCONTRADO,
     CODIGO_NOME_DUPLICADO,
+    CODIGO_TIPO_EVENTO_FERIADO_INVALIDO,
     CODIGO_TIPO_EVENTO_FERIADO_NAO_ENCONTRADO,
     MENSAGEM_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
     MENSAGEM_FERIADO_BLOQUEADO_POR_EVENTOS,
@@ -33,6 +34,7 @@ from apps.calendario.erros import (
     MENSAGEM_MODALIDADE_NAO_ENCONTRADA,
     MENSAGEM_NAO_ENCONTRADO,
     MENSAGEM_NOME_DUPLICADO,
+    MENSAGEM_TIPO_EVENTO_FERIADO_INVALIDO,
     MENSAGEM_TIPO_EVENTO_FERIADO_NAO_ENCONTRADO,
     PERIODOS_JA_CADASTRADOS,
     PERIODOS_NAO_CADASTRADOS,
@@ -57,7 +59,13 @@ from apps.calendario.validators import (
     ValidadorTipoCalendario,
 )
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
-from apps.core.constants import ModalidadePedagogica, StatusEvento, TipoFeriado
+from apps.core.constants import (
+    EventoLetivo,
+    LocalOcorrencia,
+    ModalidadePedagogica,
+    StatusEvento,
+    TipoFeriado,
+)
 from apps.core.repository import RespostaPaginada
 from apps.eventos.repository import RepositorioEvento, RepositorioTipoEvento
 from apps.motor_dias_letivos.dominio.dados_calendario import Bimestre, Escopo
@@ -93,7 +101,13 @@ class ServicoReplicacaoEventosFeriado:
         )
         self.repositorio_evento = repositorio_evento or RepositorioEvento()
 
-    def replicar(self, tipo_calendario_id: int, ano_letivo: int) -> None:
+    @transaction.atomic
+    def replicar(
+        self,
+        tipo_calendario_id: int,
+        ano_letivo: int,
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> None:
         """Garante feriados móveis e cria os eventos ainda ausentes.
 
         Os registros são gravados em nome do usuário de sistema, o que
@@ -104,10 +118,21 @@ class ServicoReplicacaoEventosFeriado:
             ano_letivo: Ano usado nas datas dos eventos.
 
         Raises:
-            TipoCalendarioError: Quando o tipo de evento Feriado não existe.
+            TipoCalendarioError: Quando o tipo de evento Feriado não existe,
+                não é do nível SME ou está configurado como letivo.
         """
-        self._garantir_feriados_moveis(ano_letivo, SISTEMA)
+        self.repositorio_feriado.bloquear_geracao_moveis(ano_letivo)
+        self.repositorio_evento.bloquear_calendario(tipo_calendario_id)
+        self._garantir_feriados_moveis(ano_letivo, usuario)
         tipo_evento = self._obter_tipo_evento_feriado()
+        if (
+            tipo_evento["local_ocorrencia"] != LocalOcorrencia.SME
+            or tipo_evento["letivo"] != EventoLetivo.NAO
+        ):
+            raise TipoCalendarioError(
+                CODIGO_TIPO_EVENTO_FERIADO_INVALIDO,
+                MENSAGEM_TIPO_EVENTO_FERIADO_INVALIDO,
+            )
         feriados = self.repositorio_feriado.listar_aplicaveis_ao_ano(
             ano_letivo
         )

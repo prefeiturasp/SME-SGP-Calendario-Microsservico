@@ -2,12 +2,25 @@
 
 from django.urls import URLPattern, path
 
-from apps.fechamento.api.views import ReaberturaDetalheView, ReaberturasView
+from apps.fechamento.api.views import (
+    PeriodosFechamentosAberturasView,
+    ReaberturaDetalheView,
+    ReaberturasView,
+)
 
 urlpatterns: list[URLPattern] = [
-    path("", ReaberturasView.as_view(), name="reaberturas-lista"),
     path(
-        "<uuid:codigo_uuid>/",
+        "periodos/fechamentos/aberturas",
+        PeriodosFechamentosAberturasView.as_view(),
+        name="periodos-fechamentos-aberturas",
+    ),
+    path(
+        "reaberturas/",
+        ReaberturasView.as_view(),
+        name="reaberturas-lista",
+    ),
+    path(
+        "reaberturas/<uuid:codigo_uuid>/",
         ReaberturaDetalheView.as_view(),
         name="reaberturas-detalhe",
     ),

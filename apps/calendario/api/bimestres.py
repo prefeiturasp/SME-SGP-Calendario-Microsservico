@@ -136,36 +136,24 @@ class BimestresView(ViewAutenticadaComPermissao):
 
     @extend_schema(
         summary="Cadastrar bimestres do calendário",
-        description=(
-            "Usa o usuário informado nos headers para auditoria. "
-            "Quando não informado, registra Sistema / 0."
-        ),
+        description="Registra na auditoria o usuário do token NOVO-SGP.",
         operation_id="bimestres_cadastrar",
         request=PeriodosEscolaresEntradaSerializer,
         responses={**_RESPOSTAS_ERRO, 201: PeriodosEscolaresSaidaSerializer},
     )
-    @exige_permissao(
-        Permissao.PERIODO_ESCOLAR_INCLUSAO,
-        Permissao.PERIODO_ESCOLAR_ALTERACAO,
-    )
+    @exige_permissao(Permissao.PERIODO_ESCOLAR_INCLUSAO)
     def post(self, request: Request, tipo_calendario_uuid: UUID) -> Response:
         """Cadastra os bimestres do calendário."""
         return self._salvar(request, tipo_calendario_uuid, alterar=False)
 
     @extend_schema(
         summary="Alterar bimestres do calendário",
-        description=(
-            "Usa o usuário informado nos headers para auditoria. "
-            "Quando não informado, registra Sistema / 0."
-        ),
+        description="Registra na auditoria o usuário do token NOVO-SGP.",
         operation_id="bimestres_alterar",
         request=PeriodosEscolaresEntradaSerializer,
         responses={**_RESPOSTAS_ERRO, 200: PeriodosEscolaresSaidaSerializer},
     )
-    @exige_permissao(
-        Permissao.PERIODO_ESCOLAR_INCLUSAO,
-        Permissao.PERIODO_ESCOLAR_ALTERACAO,
-    )
+    @exige_permissao(Permissao.PERIODO_ESCOLAR_ALTERACAO)
     def put(self, request: Request, tipo_calendario_uuid: UUID) -> Response:
         """Atualiza as datas dos bimestres em uma única operação."""
         return self._salvar(request, tipo_calendario_uuid, alterar=True)

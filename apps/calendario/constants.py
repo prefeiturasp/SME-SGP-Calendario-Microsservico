@@ -2,7 +2,7 @@
 
 from enum import IntEnum
 
-from apps.core.constants import Periodo, TipoFeriado
+from apps.core.constants import Aplicacao, Periodo, TipoFeriado
 
 PAGINACAO_INVALIDA = "PAGINACAO_INVALIDA"
 
@@ -16,6 +16,12 @@ PERIODOS_CHOICES = (
     (Periodo.SEMESTRAL.value, "Semestral"),
 )
 DESCRICAO_PERIODO: dict[int, str] = dict(PERIODOS_CHOICES)
+
+APLICACOES_CHOICES = (
+    (Aplicacao.SGP.value, "SGP"),
+    (Aplicacao.SONDAGEM_APLICACAO.value, "Sondagem Aplicação"),
+    (Aplicacao.SONDAGEM_DIGITACAO.value, "Sondagem Digitação"),
+)
 
 NUMERO_PAGINA_PADRAO = 1
 NUMERO_REGISTROS_PADRAO = 10

@@ -1,7 +1,12 @@
 """Testes do mapeamento dos models de reabertura."""
 
+from django.db import models
 from django.test import SimpleTestCase
 
+from apps.calendario.models import (
+    PeriodoFechamento,
+    PeriodoFechamentoBimestre,
+)
 from apps.core.models import ModeloBase
 from apps.fechamento.models import (
     FechamentoReabertura,
@@ -61,3 +66,40 @@ class MapeamentoTest(SimpleTestCase):
             FechamentoReabertura._meta.get_field("bimestres").related_model,
             FechamentoReaberturaBimestre,
         )
+
+
+class PeriodoFechamentoBimestreModelTest(SimpleTestCase):
+    """Protege as obrigatoriedades equivalentes ao legado."""
+
+    def test_vinculos_e_datas_sao_obrigatorios(self) -> None:
+        """Não permite fechamento sem pai, período ou datas."""
+        for nome in (
+            "periodo_fechamento",
+            "periodo_escolar",
+            "inicio_fechamento",
+            "final_fechamento",
+        ):
+            with self.subTest(nome=nome):
+                campo = PeriodoFechamentoBimestre._meta.get_field(nome)
+                self.assertFalse(campo.null)
+        self.assertIsInstance(
+            PeriodoFechamentoBimestre._meta.get_field("periodo_fechamento"),
+            models.ForeignKey,
+        )
+
+    def test_possui_campos_de_auditoria(self) -> None:
+        """Registra autor e momento de criação e alteração."""
+        for modelo in (PeriodoFechamento, PeriodoFechamentoBimestre):
+            self.assertTrue(issubclass(modelo, ModeloBase))
+            for nome in (
+                "criado_em",
+                "criado_por",
+                "criado_rf",
+                "alterado_em",
+                "alterado_por",
+                "alterado_rf",
+                "codigo_uuid",
+                "excluido",
+            ):
+                with self.subTest(modelo=modelo.__name__, nome=nome):
+                    self.assertIsNotNone(modelo._meta.get_field(nome))
