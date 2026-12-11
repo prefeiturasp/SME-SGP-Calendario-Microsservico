@@ -107,41 +107,18 @@ class PeriodoEscolar(models.Model):
         db_table = "periodo_escolar"
 
 
-class PeriodoFechamento(models.Model):
+class PeriodoFechamento(ModeloBase):
     """Representa um período de fechamento do calendário."""
 
     id = models.BigAutoField(primary_key=True)
     ue_id = models.BigIntegerField(null=True)
     dre_id = models.BigIntegerField(null=True)
     migrado = models.BooleanField(default=False, db_default=False)
-    criado_em = models.DateTimeField(db_default=Now())
-    criado_por = models.CharField(
-        max_length=200,
-        null=True,  # NOSONAR
-        blank=True,
-    )
-    alterado_em = models.DateTimeField(null=True)
-    alterado_por = models.CharField(
-        max_length=200,
-        null=True,  # NOSONAR
-        blank=True,
-    )
-    criado_rf = models.CharField(
-        max_length=100,
-        null=True,  # NOSONAR
-        blank=True,
-    )
-    alterado_rf = models.CharField(
-        max_length=100,
-        null=True,  # NOSONAR
-        blank=True,
-    )
     aplicacao = models.IntegerField(
         choices=APLICACOES_CHOICES,
         blank=True,
         null=True,
     )
-    codigo_uuid = models.UUIDField(null=True, unique=True)
 
     class Meta:
         """Configura o mapeamento da tabela."""
@@ -149,7 +126,7 @@ class PeriodoFechamento(models.Model):
         db_table = "periodo_fechamento"
 
 
-class PeriodoFechamentoBimestre(models.Model):
+class PeriodoFechamentoBimestre(ModeloBase):
     """Representa a relação entre período de fechamento e bimestre."""
 
     id = models.BigAutoField(primary_key=True)
@@ -165,21 +142,6 @@ class PeriodoFechamentoBimestre(models.Model):
     )
     inicio_fechamento = models.DateTimeField()
     final_fechamento = models.DateTimeField()
-    codigo_uuid = models.UUIDField(null=True, unique=True)
-    criado_em = models.DateTimeField(db_default=Now())
-    criado_por = models.CharField(
-        max_length=200, null=True, blank=True  # NOSONAR
-    )
-    criado_rf = models.CharField(
-        max_length=100, null=True, blank=True  # NOSONAR
-    )
-    alterado_em = models.DateTimeField(null=True)
-    alterado_por = models.CharField(
-        max_length=200, null=True, blank=True  # NOSONAR
-    )
-    alterado_rf = models.CharField(
-        max_length=100, null=True, blank=True  # NOSONAR
-    )
 
     class Meta:
         """Configura o mapeamento da tabela."""

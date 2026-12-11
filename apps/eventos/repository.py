@@ -11,16 +11,15 @@ from uuid import UUID
 
 from django.db import models, transaction
 from django.db.models import Q, QuerySet
-from django.utils import timezone
-
-from apps.core.auditoria import SISTEMA, UsuarioAuditoria
-from apps.core.models import AcaoOutbox
 from django.db.models.functions import Coalesce, Lower, Trim
+from django.utils import timezone
 
 from apps.abrangencia.constants import TipoNivelAcesso
 from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
 from apps.calendario.models import Dre, FeriadoCalendario, TipoCalendario, Ue
+from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import CodigoTipoEvento, TipoFeriado
+from apps.core.models import AcaoOutbox
 from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento, EventoFechamento, EventoTipo
 
@@ -292,7 +291,7 @@ class RepositorioEvento(RepositorioBase[Evento]):
             )
             registro = self._obter_dados(instancia.pk)
         return registro
-    
+
     def id_do_calendario(self, codigo_uuid: UUID) -> int:
         """Obtém a chave interna de um tipo de calendário ativo.
 
@@ -639,6 +638,7 @@ class RepositorioEventoFechamento(RepositorioBase[EventoFechamento]):
         )
         return cast(dict[str, object] | None, registro)
 
+    @transaction.atomic
     def garantir_vinculo(
         self,
         evento_id: int,

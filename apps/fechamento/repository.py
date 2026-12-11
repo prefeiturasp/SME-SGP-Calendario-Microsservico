@@ -6,7 +6,7 @@ from datetime import date, datetime, time
 from typing import Any, cast
 from uuid import UUID, uuid4
 
-from django.db import models
+from django.db import models, transaction
 from django.db.models import DateTimeField, Func, Q, QuerySet, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -712,6 +712,7 @@ class RepositorioPeriodoFechamento:
         )
         return {**fechamento, "bimestres": bimestres}
 
+    @transaction.atomic
     def salvar(
         self,
         tipo_calendario_id: int,
@@ -738,7 +739,6 @@ class RepositorioPeriodoFechamento:
                 criado_em=agora,
                 criado_por=usuario.nome,
                 criado_rf=usuario.rf,
-                codigo_uuid=uuid4(),
             )
         else:
             for campo, valor in campos.items():
@@ -771,7 +771,6 @@ class RepositorioPeriodoFechamento:
                     periodo_escolar_id=periodo_id,
                     inicio_fechamento=inicio,
                     final_fechamento=final,
-                    codigo_uuid=uuid4(),
                     criado_em=agora,
                     criado_por=usuario.nome,
                     criado_rf=usuario.rf,

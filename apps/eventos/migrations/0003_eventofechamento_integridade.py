@@ -1,11 +1,14 @@
+"""Garante um único vínculo ativo para cada fechamento bimestral."""
+
 import django.db.models.deletion
 from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+    """Adiciona a restrição de integridade do evento de fechamento."""
 
     dependencies = [
-        ("calendario", "0004_alter_periodofechamento_aplicacao_and_more"),
+        ("calendario", "0003_ajusta_periodos_fechamento"),
         ("eventos", "0002_alter_evento_tipo_calendario"),
     ]
 
