@@ -17,6 +17,34 @@ def preencher_codigos_uuid(apps, _schema_editor) -> None:
             registro.save(update_fields=["codigo_uuid"])
 
 
+def configurar_defaults_uuid_postgres(_apps, schema_editor) -> None:
+    """Mantém a geração de UUID pelo banco quando ele é PostgreSQL."""
+    if schema_editor.connection.vendor != "postgresql":
+        return
+    schema_editor.execute(
+        'ALTER TABLE "periodo_fechamento" '
+        'ALTER COLUMN "codigo_uuid" SET DEFAULT gen_random_uuid()'
+    )
+    schema_editor.execute(
+        'ALTER TABLE "periodo_fechamento_bimestre" '
+        'ALTER COLUMN "codigo_uuid" SET DEFAULT gen_random_uuid()'
+    )
+
+
+def remover_defaults_uuid_postgres(_apps, schema_editor) -> None:
+    """Remove os defaults ao reverter a migration no PostgreSQL."""
+    if schema_editor.connection.vendor != "postgresql":
+        return
+    schema_editor.execute(
+        'ALTER TABLE "periodo_fechamento" '
+        'ALTER COLUMN "codigo_uuid" DROP DEFAULT'
+    )
+    schema_editor.execute(
+        'ALTER TABLE "periodo_fechamento_bimestre" '
+        'ALTER COLUMN "codigo_uuid" DROP DEFAULT'
+    )
+
+
 class Migration(migrations.Migration):
     """Consolida os ajustes dos períodos de fechamento."""
 
@@ -105,22 +133,52 @@ class Migration(migrations.Migration):
             preencher_codigos_uuid,
             migrations.RunPython.noop,
         ),
-        migrations.AlterField(
-            model_name="periodofechamento",
-            name="codigo_uuid",
-            field=models.UUIDField(
-                db_default=django.contrib.postgres.functions.RandomUUID(),
-                default=uuid.uuid4,
-                unique=True,
-            ),
+        migrations.SeparateDatabaseAndState(
+            database_operations=[
+                migrations.AlterField(
+                    model_name="periodofechamento",
+                    name="codigo_uuid",
+                    field=models.UUIDField(
+                        default=uuid.uuid4,
+                        unique=True,
+                    ),
+                ),
+                migrations.AlterField(
+                    model_name="periodofechamentobimestre",
+                    name="codigo_uuid",
+                    field=models.UUIDField(
+                        default=uuid.uuid4,
+                        unique=True,
+                    ),
+                ),
+            ],
+            state_operations=[
+                migrations.AlterField(
+                    model_name="periodofechamento",
+                    name="codigo_uuid",
+                    field=models.UUIDField(
+                        db_default=(
+                            django.contrib.postgres.functions.RandomUUID()
+                        ),
+                        default=uuid.uuid4,
+                        unique=True,
+                    ),
+                ),
+                migrations.AlterField(
+                    model_name="periodofechamentobimestre",
+                    name="codigo_uuid",
+                    field=models.UUIDField(
+                        db_default=(
+                            django.contrib.postgres.functions.RandomUUID()
+                        ),
+                        default=uuid.uuid4,
+                        unique=True,
+                    ),
+                ),
+            ],
         ),
-        migrations.AlterField(
-            model_name="periodofechamentobimestre",
-            name="codigo_uuid",
-            field=models.UUIDField(
-                db_default=django.contrib.postgres.functions.RandomUUID(),
-                default=uuid.uuid4,
-                unique=True,
-            ),
+        migrations.RunPython(
+            configurar_defaults_uuid_postgres,
+            remover_defaults_uuid_postgres,
         ),
     ]
