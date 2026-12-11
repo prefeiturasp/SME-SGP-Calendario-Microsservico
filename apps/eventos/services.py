@@ -439,7 +439,8 @@ class ServicoEvento:
 
         Raises:
             ErroDominio: Quando o evento está em aprovação, o tipo dele é
-                somente leitura ou ele é de um feriado.
+                somente leitura, ele foi criado pelo fechamento ou é de um
+                feriado.
         """
         if not self._pode_alterar(atual):
             raise _erro(CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO)
@@ -452,13 +453,22 @@ class ServicoEvento:
 
         Returns:
             Falso quando o evento está em aprovação, o tipo dele é somente
-            leitura ou ele é de um feriado.
+            leitura, ele foi criado pelo fechamento ou é de um feriado.
         """
         tipo = self._buscar_tipo(atual.get("tipo_evento_id"))
         somente_leitura = bool(tipo and tipo.get("somente_leitura"))
         em_aprovacao = atual.get("status") == StatusEvento.AGUARDANDO_APROVACAO
+        originado_por_fechamento = bool(
+            atual.get("originado_por_fechamento")
+            or self._repositorio.originado_por_fechamento(
+                cast(int, atual["id"])
+            )
+        )
         return not (
-            somente_leitura or em_aprovacao or self._eh_feriado(atual, tipo)
+            somente_leitura
+            or em_aprovacao
+            or originado_por_fechamento
+            or self._eh_feriado(atual, tipo)
         )
 
     def _eh_feriado(

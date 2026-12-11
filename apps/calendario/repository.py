@@ -159,7 +159,7 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
             registros = registros.exclude(
                 codigo_uuid=codigo_uuid_desconsiderado
             )
-        return registros.exists()
+        return cast(bool, registros.exists())
 
     def possui_eventos(self, codigo_uuid: UUID | str) -> bool:
         """Informa se existe qualquer evento vinculado ao tipo.

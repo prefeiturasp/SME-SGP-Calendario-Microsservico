@@ -36,6 +36,7 @@ from apps.eventos.models import Evento, EventoFechamento, EventoTipo
 from apps.eventos.repository import (
     CAMPOS_PUBLICOS_TIPO_EVENTO,
     RepositorioEvento,
+    RepositorioEventoFechamento,
     RepositorioTipoEvento,
 )
 
@@ -467,6 +468,7 @@ class ObterDetalheTest(RepositorioEventoBase):
             vinculo = PeriodoFechamentoBimestre.objects.create(
                 periodo_fechamento=fechamento,
                 periodo_escolar=periodo,
+                inicio_fechamento="2026-02-20T00:00:00Z",
                 final_fechamento="2026-03-01T00:00:00Z",
             )
             EventoFechamento.objects.create(
@@ -477,6 +479,7 @@ class ObterDetalheTest(RepositorioEventoBase):
 
         self.assertEqual(detalhe["nome"], "Fechamento")
         self.assertEqual(detalhe["bimestre"], [1, 2])
+        self.assertIs(detalhe["originado_por_fechamento"], True)
 
     def test_traz_os_codigos_uuid_do_calendario_e_do_feriado(self) -> None:
         """O detalhe informa os códigos públicos do calendário e do feriado."""
@@ -496,9 +499,10 @@ class ObterDetalheTest(RepositorioEventoBase):
         self.assertEqual(detalhe["feriado_id"], feriado.id)
         self.assertIsNone(simples["feriado_uuid"])
 
-    def test_ignora_vinculos_excluidos_ou_sem_periodo(self) -> None:
-        """Vínculo excluído ou sem período escolar não conta."""
+    def test_ignora_vinculo_excluido(self) -> None:
+        """Vínculo excluído não conta."""
         evento = self._evento("Fechamento", "2026-03-01")
+        fechamento = PeriodoFechamento.objects.create(aplicacao=1)
         periodo = PeriodoEscolar.objects.create(
             tipo_calendario=self.calendario,
             bimestre=3,
@@ -506,29 +510,26 @@ class ObterDetalheTest(RepositorioEventoBase):
             periodo_fim="2026-03-01T00:00:00Z",
         )
         vinculo = PeriodoFechamentoBimestre.objects.create(
-            periodo_escolar=periodo, final_fechamento="2026-03-01T00:00:00Z"
-        )
-        sem_periodo = PeriodoFechamentoBimestre.objects.create(
-            final_fechamento="2026-03-01T00:00:00Z"
+            periodo_fechamento=fechamento,
+            periodo_escolar=periodo,
+            inicio_fechamento="2026-02-20T00:00:00Z",
+            final_fechamento="2026-03-01T00:00:00Z",
         )
         EventoFechamento.objects.create(
             id=1, evento=evento, fechamento=vinculo, excluido=True
         )
-        EventoFechamento.objects.create(
-            id=2, evento=evento, fechamento=sem_periodo
-        )
 
-        self.assertEqual(
-            self.repositorio.obter_detalhe(evento.codigo_uuid)["bimestre"], []
-        )
+        detalhe = self.repositorio.obter_detalhe(evento.codigo_uuid)
+        self.assertEqual(detalhe["bimestre"], [])
+        self.assertIs(detalhe["originado_por_fechamento"], False)
 
     def test_evento_sem_vinculo_tem_lista_vazia(self) -> None:
         """Evento sem fechamento devolve bimestres vazios."""
         evento = self._evento("Simples", "2026-03-01")
 
-        self.assertEqual(
-            self.repositorio.obter_detalhe(evento.codigo_uuid)["bimestre"], []
-        )
+        detalhe = self.repositorio.obter_detalhe(evento.codigo_uuid)
+        self.assertEqual(detalhe["bimestre"], [])
+        self.assertIs(detalhe["originado_por_fechamento"], False)
 
     def test_evento_inexistente_ou_excluido(self) -> None:
         """Levanta erro quando o evento não existe ou foi excluído."""
@@ -543,6 +544,48 @@ class ObterDetalheTest(RepositorioEventoBase):
                 self.assertRaises(ObjectDoesNotExist),
             ):
                 self.repositorio.obter_detalhe(codigo)
+
+
+class EventoFechamentoRepositoryTest(RepositorioEventoBase):
+    """Confere a reativação do vínculo que identifica a origem do evento."""
+
+    def test_reativa_e_aponta_para_o_evento_atual(self) -> None:
+        """Reutiliza o vínculo excluído e registra quem fez a alteração."""
+        antigo = self._evento("Antigo", "2026-03-01")
+        atual = self._evento("Atual", "2026-03-02")
+        fechamento = PeriodoFechamento.objects.create(aplicacao=1)
+        periodo = PeriodoEscolar.objects.create(
+            tipo_calendario=self.calendario,
+            bimestre=1,
+            periodo_inicio="2026-01-01T00:00:00Z",
+            periodo_fim="2026-03-01T00:00:00Z",
+        )
+        bimestre = PeriodoFechamentoBimestre.objects.create(
+            periodo_fechamento=fechamento,
+            periodo_escolar=periodo,
+            inicio_fechamento="2026-02-20T00:00:00Z",
+            final_fechamento="2026-03-01T00:00:00Z",
+        )
+        vinculo = EventoFechamento.objects.create(
+            evento=antigo,
+            fechamento=bimestre,
+            excluido=True,
+        )
+        usuario = UsuarioAuditoria("Maria", "1234567")
+
+        resultado = RepositorioEventoFechamento().garantir_vinculo(
+            atual.id,
+            bimestre.id,
+            usuario,
+        )
+
+        vinculo.refresh_from_db()
+        self.assertEqual(resultado["id"], vinculo.id)
+        self.assertEqual(vinculo.evento_id, atual.id)
+        self.assertFalse(vinculo.excluido)
+        self.assertEqual(vinculo.alterado_por, "Maria")
+        self.assertEqual(vinculo.alterado_rf, "1234567")
+        self.assertIsNotNone(vinculo.alterado_em)
 
 
 def _feriado(tipo: TipoFeriado, **campos: object) -> FeriadoCalendario:

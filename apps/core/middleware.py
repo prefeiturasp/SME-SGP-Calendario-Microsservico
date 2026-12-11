@@ -11,7 +11,11 @@ from rest_framework.permissions import IsAuthenticated
 
 from apps.core.api.excecoes import montar_corpo_erro
 from apps.core.api.views import ViewAutenticada, ViewAutenticadaComPermissao
-from apps.core.authentication import AutenticacaoApiKey, AutenticacaoBearer
+from apps.core.authentication import (
+    AutenticacaoApiKey,
+    AutenticacaoApiKeyEBearer,
+    AutenticacaoBearer,
+)
 from apps.core.permissoes import (
     PermissaoPerfilAtivo,
     obter_permissoes_exigidas,
@@ -55,7 +59,10 @@ def _protecao_valida(nome: str, callback: Callable[..., Any]) -> bool:
             autenticadores == (AutenticacaoApiKey,)
             and IsAuthenticated in permissoes
         )
-    if autenticadores != (AutenticacaoBearer,):
+    if autenticadores not in (
+        (AutenticacaoBearer,),
+        (AutenticacaoApiKeyEBearer,),
+    ):
         return False
     if issubclass(view, ViewAutenticada) and not issubclass(
         view, ViewAutenticadaComPermissao
