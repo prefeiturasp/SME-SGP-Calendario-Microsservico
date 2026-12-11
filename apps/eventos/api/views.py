@@ -50,6 +50,7 @@ from apps.eventos.erros import (
     CODIGO_TIPO_EVENTO_PARAMETROS_INVALIDOS,
 )
 from apps.eventos.exceptions import TipoEventoError
+from apps.eventos.permissoes_feriado import abrangencia_para_inclusao_feriado
 from apps.eventos.serializers import (
     EventoDetalheSerializer,
     EventoEntradaSerializer,
@@ -115,7 +116,11 @@ class EventoListaView(ViewAutenticadaComPermissao):
             "confirmada. Com repetição, cria um evento para cada data e "
             "informa as datas recusadas; com calendários para copiar, "
             "informa o resultado de cada destino. O token Bearer identifica "
-            "quem fez o cadastro."
+            "quem fez o cadastro. Feriado manual exige perfil de nível SME "
+            "e móvel ativo do ano, com data no ano letivo, "
+            "não letivo e sem DRE/UE. Duplicação é recusada com "
+            "FERIADO_JA_CADASTRADO; dados inválidos retornam "
+            "FERIADO_MANUAL_INVALIDO."
         ),
         operation_id="eventos_criar",
         request=EventoEntradaSerializer,
@@ -124,6 +129,7 @@ class EventoListaView(ViewAutenticadaComPermissao):
             **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: ResultadoSerializer(many=True),
             **ERROS_DE_ESCRITA,
+            503: RespostaErroSerializer,
         },
     )
     @exige_permissao(Permissao.EVENTO_INCLUSAO)
@@ -138,10 +144,16 @@ class EventoListaView(ViewAutenticadaComPermissao):
         """
         entrada = EventoEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
-        resultado = ServicoEvento().criar(
+        servico = ServicoEvento()
+        abrangencia = (
+            abrangencia_para_inclusao_feriado(request.user)
+            if servico.eh_feriado(entrada.validated_data)
+            else abrangencia_do_usuario(request.user)
+        )
+        resultado = servico.criar(
             entrada.validated_data,
             usuario=exigir_usuario(request),
-            abrangencia=abrangencia_do_usuario(request.user),
+            abrangencia=abrangencia,
         )
         return Response(ResultadoSerializer(resultado, many=True).data)
 
@@ -153,7 +165,9 @@ class EventoListaView(ViewAutenticadaComPermissao):
             "com a lista de códigos UUID "
             '(``{"codigos_uuid": ["<uuid>", ...]}``) ou a própria lista. '
             "Não confere se outros eventos dependem dos "
-            "excluídos."
+            "excluídos. Feriados fixos e móveis não podem ser excluídos: "
+            "um lote com feriado é integralmente recusado com o código "
+            "FERIADO_NAO_PODE_SER_EXCLUIDO (400)."
         ),
         operation_id="eventos_excluir",
         request=ExclusaoEventosSerializer,
@@ -197,6 +211,10 @@ class EventoDetalheView(ViewAutenticadaComPermissao):
     @extend_schema(
         tags=TAGS,
         summary="Consulta evento",
+        description=(
+            "Inclui pode_alterar e pode_excluir; "
+            "feriados são somente consulta."
+        ),
         operation_id="eventos_obter",
         responses={
             **ERROS_DE_AUTENTICACAO_E_PERMISSAO,

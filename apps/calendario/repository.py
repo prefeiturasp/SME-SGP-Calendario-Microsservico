@@ -9,7 +9,7 @@ from datetime import date, datetime, time
 from typing import cast
 from uuid import UUID, uuid4
 
-from django.db import models, transaction
+from django.db import connection, models, transaction
 from django.db.models.functions import Lower, Trim
 from django.utils import timezone
 
@@ -33,6 +33,7 @@ from apps.motor_dias_letivos.dominio.dados_calendario import Bimestre
 MENSAGEM_PAGINACAO_NEGATIVA = (
     "Os parâmetros de paginação não podem ser negativos."
 )
+CHAVE_BLOQUEIO_FERIADOS_MOVEIS = 161326
 
 CAMPOS_PUBLICOS_TIPO_CALENDARIO = (
     "codigo_uuid",
@@ -438,6 +439,21 @@ class RepositorioFeriadoCalendario(RepositorioBase[FeriadoCalendario]):
     def __init__(self) -> None:
         """Configura o model de tipo de feriado."""
         super().__init__(FeriadoCalendario)
+
+    def bloquear_geracao_moveis(self, ano: int) -> None:
+        """Impede gerações simultâneas do catálogo móvel do mesmo ano.
+
+        Mantém o bloqueio até o fim da transação atual.
+        Deve ser chamado dentro de ``transaction.atomic``.
+
+        Args:
+            ano: Ano do catálogo de feriados móveis.
+        """
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(%s, %s)",
+                [CHAVE_BLOQUEIO_FERIADOS_MOVEIS, ano],
+            )
 
     def listar(
         self,

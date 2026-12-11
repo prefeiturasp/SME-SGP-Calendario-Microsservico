@@ -56,6 +56,7 @@ class ViewsEventoBase(SimpleTestCase):
         patcher = patch(SERVICO)
         self.addCleanup(patcher.stop)
         self.servico: MagicMock = patcher.start().return_value
+        self.servico.eh_feriado.return_value = False
 
 
 class AutenticacaoTest(ViewsEventoBase):
@@ -168,6 +169,26 @@ class CriarTest(ViewsEventoBase):
         )
         dados = self.servico.criar.call_args.args[0]
         self.assertEqual(dados["data_inicio"], date(2026, 3, 10))
+
+    def test_evento_comum_nao_acessa_autorizacao_especifica_de_feriado(
+        self,
+    ) -> None:
+        """O cadastro comum conserva o caminho de abrangência existente."""
+        self.servico.criar.return_value = [
+            {"mensagem": MENSAGEM_EVENTO_CADASTRADO, "sucesso": True}
+        ]
+        with patch(
+            "apps.eventos.api.views.abrangencia_para_inclusao_feriado"
+        ) as confirmar_feriado:
+            resposta = self.cliente.post(
+                reverse("eventos-lista"), CORPO, format="json"
+            )
+        self.assertEqual(resposta.status_code, 200)
+        confirmar_feriado.assert_not_called()
+        self.assertEqual(
+            self.servico.criar.call_args.kwargs["abrangencia"],
+            ABRANGENCIA_SME,
+        )
 
     def test_corpo_invalido_responde_400(self) -> None:
         """Corpo incompleto lista os campos com erro."""
@@ -317,6 +338,7 @@ class DetalheTest(ViewsEventoBase):
             "data_fim": date(2026, 3, 10),
             "letivo": 2,
             "pode_alterar": True,
+            "pode_excluir": True,
             "pode_alterar_excluir_por_perfil_abrangencia": True,
             "recorrencia_eventos": None,
             "feriado_id": None,

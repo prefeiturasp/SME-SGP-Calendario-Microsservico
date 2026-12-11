@@ -236,12 +236,27 @@ class SemEventoTest(SimpleTestCase):
                 self.assertFalse(dia.dia_letivo)
                 self.assertEqual(dia.motivo, Motivo.FIM_DE_SEMANA)
 
-    def test_carnaval_depende_de_suspensao_cadastrada(self) -> None:
-        """Conta o dia de Carnaval sem cadastro e aplica a suspensão da SME."""
-        data = date(2026, 2, 16)
-        self.assertTrue(dia_de(calendario(), data).dia_letivo)
-        suspensao = evento(SUSPENSAO_DE_ATIVIDADES, data, escopo="SME")
-        self.assertFalse(dia_de(calendario(suspensao), data).dia_letivo)
+    def test_carnaval_e_feriado_sem_evento_cadastrado(self) -> None:
+        """Não conta segunda e terça; quarta mantém a regra de dia útil."""
+        cal = calendario()
+        for data in (date(2026, 2, 16), date(2026, 2, 17)):
+            with self.subTest(data=data):
+                dia = dia_de(cal, data)
+                self.assertFalse(dia.dia_letivo)
+                self.assertEqual(dia.motivo, Motivo.FERIADO)
+        self.assertTrue(dia_de(cal, date(2026, 2, 18)).dia_letivo)
+
+    def test_eventos_de_carnaval_nao_descontam_dias_em_dobro(self) -> None:
+        """O total é igual com ou sem os eventos de feriado materializados."""
+        eventos = [
+            evento(CodigoTipoEvento.FERIADO, data, escopo="SME")
+            for data in (date(2026, 2, 16), date(2026, 2, 17))
+        ]
+        sem_eventos = classificar_calendario(calendario())
+        com_eventos = classificar_calendario(calendario(*eventos))
+        self.assertEqual(com_eventos.total, sem_eventos.total)
+        self.assertEqual(com_eventos.por_mes, sem_eventos.por_mes)
+        self.assertEqual(sem_eventos.por_mes[(2026, 2)], 16)
 
     def test_autorizacao_da_sme_supera_bloqueio_na_ue(self) -> None:
         """Conta a reposição da UE autorizada pela SME na data bloqueada."""
@@ -488,7 +503,7 @@ class LetivoTest(SimpleTestCase):
     def test_varios_eventos_contam_um_dia(self) -> None:
         """Conta a data uma vez com vários eventos letivos."""
         cal = calendario(letivo(SABADO, id=8), letivo(SABADO, id=3))
-        self.assertEqual(resultado(cal).total, 215)
+        self.assertEqual(resultado(cal).total, 213)
 
     def test_dia_util_com_evento_letivo(self) -> None:
         """Grava o evento letivo em dia útil."""
@@ -546,37 +561,37 @@ class TotaisTest(SimpleTestCase):
         self.resultado = resultado(calendario())
 
     def test_total_e_dias_faltantes(self) -> None:
-        """Soma 214 dias e não falta nenhum para o mínimo de 200."""
-        self.assertEqual(self.resultado.total, 214)
+        """Soma 212 dias e não falta nenhum para o mínimo de 200."""
+        self.assertEqual(self.resultado.total, 212)
         self.assertEqual(self.resultado.minimo, 200)
         self.assertEqual(self.resultado.dias_faltantes, 0)
 
     def test_por_bimestre(self) -> None:
         """Soma os dias de cada bimestre."""
         self.assertEqual(
-            self.resultado.por_bimestre, {1: 60, 2: 44, 3: 52, 4: 58}
+            self.resultado.por_bimestre, {1: 58, 2: 44, 3: 52, 4: 58}
         )
 
     def test_por_semestre_no_anual(self) -> None:
         """Põe os bimestres 1 e 2 no 1º semestre e 3 e 4 no 2º."""
-        self.assertEqual(self.resultado.por_semestre, {1: 104, 2: 110})
+        self.assertEqual(self.resultado.por_semestre, {1: 102, 2: 110})
 
     def test_por_mes_com_meses_sem_dia_letivo(self) -> None:
         """Traz todos os meses da janela, com zero em janeiro."""
         por_mes = self.resultado.por_mes
         self.assertEqual(len(por_mes), 12)
         self.assertEqual(por_mes[(2026, 1)], 0)
-        self.assertEqual(por_mes[(2026, 2)], 18)
+        self.assertEqual(por_mes[(2026, 2)], 16)
         self.assertEqual(por_mes[(2026, 7)], 13)
-        self.assertEqual(sum(por_mes.values()), 214)
+        self.assertEqual(sum(por_mes.values()), 212)
 
     def test_dias_faltantes_abaixo_do_minimo(self) -> None:
         """Calcula os dias que faltam quando o total fica abaixo."""
         cal = calendario()
         sem_o_4o = cast(Calendario, replace(cal, bimestres=cal.bimestres[:3]))
         resultado_sem_o_4o = resultado(sem_o_4o)
-        self.assertEqual(resultado_sem_o_4o.total, 156)
-        self.assertEqual(resultado_sem_o_4o.dias_faltantes, 44)
+        self.assertEqual(resultado_sem_o_4o.total, 154)
+        self.assertEqual(resultado_sem_o_4o.dias_faltantes, 46)
 
     def test_semestral(self) -> None:
         """Usa o mínimo de 100 e o semestre do tipo."""

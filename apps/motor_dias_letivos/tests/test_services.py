@@ -28,7 +28,7 @@ ESCOPO_UE = Escopo(tipo_calendario_id=95, ue_codigo=UE)
 CABECALHO_SME = {
     "tipo_calendario_id": 95,
     "ue_codigo": None,
-    "total_dias_letivos": 216,
+    "total_dias_letivos": 214,
     "minimo_dias_letivos": 200,
     "dias_faltantes": 0,
     "ultima_alteracao": "2026-01-02T13:00:00+00:00",
@@ -73,14 +73,14 @@ class GerarTest(VisaoTestCase):
         )
         cabecalho = self.servico.gerar(95, UE)
         self.assertEqual(cabecalho["ue_codigo"], UE)
-        self.assertEqual(cabecalho["total_dias_letivos"], 215)
+        self.assertEqual(cabecalho["total_dias_letivos"], 213)
         visao = VisaoCalendario.objects.get(ue_codigo=UE)
         self.assertEqual(visao.dre_codigo, DRE)
 
     def test_visao_da_sme_ignora_evento_da_ue(self) -> None:
         """Não conta na visão da SME o evento de uma UE."""
         self.banco = BancoSimulado(eventos=[nao_letivo(UE)])
-        self.assertEqual(self.servico.gerar(95)["total_dias_letivos"], 216)
+        self.assertEqual(self.servico.gerar(95)["total_dias_letivos"], 214)
 
     def test_usuario_na_auditoria(self) -> None:
         """Grava quem pediu a geração."""
@@ -93,7 +93,7 @@ class GerarTest(VisaoTestCase):
         self.servico.gerar(95)
         self.banco = BancoSimulado(eventos=[nao_letivo()])
         cabecalho = self.servico.gerar(95)
-        self.assertEqual(cabecalho["total_dias_letivos"], 215)
+        self.assertEqual(cabecalho["total_dias_letivos"], 213)
         visao = VisaoCalendario.objects.get(tipo_calendario_id=95)
         self.assertEqual(visao.dias.count(), 365)
         self.assertFalse(visao.dias.get(data=date(2026, 3, 10)).dia_letivo)
@@ -175,7 +175,7 @@ class CalcularTest(VisaoTestCase):
     def test_calcula_sem_gravar(self) -> None:
         """Devolve o resultado e não cria a visão."""
         resultado = ServicoVisaoCalendario().calcular(95)
-        self.assertEqual(resultado.total, 216)
+        self.assertEqual(resultado.total, 214)
         self.assertFalse(VisaoCalendario.objects.exists())
 
 
@@ -201,7 +201,7 @@ class ConsultarTest(VisaoTestCase):
         self.assertEqual(
             visao["por_bimestre"],
             [
-                {"bimestre": 1, "total": 60},
+                {"bimestre": 1, "total": 58},
                 {"bimestre": 2, "total": 44},
                 {"bimestre": 3, "total": 53},
                 {"bimestre": 4, "total": 59},
@@ -209,7 +209,7 @@ class ConsultarTest(VisaoTestCase):
         )
         self.assertEqual(
             visao["por_semestre"],
-            [{"semestre": 1, "total": 104}, {"semestre": 2, "total": 112}],
+            [{"semestre": 1, "total": 102}, {"semestre": 2, "total": 112}],
         )
         self.assertEqual(len(visao["dias"]), 365)
         self.assertEqual(
@@ -240,7 +240,7 @@ class ConsultarTest(VisaoTestCase):
         """Devolve a visão da SME quando a UE não tem a sua."""
         visao = self.servico.consultar(95, UE)
         self.assertIsNone(visao["ue_codigo"])
-        self.assertEqual(visao["total_dias_letivos"], 216)
+        self.assertEqual(visao["total_dias_letivos"], 214)
 
     def test_ue_com_visao_propria(self) -> None:
         """Devolve a visão da UE quando ela existe."""
@@ -250,7 +250,7 @@ class ConsultarTest(VisaoTestCase):
         self.servico.gerar(95, UE)
         visao = self.servico.consultar(95, UE)
         self.assertEqual(visao["ue_codigo"], UE)
-        self.assertEqual(visao["total_dias_letivos"], 215)
+        self.assertEqual(visao["total_dias_letivos"], 213)
 
     def test_visao_nao_gerada(self) -> None:
         """Recusa calendário sem visão da SME nem da UE."""

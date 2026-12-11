@@ -31,6 +31,8 @@ CAMPOS_LISTA = (
     "nome",
     "tipo_evento_id",
     "tipo_evento__descricao",
+    "tipo_evento__codigo",
+    "feriado_id",
     "dre_id",
     "ue_id",
     "status",
@@ -263,6 +265,39 @@ class RepositorioEvento(RepositorioBase[Evento]):
             excluido=False,
         ).exists()
 
+    def bloquear_calendario(self, tipo_calendario_id: int) -> None:
+        """Bloqueia o calendário durante a inclusão de feriados.
+
+        Deve ser chamado dentro de ``transaction.atomic``.
+
+        Args:
+            tipo_calendario_id: Chave interna do calendário de destino.
+
+        Raises:
+            ObjectDoesNotExist: Quando o calendário não existe.
+        """
+        TipoCalendario.objects.select_for_update().get(pk=tipo_calendario_id)
+
+    def obter_feriado_ativo(self, feriado_id: int) -> dict[str, Any]:
+        """Consulta o feriado ativo selecionado no cadastro do evento.
+
+        Args:
+            feriado_id: Chave interna do feriado.
+
+        Returns:
+            Tipo e data do feriado.
+
+        Raises:
+            ObjectDoesNotExist: Quando o feriado não existe, está inativo
+                ou foi excluído.
+        """
+        return cast(
+            dict[str, Any],
+            FeriadoCalendario.objects.values("tipo", "data_feriado").get(
+                pk=feriado_id, ativo=True, excluido=False
+            ),
+        )
+
     def atualizar_incluindo_excluido(
         self,
         identificador: int,
@@ -389,11 +424,14 @@ class RepositorioEvento(RepositorioBase[Evento]):
             "pagina_atual": pagina_atual,
         }
 
-    def obter_por_uuid(self, codigo_uuid: UUID | str) -> dict[str, object]:
+    def obter_por_uuid(
+        self, codigo_uuid: UUID | str, *, bloquear: bool = False
+    ) -> dict[str, object]:
         """Obtém um evento ativo pelo código UUID.
 
         Args:
             codigo_uuid: Código UUID do evento.
+            bloquear: Mantém o registro bloqueado durante a alteração.
 
         Returns:
             Todos os campos do evento.
@@ -401,7 +439,10 @@ class RepositorioEvento(RepositorioBase[Evento]):
         Raises:
             ObjectDoesNotExist: Quando o evento não existe ou foi excluído.
         """
-        evento = self.gerenciador.values().get(
+        registros = self.gerenciador.all()
+        if bloquear:
+            registros = registros.select_for_update()
+        evento = registros.values().get(
             codigo_uuid=codigo_uuid, excluido=False
         )
         return cast(dict[str, object], evento)
@@ -452,12 +493,13 @@ class RepositorioEvento(RepositorioBase[Evento]):
         ).exists()
 
     def listar_por_uuids(
-        self, codigos_uuid: Sequence[UUID]
+        self, codigos_uuid: Sequence[UUID], *, bloquear: bool = False
     ) -> list[dict[str, object]]:
         """Lista os eventos ativos de uma lista de códigos UUID.
 
         Args:
             codigos_uuid: Códigos UUID dos eventos.
+            bloquear: Mantém os registros bloqueados durante a exclusão.
 
         Returns:
             Eventos encontrados; códigos inexistentes ou excluídos ficam de
@@ -466,6 +508,8 @@ class RepositorioEvento(RepositorioBase[Evento]):
         eventos = self.gerenciador.filter(
             codigo_uuid__in=codigos_uuid, excluido=False
         )
+        if bloquear:
+            eventos = eventos.select_for_update()
         return cast(
             list[dict[str, object]], list(eventos.order_by("id").values())
         )
@@ -602,6 +646,11 @@ class RepositorioEvento(RepositorioBase[Evento]):
             descrição da DRE ou UE.
         """
         item = dict(linha)
+        feriado_id = item.pop("feriado_id")
+        codigo_tipo = item.pop("tipo_evento__codigo")
+        item["pode_excluir"] = (
+            feriado_id is None and codigo_tipo != CodigoTipoEvento.FERIADO
+        )
         item["tipo_calendario_uuid"] = item.pop("tipo_calendario__codigo_uuid")
         descricao_tipo = item.pop("tipo_evento__descricao")
         item["tipo_evento"] = {
