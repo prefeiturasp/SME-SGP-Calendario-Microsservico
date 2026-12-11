@@ -523,8 +523,6 @@ class PermissaoEscritaTest(ViewsReaberturaBase):
 
 
 @override_settings(
-    API_KEY="chave-de-teste",
-    API_KEY_HEADER="X-API-Key",
     BEARER_TOKEN_SIGNING_KEY="chave-de-teste-bearer",
     BEARER_TOKEN_ISSUER="emissor-de-teste",
     BEARER_TOKEN_AUDIENCE="audiencia-de-teste",
@@ -650,8 +648,8 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
         )
         self.assertEqual(sem_periodos.status_code, 404)
 
-    def test_exige_api_key(self) -> None:
-        """Recusa a consulta quando só o token é enviado."""
+    def test_aceita_token_sem_api_key(self) -> None:
+        """Segue o padrão das rotas do microfrontend usando só Bearer."""
         self.cliente.credentials(
             HTTP_AUTHORIZATION="Bearer " + gerar_token(roles=["72"]),
         )
@@ -661,18 +659,18 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
             {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 1},
         )
 
-        self.assertEqual(resposta.status_code, 401)
+        self.assertEqual(resposta.status_code, 200)
 
     def test_exige_token_e_permissao_de_consulta(self) -> None:
-        """Recusa a API Key isolada e o token sem a permissão 72."""
+        """Recusa requisições sem token ou sem a permissão 72."""
         casos = (
-            {"HTTP_X_API_KEY": "chave-de-teste"},
-            {
-                "HTTP_X_API_KEY": "chave-de-teste",
-                "HTTP_AUTHORIZATION": "Bearer " + gerar_token(roles=["73"]),
-            },
+            ({}, 401),
+            (
+                {"HTTP_AUTHORIZATION": "Bearer " + gerar_token(roles=["73"])},
+                403,
+            ),
         )
-        for credenciais in casos:
+        for credenciais, status_esperado in casos:
             with self.subTest(credenciais=tuple(credenciais)):
                 self.cliente.credentials(**credenciais)
                 resposta = self.cliente.get(
@@ -682,4 +680,4 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
                         "aplicacao": 1,
                     },
                 )
-                self.assertIn(resposta.status_code, (401, 403))
+                self.assertEqual(resposta.status_code, status_esperado)
