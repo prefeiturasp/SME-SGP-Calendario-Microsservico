@@ -820,6 +820,19 @@ class PeriodosFechamentosEscritaTest(PeriodoFechamentoApiBase):
             ).count(),
             2,
         )
+        self.assertEqual(
+            Outbox.objects.filter(
+                tabela="periodo_fechamento", acao=AcaoOutbox.INSERIR
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            Outbox.objects.filter(
+                tabela="periodo_fechamento_bimestre",
+                acao=AcaoOutbox.INSERIR,
+            ).count(),
+            2,
+        )
 
     def test_post_repetido_atualiza_eventos_sem_duplicar(self) -> None:
         """Mantém um único evento e vínculo para cada fechamento-bimestre."""
@@ -856,6 +869,19 @@ class PeriodosFechamentosEscritaTest(PeriodoFechamentoApiBase):
         )
         self.assertFalse(
             Outbox.objects.filter(tabela="evento_fechamento").exists()
+        )
+        self.assertEqual(
+            Outbox.objects.filter(
+                tabela="periodo_fechamento", acao=AcaoOutbox.ALTERAR
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            Outbox.objects.filter(
+                tabela="periodo_fechamento_bimestre",
+                acao=AcaoOutbox.ALTERAR,
+            ).count(),
+            2,
         )
 
     def test_post_reativa_evento_de_fechamento_excluido(self) -> None:

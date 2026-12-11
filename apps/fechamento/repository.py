@@ -600,6 +600,10 @@ class RepositorioReabertura:
 class RepositorioPeriodoFechamento:
     """Lê e grava o fechamento mais recente de um calendário."""
 
+    def __init__(self) -> None:
+        """Configura o repositório da outbox transacional."""
+        self.repositorio_outbox = RepositorioOutbox()
+
     def obter_calendario(
         self, tipo_calendario_uuid: UUID
     ) -> dict[str, object]:
@@ -740,6 +744,7 @@ class RepositorioPeriodoFechamento:
                 criado_por=usuario.nome,
                 criado_rf=usuario.rf,
             )
+            acao_fechamento = AcaoOutbox.INSERIR
         else:
             for campo, valor in campos.items():
                 setattr(fechamento, campo, valor)
@@ -754,6 +759,11 @@ class RepositorioPeriodoFechamento:
                     "alterado_rf",
                 ]
             )
+            acao_fechamento = AcaoOutbox.ALTERAR
+        self.repositorio_outbox.inserir_registro(
+            fechamento,
+            acao_fechamento,
+        )
 
         existentes: dict[int, PeriodoFechamentoBimestre] = {}
         for item in PeriodoFechamentoBimestre.objects.filter(
@@ -766,7 +776,7 @@ class RepositorioPeriodoFechamento:
             final = cast(datetime, dados_bimestre["finalDoFechamento"])
             vinculo = existentes.get(periodo_id)
             if vinculo is None:
-                PeriodoFechamentoBimestre.objects.create(
+                vinculo = PeriodoFechamentoBimestre.objects.create(
                     periodo_fechamento=fechamento,
                     periodo_escolar_id=periodo_id,
                     inicio_fechamento=inicio,
@@ -774,6 +784,10 @@ class RepositorioPeriodoFechamento:
                     criado_em=agora,
                     criado_por=usuario.nome,
                     criado_rf=usuario.rf,
+                )
+                self.repositorio_outbox.inserir_registro(
+                    vinculo,
+                    AcaoOutbox.INSERIR,
                 )
                 continue
             vinculo.inicio_fechamento = inicio
@@ -789,6 +803,10 @@ class RepositorioPeriodoFechamento:
                     "alterado_por",
                     "alterado_rf",
                 ]
+            )
+            self.repositorio_outbox.inserir_registro(
+                vinculo,
+                AcaoOutbox.ALTERAR,
             )
         salvos = list(
             PeriodoFechamentoBimestre.objects.filter(
