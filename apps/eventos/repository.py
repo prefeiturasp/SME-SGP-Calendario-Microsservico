@@ -248,22 +248,30 @@ class RepositorioEvento(RepositorioBase[Evento]):
         super().__init__(Evento)
 
     def existe_para_calendario_e_feriado(
-        self, tipo_calendario_id: int, feriado_id: int
+        self,
+        tipo_calendario_id: int,
+        feriado_id: int,
+        ignorar_evento_id: int | None = None,
     ) -> bool:
         """Verifica se o calendário já possui evento para o feriado.
 
         Args:
             tipo_calendario_id: Chave interna do tipo de calendário.
             feriado_id: Chave interna do feriado.
+            ignorar_evento_id: Evento desconsiderado na verificação, como
+                o próprio evento em alteração.
 
         Returns:
             ``True`` quando a associação já existe.
         """
-        return self.gerenciador.filter(
+        eventos = self.gerenciador.filter(
             tipo_calendario_id=tipo_calendario_id,
             feriado_id=feriado_id,
             excluido=False,
-        ).exists()
+        )
+        if ignorar_evento_id is not None:
+            eventos = eventos.exclude(id=ignorar_evento_id)
+        return eventos.exists()
 
     def bloquear_calendario(self, tipo_calendario_id: int) -> None:
         """Bloqueia o calendário durante a inclusão de feriados.
@@ -365,21 +373,6 @@ class RepositorioEvento(RepositorioBase[Evento]):
                 codigo_uuid=codigo_uuid, excluido=False
             ),
         )
-
-    def feriado_eh_fixo(self, feriado_id: int | None) -> bool:
-        """Indica se o feriado é de data fixa.
-
-        Args:
-            feriado_id: Chave interna do feriado; pode ser nula.
-
-        Returns:
-            ``True`` quando o feriado existe e é de data fixa.
-        """
-        if feriado_id is None:
-            return False
-        return FeriadoCalendario.objects.filter(
-            pk=feriado_id, tipo=TipoFeriado.FIXO
-        ).exists()
 
     def listar_filtrado(
         self,

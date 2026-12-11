@@ -140,26 +140,32 @@ class FeriadosApiTest(TestCase):
         self.assertEqual(resposta.status_code, 200, resposta.data)
         self.assertEqual(Evento.objects.count(), 2)
 
-    def test_put_e_delete_sao_bloqueados_apos_inclusao(self) -> None:
-        """Nem SME com permissões completas modifica feriado manual."""
+    def test_feriado_manual_e_alteravel(self) -> None:
+        """Feriado cadastrado por usuário segue editável."""
+        evento = self._criar()
+        detalhe = reverse("eventos-detalhe", args=[evento.codigo_uuid])
+        consulta = self.cliente.get(detalhe)
+        self.assertEqual(consulta.status_code, 200)
+        self.assertTrue(consulta.data["pode_alterar"])
+        alteracao = self.cliente.put(
+            detalhe, {**self.corpo, "nome": "Alterado"}, format="json"
+        )
+        self.assertEqual(alteracao.status_code, 200, alteracao.data)
+        evento.refresh_from_db()
+        self.assertEqual(evento.nome, "Alterado")
+
+    def test_delete_e_bloqueado_apos_inclusao(self) -> None:
+        """Nem SME com permissões completas exclui feriado manual."""
         evento = self._criar()
         antes = Outbox.objects.count()
         detalhe = reverse("eventos-detalhe", args=[evento.codigo_uuid])
         consulta = self.cliente.get(detalhe)
         self.assertEqual(consulta.status_code, 200)
-        self.assertFalse(consulta.data["pode_alterar"])
         self.assertFalse(consulta.data["pode_excluir"])
-        alteracao = self.cliente.put(
-            detalhe, {**self.corpo, "nome": "Alterado"}, format="json"
-        )
         exclusao = self.cliente.delete(
             self.url,
             {"codigos_uuid": [str(evento.codigo_uuid)]},
             format="json",
-        )
-        self.assertEqual(alteracao.status_code, 400)
-        self.assertEqual(
-            alteracao.data["codigo"], "EVENTO_NAO_PODE_SER_ALTERADO"
         )
         self.assertEqual(exclusao.status_code, 400)
         self.assertEqual(

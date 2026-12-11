@@ -22,6 +22,7 @@ from apps.calendario.services import (
     ServicoReplicacaoEventosFeriado,
     ServicoTipoCalendario,
 )
+from apps.core.auditoria import SISTEMA
 from apps.core.constants import (
     CodigoTipoEvento,
     EventoLetivo,
@@ -120,6 +121,7 @@ class ReplicacaoEventosFeriadoTest(TestCase):
             self.assertEqual(evento.letivo, str(EventoLetivo.NAO))
             self.assertIsNone(evento.dre_id)
             self.assertIsNone(evento.ue_id)
+            self.assertEqual(evento.criado_rf, SISTEMA.rf)
 
         ServicoReplicacaoEventosFeriado().replicar(calendario.id, 2027)
 

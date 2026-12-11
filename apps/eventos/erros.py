@@ -62,7 +62,7 @@ MENSAGENS_ERRO_EVENTO = {
     ),
     CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO: (
         "Não é possível alterar um evento em aprovação, somente leitura ou "
-        "de feriado."
+        "gerado pelo sistema."
     ),
     CodigoErroEvento.RECORRENCIA_INVALIDA: (
         "A recorrência informada é inválida."

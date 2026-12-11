@@ -439,8 +439,8 @@ class ServicoEvento:
 
         Raises:
             ErroDominio: Quando o evento está em aprovação, o tipo dele é
-                somente leitura, ele foi criado pelo fechamento ou é de um
-                feriado.
+                somente leitura, ele foi criado pelo fechamento ou
+                ele foi gerado pelo sistema.
         """
         if not self._pode_alterar(atual):
             raise _erro(CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO)
@@ -453,11 +453,13 @@ class ServicoEvento:
 
         Returns:
             Falso quando o evento está em aprovação, o tipo dele é somente
-            leitura, ele foi criado pelo fechamento ou é de um feriado.
+            leitura, ele foi criado pelo fechamento ou foi gerado pelo
+            sistema.
         """
         tipo = self._buscar_tipo(atual.get("tipo_evento_id"))
         somente_leitura = bool(tipo and tipo.get("somente_leitura"))
         em_aprovacao = atual.get("status") == StatusEvento.AGUARDANDO_APROVACAO
+        gerado_pelo_sistema = atual.get("criado_rf") == SISTEMA.rf
         originado_por_fechamento = bool(
             atual.get("originado_por_fechamento")
             or self._repositorio.originado_por_fechamento(
@@ -468,7 +470,7 @@ class ServicoEvento:
             somente_leitura
             or em_aprovacao
             or originado_por_fechamento
-            or self._eh_feriado(atual, tipo)
+            or gerado_pelo_sistema
         )
 
     def _eh_feriado(
@@ -806,7 +808,7 @@ class ServicoEvento:
         if calendario is None:
             calendario = self._calendario(campos, evento_id)
         if self._eh_feriado(campos, tipo):
-            self._validar_feriado_manual(campos, tipo, calendario)
+            self._validar_feriado_manual(campos, tipo, calendario, evento_id)
         self._validar_no_motor(
             evento, calendario, bool(dados.get("data_confirmada"))
         )
@@ -823,8 +825,9 @@ class ServicoEvento:
         campos: Mapping[str, Any],
         tipo: Mapping[str, Any],
         calendario: Calendario,
+        evento_id: int | None = None,
     ) -> None:
-        """Valida o feriado móvel antes da inclusão manual.
+        """Valida o feriado móvel do cadastro ou da alteração manual.
 
         Bloqueia o calendário antes de verificar se o feriado já possui
         evento. Deve ser chamado dentro de ``transaction.atomic``.
@@ -833,6 +836,8 @@ class ServicoEvento:
             campos: Campos do evento com as chaves internas.
             tipo: Configuração do tipo de evento.
             calendario: Calendário usado para conferir o ano letivo.
+            evento_id: Evento em alteração, que não conta como duplicado;
+                nulo no cadastro.
 
         Raises:
             ErroDominio: Quando o feriado não está ativo, os dados não
@@ -861,7 +866,7 @@ class ServicoEvento:
             raise _erro(CodigoErroEvento.FERIADO_MANUAL_INVALIDO)
         self._repositorio.bloquear_calendario(campos["tipo_calendario_id"])
         if self._repositorio.existe_para_calendario_e_feriado(
-            campos["tipo_calendario_id"], campos["feriado_id"]
+            campos["tipo_calendario_id"], campos["feriado_id"], evento_id
         ):
             raise _erro(CodigoErroEvento.FERIADO_JA_CADASTRADO)
 

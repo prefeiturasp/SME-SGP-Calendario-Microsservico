@@ -1230,12 +1230,15 @@ class AbrangenciaTest(ServicoEventoTestCase):
         self.assertIs(filtro["abrangencia"], ABRANGENCIA_DRE_A)
 
 
-class FeriadoFixoTest(ServicoEventoTestCase):
-    """Confere que evento de feriado de data fixa não é alterado."""
+class EventoGeradoPeloSistemaTest(ServicoEventoTestCase):
+    """Confere que evento gerado pelo sistema não é alterado."""
 
-    def setUp(self) -> None:
-        """Faz o repositório devolver um evento de feriado."""
-        super().setUp()
+    def _evento(self, criado_rf: str) -> None:
+        """Faz o repositório devolver um evento de feriado.
+
+        Args:
+            criado_rf: RF de quem criou o evento.
+        """
         evento = {
             "id": 7,
             "tipo_calendario_id": 1,
@@ -1244,13 +1247,14 @@ class FeriadoFixoTest(ServicoEventoTestCase):
             "ue_id": None,
             "letivo": "2",
             "status": StatusEvento.APROVADO,
+            "criado_rf": criado_rf,
         }
         self.repositorio.obter_por_uuid.return_value = evento
         self.repositorio.obter_detalhe.return_value = evento
 
-    def test_feriado_fixo_nao_pode_ser_alterado(self) -> None:
-        """Alterar evento de feriado fixo é recusado."""
-        self.repositorio.feriado_eh_fixo.return_value = True
+    def test_evento_do_sistema_nao_pode_ser_alterado(self) -> None:
+        """Alterar evento criado pelo usuário de sistema é recusado."""
+        self._evento(SISTEMA.rf)
 
         with self.assertRaises(ErroDominio) as ctx:
             self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
@@ -1261,26 +1265,25 @@ class FeriadoFixoTest(ServicoEventoTestCase):
         self.assertIs(self.servico.obter(CODIGO_EVENTO)["pode_alterar"], False)
         self.repositorio.atualizar.assert_not_called()
 
-    def test_feriado_movel_nao_pode_ser_alterado(self) -> None:
-        """O vínculo protege também o móvel, mesmo sem somente leitura."""
-        with self.assertRaises(ErroDominio) as ctx:
-            self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
+    def test_evento_de_usuario_pode_ser_alterado(self) -> None:
+        """Evento de feriado cadastrado por um usuário segue editável."""
+        self._evento(USUARIO.rf)
 
-        self.assertEqual(
-            ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO
-        )
-        self.repositorio.atualizar.assert_not_called()
-        self.assertIs(self.servico.obter(CODIGO_EVENTO)["pode_alterar"], False)
+        self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
+
+        self.repositorio.atualizar.assert_called_once()
+        self.assertIs(self.servico.obter(CODIGO_EVENTO)["pode_alterar"], True)
 
     def test_feriado_sem_vinculo_e_reconhecido_pelo_codigo_do_tipo(
         self,
     ) -> None:
-        """A proteção independe do nome, ID e configuração somente leitura."""
+        """Pelo código do tipo, o feriado segue editável e não excluível."""
+        self._evento(USUARIO.rf)
         self.repositorio.obter_detalhe.return_value["feriado_id"] = None
         self.repositorio_tipo.obter_por_id.return_value = _tipo(
             codigo=CodigoTipoEvento.FERIADO, somente_leitura=False
         )
-        self.assertIs(self.servico.obter(CODIGO_EVENTO)["pode_alterar"], False)
+        self.assertIs(self.servico.obter(CODIGO_EVENTO)["pode_alterar"], True)
         self.assertIs(self.servico.obter(CODIGO_EVENTO)["pode_excluir"], False)
 
     def test_exclusao_mista_nao_exclui_nenhum_evento(self) -> None:

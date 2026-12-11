@@ -212,7 +212,7 @@ class EventoDetalheSerializer(serializers.Serializer):
     pode_alterar = serializers.BooleanField(
         help_text=(
             "Falso quando o evento está em aprovação, o tipo dele é "
-            "somente leitura ou ele é de um feriado fixo ou móvel."
+            "somente leitura ou ele foi gerado pelo sistema."
         )
     )
     pode_excluir = serializers.BooleanField(

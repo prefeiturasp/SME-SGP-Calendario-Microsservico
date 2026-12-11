@@ -640,15 +640,6 @@ class ChavesInternasTest(RepositorioEventoBase):
             ):
                 self.repositorio.id_do_feriado(codigo)
 
-    def test_feriado_eh_fixo(self) -> None:
-        """Só o feriado de data fixa é reconhecido como fixo."""
-        fixo = _feriado(TipoFeriado.FIXO)
-        movel = _feriado(TipoFeriado.MOVEL)
-
-        self.assertTrue(self.repositorio.feriado_eh_fixo(fixo.id))
-        self.assertFalse(self.repositorio.feriado_eh_fixo(movel.id))
-        self.assertFalse(self.repositorio.feriado_eh_fixo(None))
-
 
 def _dados_tipo(**extras: object) -> dict[str, object]:
     """Monta os campos obrigatórios de um tipo de evento."""
