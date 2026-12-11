@@ -350,16 +350,20 @@ class ValidarEventoFeriadoEDomingoTest(SimpleTestCase):
         )
         self.assertEqual(violacoes[0].datas, (date(2026, 4, 21),))
 
-    def test_carnaval_depende_de_cadastro(self) -> None:
-        """Só bloqueia Carnaval quando a SME registra a suspensão."""
-        data = date(2026, 2, 16)
-        reposicao = evento(REPOSICAO_DO_DIA, data)
-        suspensao = evento(SUSPENSAO_DE_ATIVIDADES, data, escopo="SME")
-        self.assertEqual(validar_evento(reposicao, calendario()), [])
-        self.assertEqual(
-            codigos(validar_evento(reposicao, calendario(suspensao))),
-            [CodigoViolacao.DATA_TRAVADA_PELA_SME],
-        )
+    def test_carnaval_exige_liberacao_sem_cadastro_de_feriado(self) -> None:
+        """Trata segunda e terça como feriado ao validar evento letivo."""
+        for data in (date(2026, 2, 16), date(2026, 2, 17)):
+            with self.subTest(data=data):
+                reposicao = evento(REPOSICAO_DO_DIA, data)
+                violacoes = validar_evento(reposicao, calendario())
+                self.assertEqual(
+                    codigos(violacoes), [CodigoViolacao.FERIADO_SEM_LIBERACAO]
+                )
+                self.assertEqual(violacoes[0].datas, (data,))
+
+                cal = calendario(liberacao(data))
+                self.assertEqual(validar_evento(reposicao, cal), [])
+                self.assertTrue(exige_aprovacao(reposicao, cal))
 
     def test_liberacao_da_sme_supera_bloqueio(self) -> None:
         """Aceita a reposição com autorização excepcional da SME."""

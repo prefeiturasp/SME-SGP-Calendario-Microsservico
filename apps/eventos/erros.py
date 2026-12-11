@@ -24,6 +24,9 @@ class CodigoErroEvento(StrEnum):
     RECORRENCIA_EXCEDE_LIMITE = "RECORRENCIA_EXCEDE_LIMITE"
     CALENDARIO_NAO_ENCONTRADO = "CALENDARIO_NAO_ENCONTRADO"
     FERIADO_NAO_ENCONTRADO = "FERIADO_NAO_ENCONTRADO"
+    FERIADO_NAO_PODE_SER_EXCLUIDO = "FERIADO_NAO_PODE_SER_EXCLUIDO"
+    FERIADO_MANUAL_INVALIDO = "FERIADO_MANUAL_INVALIDO"
+    FERIADO_JA_CADASTRADO = "FERIADO_JA_CADASTRADO"
 
 
 MENSAGENS_ERRO_EVENTO = {
@@ -59,7 +62,7 @@ MENSAGENS_ERRO_EVENTO = {
     ),
     CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO: (
         "Não é possível alterar um evento em aprovação, somente leitura ou "
-        "de feriado fixo."
+        "de feriado."
     ),
     CodigoErroEvento.RECORRENCIA_INVALIDA: (
         "A recorrência informada é inválida."
@@ -72,6 +75,17 @@ MENSAGENS_ERRO_EVENTO = {
     ),
     CodigoErroEvento.FERIADO_NAO_ENCONTRADO: (
         "O feriado informado não existe."
+    ),
+    CodigoErroEvento.FERIADO_NAO_PODE_SER_EXCLUIDO: (
+        "Não é possível excluir um evento de feriado. "
+        "Nenhum evento foi excluído."
+    ),
+    CodigoErroEvento.FERIADO_MANUAL_INVALIDO: (
+        "Selecione um feriado móvel ativo do ano letivo e informe uma data "
+        "desse ano, no nível SME e como dia não letivo."
+    ),
+    CodigoErroEvento.FERIADO_JA_CADASTRADO: (
+        "Este feriado já está cadastrado no calendário."
     ),
 }
 

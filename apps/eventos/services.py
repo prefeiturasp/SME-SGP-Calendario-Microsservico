@@ -21,8 +21,12 @@ from apps.core.constants import (
     PAGINA_PADRAO_PAGINACAO,
     QUANTIDADE_REGISTROS_MAXIMO,
     QUANTIDADE_REGISTROS_PADRAO,
+    CodigoTipoEvento,
+    EventoLetivo,
+    LocalOcorrencia,
     StatusEvento,
     TipoData,
+    TipoFeriado,
 )
 from apps.core.excecoes import ErroDominio
 from apps.core.repository import RespostaPaginada
@@ -164,6 +168,20 @@ class ServicoEvento:
         self._repositorio = repositorio or RepositorioEvento()
         self._repositorio_tipo = repositorio_tipo or RepositorioTipoEvento()
 
+    def eh_feriado(self, dados: Mapping[str, Any]) -> bool:
+        """Identifica o cadastro de feriado pelo vínculo ou pelo tipo.
+
+        Args:
+            dados: Dados do evento, com UUID ou chave interna do feriado.
+
+        Returns:
+            Se o cadastro representa um feriado.
+
+        Raises:
+            ErroDominio: Quando o tipo de evento informado não existe.
+        """
+        return bool(dados.get("feriado_uuid")) or self._eh_feriado(dados)
+
     def listar(
         self,
         filtro: Mapping[str, Any],
@@ -226,6 +244,7 @@ class ServicoEvento:
             **evento,
             "letivo": int(letivo) if letivo.isdigit() else None,
             "pode_alterar": self._pode_alterar(evento),
+            "pode_excluir": not self._eh_feriado(evento),
             "pode_alterar_excluir_por_perfil_abrangencia": (
                 abrangencia.pode_escrever(dre, ue)
             ),
@@ -257,6 +276,8 @@ class ServicoEvento:
         """
         dados = self._com_ids_internos(dados)
         with transaction.atomic():
+            if self._eh_feriado(dados):
+                abrangencia.conferir_escrita(None, None)
             campos, status = self._preparar(dados, None)
             abrangencia.conferir_escrita(*_dre_e_ue(campos))
             regra = self._regra_recorrencia(dados, campos)
@@ -340,15 +361,19 @@ class ServicoEvento:
 
         Raises:
             ErroDominio: Quando nenhum dos eventos existe ou algum deles
-                está fora da abrangência do usuário; nesse caso nenhum é
-                excluído.
+                é feriado ou está fora da abrangência do usuário. Nesses
+                casos, nenhum evento é excluído.
         """
-        eventos = self._repositorio.listar_por_uuids(codigos_uuid)
-        if not eventos:
-            raise _erro(CodigoErroEvento.EVENTO_NAO_ENCONTRADO)
-        for evento in eventos:
-            abrangencia.conferir_escrita(*_dre_e_ue(evento))
         with transaction.atomic():
+            eventos = self._repositorio.listar_por_uuids(
+                codigos_uuid, bloquear=True
+            )
+            if not eventos:
+                raise _erro(CodigoErroEvento.EVENTO_NAO_ENCONTRADO)
+            for evento in eventos:
+                abrangencia.conferir_escrita(*_dre_e_ue(evento))
+                if self._eh_feriado(evento):
+                    raise _erro(CodigoErroEvento.FERIADO_NAO_PODE_SER_EXCLUIDO)
             quantidade = self._repositorio.excluir(
                 [evento["id"] for evento in eventos],
                 usuario,
@@ -414,7 +439,7 @@ class ServicoEvento:
 
         Raises:
             ErroDominio: Quando o evento está em aprovação, o tipo dele é
-                somente leitura ou ele é de um feriado de data fixa.
+                somente leitura ou ele é de um feriado.
         """
         if not self._pode_alterar(atual):
             raise _erro(CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO)
@@ -427,15 +452,36 @@ class ServicoEvento:
 
         Returns:
             Falso quando o evento está em aprovação, o tipo dele é somente
-            leitura ou ele é de um feriado de data fixa.
+            leitura ou ele é de um feriado.
         """
         tipo = self._buscar_tipo(atual.get("tipo_evento_id"))
         somente_leitura = bool(tipo and tipo.get("somente_leitura"))
         em_aprovacao = atual.get("status") == StatusEvento.AGUARDANDO_APROVACAO
-        feriado_fixo = self._repositorio.feriado_eh_fixo(
-            cast(int | None, atual.get("feriado_id"))
+        return not (
+            somente_leitura or em_aprovacao or self._eh_feriado(atual, tipo)
         )
-        return not (somente_leitura or em_aprovacao or feriado_fixo)
+
+    def _eh_feriado(
+        self,
+        evento: Mapping[str, Any],
+        tipo: Mapping[str, Any] | None = None,
+    ) -> bool:
+        """Reconhece feriados pelo vínculo ou pelo código do tipo.
+
+        Args:
+            evento: Campos do evento com as chaves internas.
+            tipo: Tipo já consultado; sem ele, busca pelo tipo do evento.
+
+        Returns:
+            Se há vínculo de feriado ou o tipo tem código Feriado.
+
+        Raises:
+            ErroDominio: Quando o tipo de evento informado não existe.
+        """
+        if evento.get("feriado_id") is not None:
+            return True
+        tipo = tipo or self._buscar_tipo(evento.get("tipo_evento_id"))
+        return bool(tipo and tipo.get("codigo") == CodigoTipoEvento.FERIADO)
 
     def _alterar_serie(
         self,
@@ -457,12 +503,17 @@ class ServicoEvento:
 
         Returns:
             Total de eventos da série que receberam a alteração.
+
+        Raises:
+            ErroDominio: Quando algum evento seguinte é feriado.
         """
         seguintes = self._repositorio.listar_ids_da_serie(
             evento_pai_id, evento_id, campos["data_inicio"]
         )
         repassados = {campo: campos[campo] for campo in CAMPOS_DA_SERIE}
         for identificador in seguintes:
+            if self._eh_feriado(self._repositorio.obter_por_id(identificador)):
+                raise _erro(CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO)
             self._repositorio.atualizar(identificador, repassados, usuario)
         return [
             {
@@ -691,7 +742,7 @@ class ServicoEvento:
             ErroDominio: Quando o evento não existe.
         """
         try:
-            return self._repositorio.obter_por_uuid(codigo_uuid)
+            return self._repositorio.obter_por_uuid(codigo_uuid, bloquear=True)
         except ObjectDoesNotExist:
             raise _erro(CodigoErroEvento.EVENTO_NAO_ENCONTRADO) from None
 
@@ -744,6 +795,8 @@ class ServicoEvento:
         evento = self._evento_do_motor(evento_id, campos, tipo)
         if calendario is None:
             calendario = self._calendario(campos, evento_id)
+        if self._eh_feriado(campos, tipo):
+            self._validar_feriado_manual(campos, tipo, calendario)
         self._validar_no_motor(
             evento, calendario, bool(dados.get("data_confirmada"))
         )
@@ -754,6 +807,53 @@ class ServicoEvento:
             else StatusEvento.APROVADO
         )
         return campos, int(status)
+
+    def _validar_feriado_manual(
+        self,
+        campos: Mapping[str, Any],
+        tipo: Mapping[str, Any],
+        calendario: Calendario,
+    ) -> None:
+        """Valida o feriado móvel antes da inclusão manual.
+
+        Bloqueia o calendário antes de verificar se o feriado já possui
+        evento. Deve ser chamado dentro de ``transaction.atomic``.
+
+        Args:
+            campos: Campos do evento com as chaves internas.
+            tipo: Configuração do tipo de evento.
+            calendario: Calendário usado para conferir o ano letivo.
+
+        Raises:
+            ErroDominio: Quando o feriado não está ativo, os dados não
+                atendem às regras do cadastro manual ou já existe evento
+                para esse feriado no calendário.
+        """
+        try:
+            feriado = self._repositorio.obter_feriado_ativo(
+                campos["feriado_id"]
+            )
+        except ObjectDoesNotExist:
+            raise _erro(CodigoErroEvento.FERIADO_NAO_ENCONTRADO) from None
+        data_catalogo = cast(date, feriado["data_feriado"])
+        if (
+            tipo.get("codigo") != CodigoTipoEvento.FERIADO
+            or feriado["tipo"] != TipoFeriado.MOVEL
+            or data_catalogo.year != calendario.tipo.ano_letivo
+            or campos["data_inicio"].year != calendario.tipo.ano_letivo
+            or campos["data_fim"].year != calendario.tipo.ano_letivo
+            or campos["dre_id"] is not None
+            or campos["ue_id"] is not None
+            or tipo["local_ocorrencia"] != LocalOcorrencia.SME
+            or tipo["letivo"] != EventoLetivo.NAO
+            or int(campos["letivo"]) != EventoLetivo.NAO
+        ):
+            raise _erro(CodigoErroEvento.FERIADO_MANUAL_INVALIDO)
+        self._repositorio.bloquear_calendario(campos["tipo_calendario_id"])
+        if self._repositorio.existe_para_calendario_e_feriado(
+            campos["tipo_calendario_id"], campos["feriado_id"]
+        ):
+            raise _erro(CodigoErroEvento.FERIADO_JA_CADASTRADO)
 
     def _campos(
         self, dados: Mapping[str, Any], tipo: Mapping[str, Any]
