@@ -9,7 +9,11 @@ from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory
 
-from apps.core.authentication import AutenticacaoBearer, UsuarioSGP
+from apps.core.authentication import (
+    AutenticacaoApiKeyEBearer,
+    AutenticacaoBearer,
+    UsuarioSGP,
+)
 from apps.core.excecoes import NegocioError
 from apps.core.usuario_requisicao import exigir_usuario, obter_usuario
 
@@ -39,6 +43,8 @@ def gerar_token(**claims: object) -> str:
 
 
 @override_settings(
+    API_KEY="chave-api-teste",
+    API_KEY_HEADER="X-API-Key",
     BEARER_TOKEN_SIGNING_KEY=CHAVE_TESTE,
     BEARER_TOKEN_ISSUER=EMISSOR_TESTE,
     BEARER_TOKEN_AUDIENCE=AUDIENCIA_TESTE,
@@ -67,6 +73,43 @@ class TestAutenticacaoBearer(SimpleTestCase):
         self.assertIsNotNone(usuario)
         assert usuario is not None
         self.assertEqual(usuario.rf, "000123")
+
+    def test_autenticacao_composta_exige_e_retorna_o_usuario(self) -> None:
+        """A API Key autoriza o serviço e o Bearer identifica o autor."""
+        fabrica = APIRequestFactory()
+        autenticador = AutenticacaoApiKeyEBearer()
+        request = Request(
+            fabrica.get(
+                "/",
+                HTTP_X_API_KEY="chave-api-teste",
+                HTTP_AUTHORIZATION=f"Bearer {gerar_token(roles=['72'])}",
+            )
+        )
+
+        usuario, credencial = autenticador.authenticate(request)
+
+        self.assertIsInstance(usuario, UsuarioSGP)
+        self.assertEqual(usuario.permissoes, {"72"})
+        self.assertIsNone(credencial)
+        self.assertEqual(
+            autenticador.authenticate_header(request), "X-API-Key, Bearer"
+        )
+
+    def test_autenticacao_composta_recusa_uma_credencial_ausente(self) -> None:
+        """Nenhuma das duas credenciais pode ser omitida."""
+        fabrica = APIRequestFactory()
+        requisicoes = (
+            Request(
+                fabrica.get("/", HTTP_AUTHORIZATION=f"Bearer {gerar_token()}")
+            ),
+            Request(fabrica.get("/", HTTP_X_API_KEY="chave-api-teste")),
+        )
+        for request in requisicoes:
+            with (
+                self.subTest(headers=dict(request.headers)),
+                self.assertRaises(AuthenticationFailed),
+            ):
+                AutenticacaoApiKeyEBearer().authenticate(request)
 
     @override_settings(BEARER_TOKEN_ALGORITHMS=["HS512"])
     def test_recusa_algoritmo_fora_da_configuracao(self) -> None:

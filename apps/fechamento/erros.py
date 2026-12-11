@@ -1,8 +1,67 @@
-"""Códigos e mensagens de erro da reabertura de fechamento."""
+"""Códigos e mensagens de erro do app fechamento."""
 
 from enum import StrEnum
+from typing import Final
 
 from apps.core.excecoes import ErroDominio
+
+
+class PeriodoFechamentoError(ErroDominio):
+    """Impede uma operação inválida com períodos de fechamento."""
+
+
+PERIODO_FECHAMENTO_APLICACAO_INVALIDA: Final = (
+    "PERIODO_FECHAMENTO_APLICACAO_INVALIDA"
+)
+PERIODO_FECHAMENTO_CALENDARIO_NAO_ENCONTRADO: Final = (
+    "PERIODO_FECHAMENTO_CALENDARIO_NAO_ENCONTRADO"
+)
+PERIODO_FECHAMENTO_PERIODOS_NAO_ENCONTRADOS: Final = (
+    "PERIODO_FECHAMENTO_PERIODOS_NAO_ENCONTRADOS"
+)
+PERIODO_FECHAMENTO_PERIODOS_INCONSISTENTES: Final = (
+    "PERIODO_FECHAMENTO_PERIODOS_INCONSISTENTES"
+)
+PERIODO_FECHAMENTO_DATAS_INVALIDAS: Final = (
+    "PERIODO_FECHAMENTO_DATAS_INVALIDAS"
+)
+PERIODO_FECHAMENTO_BIMESTRES_AUSENTES: Final = (
+    "PERIODO_FECHAMENTO_BIMESTRES_AUSENTES"
+)
+PERIODO_FECHAMENTO_BIMESTRES_DUPLICADOS: Final = (
+    "PERIODO_FECHAMENTO_BIMESTRES_DUPLICADOS"
+)
+PERIODO_FECHAMENTO_PERIODO_INVALIDO: Final = (
+    "PERIODO_FECHAMENTO_PERIODO_INVALIDO"
+)
+PERIODO_FECHAMENTO_PERIODOS_CONCOMITANTES: Final = (
+    "PERIODO_FECHAMENTO_PERIODOS_CONCOMITANTES"
+)
+PERIODO_FECHAMENTO_TIPO_EVENTO_NAO_ENCONTRADO: Final = (
+    "PERIODO_FECHAMENTO_TIPO_EVENTO_NAO_ENCONTRADO"
+)
+MENSAGEM_APLICACAO_INVALIDA: Final = (
+    "Aplicação inválida para o período de fechamento."
+)
+MENSAGEM_CALENDARIO_NAO_ENCONTRADO: Final = (
+    "Tipo de calendário não encontrado."
+)
+MENSAGEM_PERIODOS_NAO_ENCONTRADOS: Final = "Período escolar não encontrado."
+MENSAGEM_PERIODOS_INCONSISTENTES: Final = (
+    "Os períodos escolares do calendário estão incompletos ou duplicados."
+)
+MENSAGEM_BIMESTRES_AUSENTES: Final = (
+    "Devem ser informados todos os períodos escolares do calendário."
+)
+MENSAGEM_BIMESTRES_DUPLICADOS: Final = (
+    "O período escolar não pode ser informado mais de uma vez."
+)
+MENSAGEM_PERIODO_INVALIDO: Final = (
+    "O período escolar informado não pertence ao tipo de calendário."
+)
+MENSAGEM_TIPO_EVENTO_FECHAMENTO_NAO_ENCONTRADO: Final = (
+    "Tipo de evento de fechamento de bimestre não encontrado."
+)
 
 
 class CodigoErroReabertura(StrEnum):

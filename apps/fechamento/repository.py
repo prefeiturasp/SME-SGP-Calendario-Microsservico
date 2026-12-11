@@ -1,16 +1,26 @@
-"""Consultas da reabertura de fechamento."""
+"""Persistência dos períodos de fechamento e das reaberturas."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, time
 from typing import Any, cast
 from uuid import UUID, uuid4
 
+from django.db import models, transaction
 from django.db.models import DateTimeField, Func, Q, QuerySet, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from apps.calendario.models import Dre, TipoCalendario, Ue
+from apps.calendario.models import (
+    Dre,
+    PeriodoEscolar,
+    PeriodoFechamento,
+    PeriodoFechamentoBimestre,
+    TipoCalendario,
+    Ue,
+)
 from apps.core.auditoria import UsuarioAuditoria
+from apps.core.constants import Aplicacao
 from apps.core.models import AcaoOutbox
 from apps.core.repository import RepositorioOutbox, RespostaPaginada
 from apps.fechamento.constants import (
@@ -585,3 +595,265 @@ class RepositorioReabertura:
             "data_fim": data_local(linha["fim"]),
             "bimestres": bimestres,
         }
+
+
+class RepositorioPeriodoFechamento:
+    """Lê e grava o fechamento mais recente de um calendário."""
+
+    def __init__(self) -> None:
+        """Configura o repositório da outbox transacional."""
+        self.repositorio_outbox = RepositorioOutbox()
+
+    def obter_calendario(
+        self, tipo_calendario_uuid: UUID
+    ) -> dict[str, object]:
+        """Obtém o calendário e o UUID de sua modalidade."""
+        registro = TipoCalendario.objects.values(
+            "id",
+            "codigo_uuid",
+            "ano_letivo",
+            "nome",
+            "periodo",
+            "semestre",
+            "situacao",
+            "migrado",
+            "criado_em",
+            "criado_por",
+            "criado_rf",
+            "alterado_em",
+            "alterado_por",
+            "alterado_rf",
+            "modalidade__codigo_uuid",
+        ).get(codigo_uuid=tipo_calendario_uuid, excluido=False)
+        return cast(dict[str, object], registro)
+
+    def listar_periodos(
+        self, tipo_calendario_id: int
+    ) -> list[dict[str, object]]:
+        """Lista períodos escolares sem consultar o campo ``migrado``."""
+        registros = list(
+            PeriodoEscolar.objects.filter(
+                tipo_calendario_id=tipo_calendario_id
+            )
+            .order_by("bimestre")
+            .values(
+                "id",
+                "bimestre",
+                "periodo_inicio",
+                "periodo_fim",
+                "criado_em",
+                "criado_por",
+                "criado_rf",
+                "alterado_em",
+                "alterado_por",
+                "alterado_rf",
+                "codigo_uuid",
+            )
+        )
+        return cast(list[dict[str, object]], registros)
+
+    def obter_mais_recente(
+        self,
+        tipo_calendario_id: int,
+        aplicacao: Aplicacao,
+    ) -> dict[str, object] | None:
+        """Obtém o fechamento mais recente e seus bimestres."""
+        vinculos = PeriodoFechamentoBimestre.objects.filter(
+            periodo_escolar__tipo_calendario_id=tipo_calendario_id
+        ).values("periodo_fechamento_id")
+        registros = PeriodoFechamento.objects.filter(
+            id__in=models.Subquery(vinculos)
+        )
+        if aplicacao is Aplicacao.SGP:
+            registros = registros.filter(
+                models.Q(aplicacao=aplicacao.value)
+                | models.Q(aplicacao__isnull=True)
+            )
+        else:
+            registros = registros.filter(aplicacao=aplicacao.value)
+        fechamento = (
+            registros.annotate(
+                ordem_atualizacao=Coalesce("alterado_em", "criado_em")
+            )
+            .order_by("-ordem_atualizacao", "-id")
+            .values(
+                "id",
+                "codigo_uuid",
+                "ue_id",
+                "dre_id",
+                "migrado",
+                "criado_em",
+                "criado_por",
+                "criado_rf",
+                "alterado_em",
+                "alterado_por",
+                "alterado_rf",
+                "aplicacao",
+            )
+            .first()
+        )
+        if fechamento is None:
+            return None
+        bimestres = list(
+            PeriodoFechamentoBimestre.objects.filter(
+                periodo_fechamento_id=fechamento["id"],
+                periodo_escolar__tipo_calendario_id=tipo_calendario_id,
+            )
+            .order_by("periodo_escolar__bimestre")
+            .values(
+                "id",
+                "codigo_uuid",
+                "periodo_escolar_id",
+                "inicio_fechamento",
+                "final_fechamento",
+                "criado_em",
+                "criado_por",
+                "criado_rf",
+                "alterado_em",
+                "alterado_por",
+                "alterado_rf",
+            )
+        )
+        return {**fechamento, "bimestres": bimestres}
+
+    @transaction.atomic
+    def salvar(
+        self,
+        tipo_calendario_id: int,
+        aplicacao: Aplicacao,
+        dados: Mapping[str, object],
+        bimestres: Sequence[Mapping[str, object]],
+        usuario: UsuarioAuditoria,
+    ) -> dict[str, object]:
+        """Insere ou altera o fechamento do calendário e seus bimestres."""
+        fechamento = self._obter_instancia_mais_recente(
+            tipo_calendario_id,
+            aplicacao,
+        )
+        agora = timezone.now()
+        campos = {
+            "dre_id": dados.get("dreId") or None,
+            "ue_id": dados.get("ueId") or None,
+            "migrado": bool(dados.get("migrado", False)),
+            "aplicacao": aplicacao.value,
+        }
+        if fechamento is None:
+            fechamento = PeriodoFechamento.objects.create(
+                **campos,
+                criado_em=agora,
+                criado_por=usuario.nome,
+                criado_rf=usuario.rf,
+            )
+            acao_fechamento = AcaoOutbox.INSERIR
+        else:
+            for campo, valor in campos.items():
+                setattr(fechamento, campo, valor)
+            fechamento.alterado_em = agora
+            fechamento.alterado_por = usuario.nome
+            fechamento.alterado_rf = usuario.rf
+            fechamento.save(
+                update_fields=[
+                    *campos,
+                    "alterado_em",
+                    "alterado_por",
+                    "alterado_rf",
+                ]
+            )
+            acao_fechamento = AcaoOutbox.ALTERAR
+        self.repositorio_outbox.inserir_registro(
+            fechamento,
+            acao_fechamento,
+        )
+
+        existentes: dict[int, PeriodoFechamentoBimestre] = {}
+        for item in PeriodoFechamentoBimestre.objects.filter(
+            periodo_fechamento=fechamento
+        ).order_by("-id"):
+            existentes.setdefault(item.periodo_escolar_id, item)
+        for dados_bimestre in bimestres:
+            periodo_id = cast(int, dados_bimestre["periodoEscolarId"])
+            inicio = cast(datetime, dados_bimestre["inicioDoFechamento"])
+            final = cast(datetime, dados_bimestre["finalDoFechamento"])
+            vinculo = existentes.get(periodo_id)
+            if vinculo is None:
+                vinculo = PeriodoFechamentoBimestre.objects.create(
+                    periodo_fechamento=fechamento,
+                    periodo_escolar_id=periodo_id,
+                    inicio_fechamento=inicio,
+                    final_fechamento=final,
+                    criado_em=agora,
+                    criado_por=usuario.nome,
+                    criado_rf=usuario.rf,
+                )
+                self.repositorio_outbox.inserir_registro(
+                    vinculo,
+                    AcaoOutbox.INSERIR,
+                )
+                continue
+            vinculo.inicio_fechamento = inicio
+            vinculo.final_fechamento = final
+            vinculo.alterado_em = agora
+            vinculo.alterado_por = usuario.nome
+            vinculo.alterado_rf = usuario.rf
+            vinculo.save(
+                update_fields=[
+                    "inicio_fechamento",
+                    "final_fechamento",
+                    "alterado_em",
+                    "alterado_por",
+                    "alterado_rf",
+                ]
+            )
+            self.repositorio_outbox.inserir_registro(
+                vinculo,
+                AcaoOutbox.ALTERAR,
+            )
+        salvos = list(
+            PeriodoFechamentoBimestre.objects.filter(
+                periodo_fechamento=fechamento,
+                periodo_escolar__tipo_calendario_id=tipo_calendario_id,
+            )
+            .order_by("periodo_escolar__bimestre")
+            .values(
+                "id",
+                "codigo_uuid",
+                "periodo_escolar_id",
+                "periodo_escolar__bimestre",
+                "inicio_fechamento",
+                "final_fechamento",
+                "criado_em",
+                "criado_por",
+                "criado_rf",
+                "alterado_em",
+                "alterado_por",
+                "alterado_rf",
+            )
+        )
+        return {"id": fechamento.id, "bimestres": salvos}
+
+    def _obter_instancia_mais_recente(
+        self,
+        tipo_calendario_id: int,
+        aplicacao: Aplicacao,
+    ) -> PeriodoFechamento | None:
+        """Localiza o mesmo registro que seria devolvido pela consulta."""
+        vinculos = PeriodoFechamentoBimestre.objects.filter(
+            periodo_escolar__tipo_calendario_id=tipo_calendario_id
+        ).values("periodo_fechamento_id")
+        registros = PeriodoFechamento.objects.filter(
+            id__in=models.Subquery(vinculos)
+        )
+        if aplicacao is Aplicacao.SGP:
+            registros = registros.filter(
+                models.Q(aplicacao=aplicacao.value)
+                | models.Q(aplicacao__isnull=True)
+            )
+        else:
+            registros = registros.filter(aplicacao=aplicacao.value)
+        return (
+            registros.annotate(
+                ordem_atualizacao=Coalesce("alterado_em", "criado_em")
+            )
+            .order_by("-ordem_atualizacao", "-id")
+            .first()
+        )

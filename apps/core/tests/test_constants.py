@@ -4,6 +4,7 @@ from django.test import SimpleTestCase
 
 from apps.core.constants import (
     LETIVO_INFORMATIVOS,
+    Aplicacao,
     CodigoTipoEvento,
     EventoLetivo,
     LocalOcorrencia,
@@ -33,6 +34,17 @@ class TestConstantesCalendario(SimpleTestCase):
             {"FUNDAMENTAL_MEDIO": 1, "EJA": 2, "INFANTIL": 3, "CELP": 4},
         )
 
+    def test_aplicacoes_do_periodo_de_fechamento(self) -> None:
+        """Mantém os códigos de aplicação definidos pelo legado."""
+        self.assertEqual(
+            {item.name: item.value for item in Aplicacao},
+            {
+                "SGP": 1,
+                "SONDAGEM_APLICACAO": 2,
+                "SONDAGEM_DIGITACAO": 3,
+            }
+        )
+        
     def test_modalidades_pedagogicas(self) -> None:
         """Mantém os códigos pedagógicos usados pelo legado."""
         self.assertEqual(
