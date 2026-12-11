@@ -90,6 +90,43 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
             self.campos_publicos,
         )
 
+    def listar_por_filtros(
+        self,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        ano_letivo: int,
+        periodo: int | None,
+        modalidades: Sequence[UUID],
+    ) -> RespostaPaginada:
+        """Lista tipos restritos por ano, período e modalidades.
+
+        Args:
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            ano_letivo: Ano letivo dos tipos de calendário.
+            periodo: Período usado no filtro, quando informado.
+            modalidades: UUIDs das modalidades permitidas.
+
+        Returns:
+            Itens filtrados e metadados da paginação.
+
+        Raises:
+            ValueError: Quando os parâmetros de paginação são negativos.
+        """
+        registros = self._registros_enriquecidos().filter(
+            ano_letivo=ano_letivo,
+            modalidade__codigo_uuid__in=modalidades,
+        )
+        if periodo is not None:
+            registros = registros.filter(periodo=periodo)
+        registros = registros.order_by("-criado_em", "-id")
+        return self._paginar(
+            registros,
+            pagina_atual,
+            tamanho_pagina,
+            self.campos_publicos,
+        )
+
     def possui_eventos_por_uuids(self, codigos_uuid: list[UUID]) -> bool:
         """Informa se algum tipo identificado possui eventos vinculados."""
         return Evento.objects.filter(

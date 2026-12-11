@@ -113,6 +113,46 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
             ],
         )
 
+    def test_listar_filtra_ano_periodo_e_modalidades(self) -> None:
+        """Combina os filtros usados pela consulta por abrangência."""
+        outra_modalidade = Modalidade.objects.create(
+            descricao="EJA",
+            codigo_uuid=uuid4(),
+        )
+        esperado = TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Calendário permitido",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        TipoCalendario.objects.create(
+            ano_letivo=2025,
+            nome="Outro ano",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Outra modalidade",
+            modalidade=outra_modalidade,
+            periodo=1,
+        )
+
+        modalidade_uuid = self.modalidade.codigo_uuid
+        assert modalidade_uuid is not None
+        pagina = self.repositorio.listar_por_filtros(
+            0,
+            10,
+            2026,
+            1,
+            [modalidade_uuid],
+        )
+
+        self.assertEqual(pagina["total_itens"], 1)
+        self.assertEqual(
+            pagina["itens"][0]["codigo_uuid"], esperado.codigo_uuid
+        )
+
     def test_exclui_por_lista_de_uuids(self) -> None:
         """Marca como excluídos somente os tipos informados."""
         primeiro = TipoCalendario.objects.create(

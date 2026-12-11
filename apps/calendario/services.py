@@ -284,6 +284,34 @@ class ServicoTipoCalendario:
         """
         return self.repositorio.listar(pagina_atual, tamanho_pagina)
 
+    def listar_por_filtros(
+        self,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        ano_letivo: int,
+        periodo: int | None,
+        modalidades: Sequence[UUID],
+    ) -> RespostaPaginada:
+        """Lista tipos por ano, período e modalidades permitidas.
+
+        Args:
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            ano_letivo: Ano letivo dos tipos de calendário.
+            periodo: Período usado no filtro, quando informado.
+            modalidades: UUIDs das modalidades permitidas.
+
+        Returns:
+            Página de tipos de calendário filtrados.
+        """
+        return self.repositorio.listar_por_filtros(
+            pagina_atual,
+            tamanho_pagina,
+            ano_letivo,
+            periodo,
+            modalidades,
+        )
+
     def inserir(
         self,
         dados: Mapping[str, object],

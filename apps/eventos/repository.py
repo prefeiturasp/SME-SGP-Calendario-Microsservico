@@ -710,7 +710,7 @@ class RepositorioEventoFechamento(RepositorioBase[EventoFechamento]):
         if not existente["excluido"] and existente["evento_id"] == evento_id:
             return existente
 
-        instancia = self.gerenciador.get(pk=existente["id"])
+        instancia = self.gerenciador.get(pk=cast(int, existente["id"]))
         instancia.evento_id = evento_id
         instancia.excluido = False
         instancia.alterado_em = timezone.now()

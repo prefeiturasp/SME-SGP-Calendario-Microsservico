@@ -131,7 +131,7 @@ class CadastrarTest(EscritaBase):
 
     def test_regras_que_recusam_o_cadastro(self) -> None:
         """Cada regra violada tem o seu código e nada é gravado."""
-        casos = (
+        casos: tuple[tuple[dict[str, Any], str], ...] = (
             ({"ue_codigo": UE_A}, "UE_SEM_DRE"),
             ({"dre_codigo": "199999"}, "DRE_NAO_ENCONTRADA"),
             (
@@ -249,10 +249,11 @@ class SobreposicaoTest(EscritaBase):
     def setUp(self) -> None:
         """Cria uma reabertura de 10/08 a 20/08 em cada escopo."""
         super().setUp()
-        periodo = {"inicio": _local(2026, 8, 10), "fim": _local(2026, 8, 20)}
-        self.rede = self._reabertura(**periodo)
-        self._reabertura(dre=self.dre_a, **periodo)
-        self._reabertura(dre=self.dre_a, ue=self.ue_a, **periodo)
+        inicio = _local(2026, 8, 10)
+        fim = _local(2026, 8, 20)
+        self.rede = self._reabertura(inicio=inicio, fim=fim)
+        self._reabertura(dre=self.dre_a, inicio=inicio, fim=fim)
+        self._reabertura(dre=self.dre_a, ue=self.ue_a, inicio=inicio, fim=fim)
 
     def test_cruzamentos_sao_recusados_em_cada_escopo(self) -> None:
         """Total, parcial, contida e bordas cruzam, nos três escopos."""
@@ -263,7 +264,7 @@ class SobreposicaoTest(EscritaBase):
             (date(2026, 8, 1), date(2026, 8, 10)),
             (date(2026, 8, 20), date(2026, 8, 30)),
         )
-        escopos = (
+        escopos: tuple[dict[str, Any], ...] = (
             {},
             {"dre_codigo": DRE_A},
             {"dre_codigo": DRE_A, "ue_codigo": UE_A},
@@ -292,7 +293,7 @@ class SobreposicaoTest(EscritaBase):
         FechamentoReabertura.objects.filter(id=self.rede.id).update(
             excluido=True
         )
-        casos = (
+        casos: tuple[dict[str, Any], ...] = (
             {"data_inicio": date(2026, 8, 21), "data_fim": date(2026, 8, 30)},
             {"dre_codigo": DRE_B},
             {"dre_codigo": DRE_A, "ue_codigo": UE_B},
@@ -844,9 +845,9 @@ class PeriodosFechamentosEscritaTest(PeriodoFechamentoApiBase):
             EventoFechamento.objects.order_by("id").values_list("id")
         )
         Outbox.objects.all().delete()
-        payload["fechamentosBimestres"][0]["inicioDoFechamento"] = (
-            "2026-02-03T00:00:00-03:00"
-        )
+        payload["fechamentosBimestres"][0][
+            "inicioDoFechamento"
+        ] = "2026-02-03T00:00:00-03:00"
 
         segunda = self.cliente.post(self.url, payload, format="json")
 
@@ -922,9 +923,9 @@ class PeriodosFechamentosEscritaTest(PeriodoFechamentoApiBase):
         fechamento = self._criar_fechamento(None)
         payload = self._payload_salvar()
         payload["migrado"] = True
-        payload["fechamentosBimestres"][0]["inicioDoFechamento"] = (
-            "2026-02-02T00:00:00-03:00"
-        )
+        payload["fechamentosBimestres"][0][
+            "inicioDoFechamento"
+        ] = "2026-02-02T00:00:00-03:00"
         resposta = self.cliente.post(self.url, payload, format="json")
 
         self.assertEqual(resposta.status_code, 200, resposta.data)
@@ -964,9 +965,9 @@ class PeriodosFechamentosEscritaTest(PeriodoFechamentoApiBase):
             periodo_fim="2026-04-30T00:00:00-03:00",
         )
         payload = self._payload_salvar()
-        payload["fechamentosBimestres"][0]["periodoEscolarId"] = (
-            periodo_externo.id
-        )
+        payload["fechamentosBimestres"][0][
+            "periodoEscolarId"
+        ] = periodo_externo.id
 
         resposta = self.cliente.post(self.url, payload, format="json")
 
@@ -1060,7 +1061,11 @@ class PeriodosFechamentosEscritaTest(PeriodoFechamentoApiBase):
         for campo in ("inicioDoFechamento", "finalDoFechamento"):
             with self.subTest(campo=campo):
                 payload = self._payload_salvar()
-                payload["fechamentosBimestres"][0].pop(campo)
+                bimestre = payload["fechamentosBimestres"][0]
+                if campo == "inicioDoFechamento":
+                    bimestre.pop("inicioDoFechamento")
+                else:
+                    bimestre.pop("finalDoFechamento")
 
                 resposta = self.cliente.post(self.url, payload, format="json")
 
@@ -1103,9 +1108,9 @@ class PeriodosFechamentosEscritaTest(PeriodoFechamentoApiBase):
         for inicio, final, codigo in casos:
             with self.subTest(codigo=codigo):
                 payload = self._payload_salvar()
-                payload["fechamentosBimestres"][0]["inicioDoFechamento"] = (
-                    inicio
-                )
+                payload["fechamentosBimestres"][0][
+                    "inicioDoFechamento"
+                ] = inicio
                 payload["fechamentosBimestres"][0]["finalDoFechamento"] = final
                 if codigo.endswith("CONCOMITANTES"):
                     payload["fechamentosBimestres"][1][

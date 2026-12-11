@@ -1,12 +1,13 @@
 """Serviço que obtém a abrangência vigente do usuário no MS-Abrangência."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from http import HTTPStatus
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import httpx
+from rest_framework import serializers
 
 from apps.abrangencia.client import (
     ClienteAbrangencia,
@@ -19,8 +20,17 @@ from apps.abrangencia.constants import (
     TipoNivelAcesso,
 )
 from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
-from apps.abrangencia.serializers import NivelAcessoVigenteSerializer
+from apps.abrangencia.serializers import (
+    DreAbrangenciaSerializer,
+    ModalidadeAbrangenciaSerializer,
+    NivelAcessoVigenteSerializer,
+    UeConsultaAbrangenciaSerializer,
+)
+from apps.calendario.services import ServicoModalidade, ServicoTipoCalendario
+from apps.core.auditoria import UsuarioAuditoria
+from apps.core.constants import ModalidadePedagogica
 from apps.core.excecoes import ErroDominio
+from apps.core.repository import RespostaPaginada
 
 logger = logging.getLogger(__name__)
 
@@ -28,13 +38,24 @@ logger = logging.getLogger(__name__)
 class ServicoAbrangencia:
     """Obtém o escopo do perfil ativo do usuário."""
 
-    def __init__(self, cliente: ClienteAbrangencia | None = None) -> None:
+    def __init__(
+        self,
+        cliente: ClienteAbrangencia | None = None,
+        servico_modalidade: ServicoModalidade | None = None,
+        servico_tipo_calendario: ServicoTipoCalendario | None = None,
+    ) -> None:
         """Guarda o cliente do MS.
 
         Args:
             cliente: Cliente do MS-Abrangência, informado nos testes.
+            servico_modalidade: Consulta das modalidades locais.
+            servico_tipo_calendario: Consulta dos tipos de calendário locais.
         """
         self._cliente = cliente
+        self._servico_modalidade = servico_modalidade or ServicoModalidade()
+        self._servico_tipo_calendario = (
+            servico_tipo_calendario or ServicoTipoCalendario()
+        )
 
     def obter_vigente(self, login: str, perfil: UUID) -> AbrangenciaVigente:
         """Retorna a abrangência do perfil no nível de acesso vigente.
@@ -66,6 +87,252 @@ class ServicoAbrangencia:
             )
             raise _abrangencia_indisponivel()
         return _montar_abrangencia(serializer.validated_data)
+
+    def listar_anos_letivos(
+        self,
+        login: str,
+        perfil: UUID,
+        considera_historico: bool = False,
+        ano_minimo: int | None = None,
+    ) -> list[int]:
+        """Lista os anos letivos disponíveis para o perfil.
+
+        Args:
+            login: Login do usuário autenticado.
+            perfil: Identificador do perfil ativo.
+            considera_historico: Indica se vínculos históricos participam.
+            ano_minimo: Menor ano letivo aceito, quando informado.
+
+        Returns:
+            Anos letivos validados; lista vazia quando o MS responde 204.
+
+        Raises:
+            ErroDominio: Quando o MS falha ou devolve um contrato inválido.
+        """
+        dados = self._consultar_lista(
+            lambda cliente: cliente.buscar_anos_letivos(
+                login, perfil, considera_historico, ano_minimo
+            ),
+            lambda corpo: serializers.ListSerializer(
+                data=corpo, child=serializers.IntegerField()
+            ),
+        )
+        return [int(ano) for ano in dados]
+
+    def listar_modalidades(
+        self,
+        login: str,
+        perfil: UUID,
+        ano_letivo: int,
+        considera_historico: bool = False,
+        considera_novas_modalidades: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Lista as modalidades disponíveis para o perfil no ano.
+
+        Args:
+            login: Login do usuário autenticado.
+            perfil: Identificador do perfil ativo.
+            ano_letivo: Ano usado para localizar as modalidades.
+            considera_historico: Indica se vínculos históricos participam.
+            considera_novas_modalidades: Inclui modalidades recém-criadas.
+
+        Returns:
+            Modalidades validadas; lista vazia quando o MS responde 204.
+
+        Raises:
+            ErroDominio: Quando o MS falha ou devolve um contrato inválido.
+        """
+        return self._consultar_lista(
+            lambda cliente: cliente.buscar_modalidades(
+                login,
+                perfil,
+                ano_letivo,
+                considera_historico,
+                considera_novas_modalidades,
+            ),
+            lambda corpo: ModalidadeAbrangenciaSerializer(
+                data=corpo, many=True
+            ),
+        )
+
+    def listar_tipos_calendario(
+        self,
+        usuario: UsuarioAuditoria,
+        ano_letivo: int,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        considera_historico: bool = False,
+        modalidade: ModalidadePedagogica | None = None,
+        periodo: int | None = None,
+    ) -> RespostaPaginada:
+        """Lista os tipos de calendário permitidos ao perfil do usuário.
+
+        Args:
+            usuario: Usuário autenticado com RF e perfil ativo.
+            ano_letivo: Ano usado na abrangência e nos tipos de calendário.
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            considera_historico: Indica se vínculos históricos participam.
+            modalidade: Modalidade pedagógica usada no filtro, se informada.
+            periodo: Período do tipo de calendário, se informado.
+
+        Returns:
+            Página de tipos de calendário restrita às modalidades permitidas.
+
+        Raises:
+            ValueError: Quando o usuário não possui perfil ativo.
+            ErroDominio: Quando a consulta ao MS-Abrangência falha.
+        """
+        if usuario.perfil is None:
+            raise ValueError("O perfil do usuário deve ser informado.")
+        modalidades_externas = self.listar_modalidades(
+            usuario.rf,
+            usuario.perfil,
+            ano_letivo,
+            considera_historico,
+        )
+        codigos_permitidos = [
+            ModalidadePedagogica(item["id"])
+            for item in modalidades_externas
+            if modalidade is None or item["id"] == modalidade
+        ]
+        modalidades_locais = (
+            self._servico_modalidade.listar_por_modalidades_pedagogicas(
+                codigos_permitidos
+            )
+        )
+        modalidades_uuid = [
+            cast(UUID, item["codigo_uuid"]) for item in modalidades_locais
+        ]
+        return self._servico_tipo_calendario.listar_por_filtros(
+            pagina_atual,
+            tamanho_pagina,
+            ano_letivo,
+            periodo,
+            modalidades_uuid,
+        )
+
+    def listar_dres(
+        self,
+        login: str,
+        perfil: UUID,
+        considera_historico: bool = False,
+        modalidade: int | None = None,
+        periodo: int | None = None,
+        ano_letivo: int | None = None,
+        filtro: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Lista as DREs disponíveis para o perfil.
+
+        Args:
+            login: Login do usuário autenticado.
+            perfil: Identificador do perfil ativo.
+            considera_historico: Indica se vínculos históricos participam.
+            modalidade: Código opcional da modalidade de ensino.
+            periodo: Código opcional do período escolar.
+            ano_letivo: Ano letivo opcional da consulta.
+            filtro: Trecho opcional do código ou nome da DRE.
+
+        Returns:
+            DREs validadas; lista vazia quando o MS responde 204.
+
+        Raises:
+            ErroDominio: Quando o MS falha ou devolve um contrato inválido.
+        """
+        return self._consultar_lista(
+            lambda cliente: cliente.buscar_dres(
+                login,
+                perfil,
+                considera_historico,
+                modalidade,
+                periodo,
+                ano_letivo,
+                filtro,
+            ),
+            lambda corpo: DreAbrangenciaSerializer(data=corpo, many=True),
+        )
+
+    def listar_ues(
+        self,
+        login: str,
+        perfil: UUID,
+        codigo_dre: str,
+        considera_historico: bool = False,
+        modalidade: int | None = None,
+        periodo: int | None = None,
+        ano_letivo: int | None = None,
+        filtro: str | None = None,
+        anos_turma: list[int] | None = None,
+        considera_novas_ues: bool = False,
+        filtrar_tipo_escola_por_ano_letivo: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Lista as UEs disponíveis para o perfil em uma DRE.
+
+        Args:
+            login: Login do usuário autenticado.
+            perfil: Identificador do perfil ativo.
+            codigo_dre: Código EOL da DRE.
+            considera_historico: Indica se vínculos históricos participam.
+            modalidade: Código opcional da modalidade de ensino.
+            periodo: Código opcional do período escolar.
+            ano_letivo: Ano letivo opcional da consulta.
+            filtro: Trecho opcional do código ou nome da UE.
+            anos_turma: Anos de turma usados no filtro.
+            considera_novas_ues: Inclui unidades recém-criadas.
+            filtrar_tipo_escola_por_ano_letivo: Restringe os tipos de escola
+                aos configurados para o ano letivo.
+
+        Returns:
+            UEs validadas com campos camelCase preservados; lista vazia para
+            resposta 204.
+
+        Raises:
+            ErroDominio: Quando o MS falha ou devolve um contrato inválido.
+        """
+        return self._consultar_lista(
+            lambda cliente: cliente.buscar_ues(
+                login,
+                perfil,
+                codigo_dre,
+                considera_historico,
+                modalidade,
+                periodo,
+                ano_letivo,
+                filtro,
+                anos_turma,
+                considera_novas_ues,
+                filtrar_tipo_escola_por_ano_letivo,
+            ),
+            lambda corpo: UeConsultaAbrangenciaSerializer(
+                data=corpo, many=True
+            ),
+        )
+
+    def _consultar_lista(
+        self,
+        consultar: Callable[[ClienteAbrangencia], object | None],
+        montar_serializer: Callable[[object], serializers.BaseSerializer],
+    ) -> list[Any]:
+        """Executa e valida uma consulta de coleção ao MS-Abrangência."""
+        cliente = self._cliente or obter_cliente_abrangencia()
+        try:
+            corpo = consultar(cliente)
+        except httpx.HTTPStatusError as erro:
+            raise _traduzir_erro_http(erro.response) from erro
+        except httpx.TransportError as erro:
+            raise _abrangencia_indisponivel() from erro
+        except ValueError as erro:
+            logger.warning("Resposta do MS-Abrangência inválida.")
+            raise _abrangencia_indisponivel() from erro
+        if corpo is None:
+            return []
+        serializer = montar_serializer(corpo)
+        if not serializer.is_valid():
+            logger.warning(
+                "Resposta do MS-Abrangência recusada: %s", serializer.errors
+            )
+            raise _abrangencia_indisponivel()
+        return list(serializer.validated_data)
 
 
 def _traduzir_erro_http(resposta: httpx.Response) -> ErroDominio:

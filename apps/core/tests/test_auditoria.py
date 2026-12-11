@@ -1,6 +1,7 @@
 """Testes dos valores compartilhados de auditoria."""
 
 from dataclasses import FrozenInstanceError
+from uuid import UUID
 
 from django.test import SimpleTestCase
 
@@ -21,3 +22,12 @@ class TestUsuarioAuditoria(SimpleTestCase):
 
         with self.assertRaises(FrozenInstanceError):
             setattr(usuario, atributo, "Outro nome")
+
+    def test_perfil_e_transitorio_e_opcional(self) -> None:
+        """Mantém o perfil ativo sem alterar o contrato mínimo de auditoria."""
+        perfil = UUID("5be1e074-37d6-e911-abd6-f81654fe895d")
+
+        usuario = UsuarioAuditoria(nome="Maria", rf="1234567", perfil=perfil)
+
+        self.assertEqual(usuario.perfil, perfil)
+        self.assertIsNone(SISTEMA.perfil)

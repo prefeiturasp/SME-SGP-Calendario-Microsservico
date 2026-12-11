@@ -402,6 +402,33 @@ class TestServicoTipoCalendarioConsulta(SimpleTestCase):
         self.assertEqual(resultado, pagina)
         self.repositorio.listar.assert_called_once_with(0, 10)
 
+    def test_listar_por_filtros_delega_ao_repositorio(self) -> None:
+        """Delega os filtros sem alterar a listagem existente."""
+        pagina = {
+            "itens": [{"codigo_uuid": UUID_TIPO}],
+            "tamanho_pagina": 10,
+            "total_itens": 1,
+            "pagina_atual": 0,
+        }
+        self.repositorio.listar_por_filtros.return_value = pagina
+
+        resultado = self.servico.listar_por_filtros(
+            0,
+            10,
+            2026,
+            1,
+            [UUID_MODALIDADE, UUID_MODALIDADE_ALTERNATIVA],
+        )
+
+        self.assertEqual(resultado, pagina)
+        self.repositorio.listar_por_filtros.assert_called_once_with(
+            0,
+            10,
+            2026,
+            1,
+            [UUID_MODALIDADE, UUID_MODALIDADE_ALTERNATIVA],
+        )
+
     def test_obter_por_uuid_retorna_registro_encontrado(self) -> None:
         """Retorna o tipo de calendário ativo encontrado."""
         self.repositorio.obter_por_uuid.return_value = {

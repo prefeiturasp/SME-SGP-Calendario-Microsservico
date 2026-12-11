@@ -22,6 +22,9 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM", "D"]
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
+[tool.ruff.lint.per-file-ignores]
+"apps/fechamento/tests/base_periodos.py" = ["N815"]
+
 [tool.mypy]
 python_version = "3.12"
 files = ["apps", "config"]
