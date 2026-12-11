@@ -67,7 +67,6 @@ class PeriodoFechamentoApiBase(TestCase):
         self.tipo_calendario_uuid = str(self.calendario.codigo_uuid)
         self.cliente = APIClient()
         self.cliente.credentials(
-            HTTP_X_API_KEY="chave-de-teste",
             HTTP_AUTHORIZATION=(
                 "Bearer " + gerar_token(roles=["72", "73", "75"])
             ),

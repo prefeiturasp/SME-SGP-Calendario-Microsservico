@@ -2,7 +2,6 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any
 from uuid import UUID
 
 from drf_spectacular.utils import (
@@ -16,7 +15,6 @@ from rest_framework.response import Response
 
 from apps.core.api.schema import ERROS_DE_AUTENTICACAO_E_PERMISSAO
 from apps.core.api.views import ViewAutenticadaComPermissao
-from apps.core.authentication import AutenticacaoApiKeyEBearer
 from apps.core.excecoes import NegocioError
 from apps.core.permissoes import exige_permissao
 from apps.core.permissoes_novosgp import Permissao
@@ -43,7 +41,6 @@ from apps.fechamento.services import (
 )
 
 TAGS = ["Reaberturas"]
-AUTENTICACAO_API_KEY_E_BEARER: Any = [{"ApiKey": [], "Bearer": []}]
 
 
 class ReaberturasView(ViewAutenticadaComPermissao):
@@ -348,11 +345,8 @@ def _traduzir_erro() -> Iterator[None]:
 class PeriodosFechamentosAberturasView(ViewAutenticadaComPermissao):
     """Consulta e salva a configuração de fechamento de um calendário."""
 
-    authentication_classes = [AutenticacaoApiKeyEBearer]
-
     @extend_schema(
         tags=["Períodos de fechamento"],
-        auth=AUTENTICACAO_API_KEY_E_BEARER,
         summary="Consultar períodos de fechamento e abertura",
         description=(
             "Retorna 4 bimestres para calendário anual e 2 para semestral. "
@@ -391,7 +385,6 @@ class PeriodosFechamentosAberturasView(ViewAutenticadaComPermissao):
 
     @extend_schema(
         tags=["Períodos de fechamento"],
-        auth=AUTENTICACAO_API_KEY_E_BEARER,
         summary="Cadastrar ou alterar períodos de fechamento e abertura",
         description=(
             "Salva todos os bimestres em uma única transação e sincroniza "

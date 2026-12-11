@@ -71,8 +71,8 @@ class OpenAPITest(SimpleTestCase):
                                 {"tipo_calendario_uuid"},
                             )
 
-    def test_fechamento_documenta_api_key_bearer_e_validacoes(self) -> None:
-        """A rota informa as duas credenciais e os erros do domínio."""
+    def test_fechamento_documenta_bearer_e_validacoes(self) -> None:
+        """A rota informa o Bearer e os erros do domínio."""
         schema = self._schema()
         operacoes = schema["paths"]["/api/v1/periodos/fechamentos/aberturas"]
         esquemas = schema["components"]["securitySchemes"]
@@ -85,7 +85,7 @@ class OpenAPITest(SimpleTestCase):
             operacao = operacoes[metodo]
             self.assertEqual(
                 operacao["security"],
-                [{"ApiKey": [], "Bearer": []}],
+                [{"Bearer": []}],
             )
             self.assertEqual(
                 set(operacao["responses"]), {"200", "400", "401", "403", "404"}

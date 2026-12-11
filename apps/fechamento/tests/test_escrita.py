@@ -749,8 +749,6 @@ class HorarioLocalTest(TestCase):
 
 
 @override_settings(
-    API_KEY="chave-de-teste",
-    API_KEY_HEADER="X-API-Key",
     BEARER_TOKEN_SIGNING_KEY="chave-de-teste-bearer",
     BEARER_TOKEN_ISSUER="emissor-de-teste",
     BEARER_TOKEN_AUDIENCE="audiencia-de-teste",
