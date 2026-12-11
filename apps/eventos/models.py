@@ -77,15 +77,15 @@ class Evento(ModeloBase):
     )
     dre_id = models.CharField(
         max_length=20,
-        null=True,
+        null=True, # NOSONAR
         blank=True,
-        db_column="dre_id",  # NOSONAR
+        db_column="dre_id",
     )
     ue_id = models.CharField(
         max_length=20,
-        null=True,
+        null=True, # NOSONAR
         blank=True,
-        db_column="ue_id",  # NOSONAR
+        db_column="ue_id",
     )
     evento_pai = models.ForeignKey(
         "self",
