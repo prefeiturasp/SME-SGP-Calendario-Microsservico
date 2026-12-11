@@ -179,6 +179,10 @@ class ModalidadeItemSerializer(serializers.Serializer):
         help_text="Descrição da modalidade de ensino.",
     )
     codigo_uuid = serializers.UUIDField(help_text="Código da modalidade.")
+    exigir_semestre = serializers.BooleanField(
+        allow_null=True,
+        help_text="Indica se o tipo de calendário exige semestre.",
+    )
 
 
 def _mensagens_erro(obrigatorio: str, **outras: str) -> dict[str, Any]:
@@ -251,7 +255,7 @@ class TipoCalendarioCadastroSerializer(serializers.Serializer):
             "min_value": "O Semestre deve ser 1 ou 2.",
             "max_value": "O Semestre deve ser 1 ou 2.",
         },
-        help_text="Semestre, obrigatório somente para EJA e CELP.",
+        help_text="Semestre, obrigatório conforme a modalidade.",
     )
 
 

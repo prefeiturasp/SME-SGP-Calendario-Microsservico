@@ -34,6 +34,12 @@ class CodigosDeErroTest(SimpleTestCase):
         self.assertEqual(
             STATUS_POR_CODIGO[CodigoErroEvento.CONFIRMACAO_NECESSARIA], 602
         )
+        for codigo in (
+            CodigoErroEvento.CALENDARIO_NAO_ENCONTRADO,
+            CodigoErroEvento.FERIADO_NAO_ENCONTRADO,
+        ):
+            with self.subTest(codigo=codigo):
+                self.assertEqual(STATUS_POR_CODIGO[codigo], 404)
 
     def test_tipo_nao_encontrado_igual_no_evento_e_no_tipo(self) -> None:
         """Evento e tipo de evento usam o mesmo código e a mesma mensagem."""
@@ -53,8 +59,10 @@ class CodigosDeErroTest(SimpleTestCase):
         proprios = {
             CodigoErroEvento.EVENTO_NAO_ENCONTRADO,
             CodigoErroEvento.TIPO_EVENTO_NAO_ENCONTRADO,
+            CodigoErroEvento.CALENDARIO_NAO_ENCONTRADO,
+            CodigoErroEvento.FERIADO_NAO_ENCONTRADO,
             CodigoErroEvento.CONFIRMACAO_NECESSARIA,
         }
         for codigo in set(CodigoErroEvento) - proprios:
             with self.subTest(codigo=codigo):
-                self.assertNotIn(codigo.value, STATUS_POR_CODIGO)
+                self.assertNotIn(str(codigo), STATUS_POR_CODIGO)

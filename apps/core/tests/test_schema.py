@@ -1,15 +1,18 @@
 """Testes da documentação OpenAPI."""
 
+from typing import Any, cast
+
 from django.test import SimpleTestCase
 from django.urls import reverse
 
 
-class CorpoEmDeleteTest(SimpleTestCase):
-    """Confere o corpo da requisição nos DELETE documentados."""
+class OpenAPITest(SimpleTestCase):
+    """Confere os contratos publicados."""
 
-    def _schema(self) -> dict:
+    def _schema(self) -> dict[str, Any]:
         resposta = self.client.get(reverse("schema"), {"format": "json"})
-        return resposta.json()
+        self.assertEqual(resposta.status_code, 200)
+        return cast(dict[str, Any], resposta.json())
 
     def test_exclusao_em_lote_documenta_o_corpo(self) -> None:
         """A exclusão em lote mostra onde informar os identificadores."""
@@ -30,8 +33,65 @@ class CorpoEmDeleteTest(SimpleTestCase):
         self.assertEqual(
             sorted(deletes),
             [
+                "/api/v1/calendarios/tipos-feriado/excluir",
                 "/api/v1/calendarios/tipos/excluir",
                 "/api/v1/eventos/",
                 "/api/v1/eventos/tipos-de-evento/excluir/",
+                "/api/v1/reaberturas/",
             ],
         )
+
+    def test_operacoes_documentam_bearer_e_erros(self) -> None:
+        """Documenta Bearer e os retornos 401 e 403 das rotas protegidas."""
+        caminhos = self._schema()["paths"]
+        bimestres = "/api/v1/bimestres/calendarios/{tipo_calendario_uuid}"
+        rotas = (
+            ("/api/v1/calendarios/tipos", {"get", "post"}),
+            ("/api/v1/calendarios/tipos-feriado", {"get", "post"}),
+            (
+                "/api/v1/calendarios/tipos-feriado/{codigo_uuid}",
+                {"get", "put", "delete"},
+            ),
+            ("/api/v1/calendarios/tipos-feriado/excluir", {"delete"}),
+            (bimestres, {"get", "post", "put"}),
+        )
+        for caminho, metodos in rotas:
+            with self.subTest(caminho=caminho):
+                self.assertEqual(set(caminhos[caminho]), metodos)
+                for metodo, operacao in caminhos[caminho].items():
+                    with self.subTest(metodo=metodo):
+                        self.assertEqual(
+                            operacao["security"], [{"Bearer": []}]
+                        )
+                        self.assertIn("401", operacao["responses"])
+                        self.assertIn("403", operacao["responses"])
+                        if caminho == bimestres:
+                            self.assertEqual(
+                                {p["name"] for p in operacao["parameters"]},
+                                {"tipo_calendario_uuid"},
+                            )
+
+    def test_fechamento_documenta_bearer_e_validacoes(self) -> None:
+        """A rota informa o Bearer e os erros do domínio."""
+        schema = self._schema()
+        operacoes = schema["paths"]["/api/v1/periodos/fechamentos/aberturas"]
+        esquemas = schema["components"]["securitySchemes"]
+        self.assertIn("ApiKey", esquemas)
+        self.assertIn("Bearer", esquemas)
+        self.assertNotIn("ApiKeyFechamento", esquemas)
+        self.assertNotIn("BearerFechamento", esquemas)
+
+        for metodo in ("get", "post"):
+            operacao = operacoes[metodo]
+            self.assertEqual(
+                operacao["security"],
+                [{"Bearer": []}],
+            )
+            self.assertEqual(
+                set(operacao["responses"]), {"200", "400", "401", "403", "404"}
+            )
+            exemplos = operacao["responses"]["400"]["content"][
+                "application/json"
+            ]["examples"]
+            self.assertIn("AplicaçãoInválida", exemplos)
+            self.assertIn("BimestreDuplicado", exemplos)

@@ -1,12 +1,41 @@
 """Prepara a tabela de períodos escolares no banco de testes."""
 
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, cast
+from unittest.mock import patch
 
 from django.db import connection, models
 from django.test.runner import DiscoverRunner
 from psycopg2 import sql
 
 from apps.calendario.models import PeriodoEscolar
+from apps.core.repository import RepositorioOutbox
+
+_inserir_outbox = RepositorioOutbox.inserir
+
+
+def _inserir_outbox_com_sequencia(
+    repositorio: RepositorioOutbox,
+    dados: Mapping[str, object],
+) -> dict[str, object]:
+    """Simula no SQLite a sequência gerada pela trigger PostgreSQL.
+
+    Args:
+        repositorio: Persistência da outbox usada pela operação.
+        dados: Campos da mensagem que será inserida.
+
+    Returns:
+        Mensagem persistida com uma sequência válida.
+    """
+    preparados = dict(dados)
+    if "sequencia" not in preparados:
+        registro_id = cast(int, preparados["registro_id"])
+        maior_sequencia = repositorio.gerenciador.filter(
+            tabela=preparados["tabela"],
+            registro_id=registro_id,
+        ).aggregate(models.Max("sequencia"))["sequencia__max"]
+        preparados["sequencia"] = (maior_sequencia or 0) + 1
+    return _inserir_outbox(repositorio, preparados)
 
 
 class CalendarioTestRunner(DiscoverRunner):
@@ -85,3 +114,12 @@ class CalendarioTestRunner(DiscoverRunner):
             super().teardown_databases(configuracao, **kwargs)
             raise
         return configuracao
+
+    def run_suite(self, suite: Any, **kwargs: Any) -> Any:
+        """Executa a suíte simulando a trigger de sequência no repository."""
+        with patch.object(
+            RepositorioOutbox,
+            "inserir",
+            _inserir_outbox_com_sequencia,
+        ):
+            return super().run_suite(suite, **kwargs)

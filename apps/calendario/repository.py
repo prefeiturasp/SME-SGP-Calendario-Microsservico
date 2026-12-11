@@ -4,31 +4,36 @@
 primitivos, nunca instâncias de model.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import date, datetime, time
 from typing import cast
 from uuid import UUID, uuid4
 
-from django.db import models
+from django.db import connection, models, transaction
 from django.db.models.functions import Lower, Trim
 from django.utils import timezone
 
 from apps.calendario.models import (
     FeriadoCalendario,
     Modalidade,
-    TipoCalendario,
     PeriodoEscolar,
+    TipoCalendario,
 )
-
-from apps.core.auditoria import SISTEMA, UsuarioAuditoria
+from apps.core.auditoria import UsuarioAuditoria
 from apps.core.constants import TipoFeriado
-from apps.core.repository import RepositorioBase, RespostaPaginada
+from apps.core.models import AcaoOutbox
+from apps.core.repository import (
+    RepositorioBase,
+    RepositorioOutbox,
+    RespostaPaginada,
+)
 from apps.eventos.models import Evento
 from apps.motor_dias_letivos.dominio.dados_calendario import Bimestre
 
 MENSAGEM_PAGINACAO_NEGATIVA = (
     "Os parâmetros de paginação não podem ser negativos."
 )
+CHAVE_BLOQUEIO_FERIADOS_MOVEIS = 161326
 
 CAMPOS_PUBLICOS_TIPO_CALENDARIO = (
     "codigo_uuid",
@@ -52,6 +57,8 @@ CAMPOS_PUBLICOS_TIPO_CALENDARIO = (
 class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
     """Persiste tipos de calendário com as operações compartilhadas."""
 
+    campos_publicos = CAMPOS_PUBLICOS_TIPO_CALENDARIO
+
     def __init__(self) -> None:
         """Configura o model de tipo de calendário."""
         super().__init__(TipoCalendario)
@@ -73,130 +80,14 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
         Raises:
             ValueError: Quando os parâmetros são negativos.
         """
-        if pagina_atual < 0 or tamanho_pagina < 0:
-            raise ValueError(MENSAGEM_PAGINACAO_NEGATIVA)
-        registros = self._registros_enriquecidos().order_by("id")
-        total_itens = registros.count()
-        inicio = pagina_atual * tamanho_pagina
-        fim = inicio + tamanho_pagina
-        itens = [
-            dict(registro)
-            for registro in registros.values(*CAMPOS_PUBLICOS_TIPO_CALENDARIO)[
-                inicio:fim
-            ]
-        ]
-        return {
-            "itens": itens,
-            "tamanho_pagina": tamanho_pagina,
-            "total_itens": total_itens,
-            "pagina_atual": pagina_atual,
-        }
-
-    def inserir(
-        self,
-        dados: Mapping[str, object],
-        usuario: UsuarioAuditoria = SISTEMA,
-    ) -> dict[str, object]:
-        """Insere e retorna um tipo identificado por UUID.
-
-        Args:
-            dados: Valores internos validados para persistência.
-            usuario: Responsável pela criação.
-
-        Returns:
-            Dados enriquecidos do tipo criado.
-        """
-        instancia = TipoCalendario(**dados)
-        instancia.marcar_criacao(usuario)
-        instancia.save()
-        return self.obter_por_uuid(instancia.codigo_uuid)
-
-    def obter_por_uuid(self, codigo_uuid: UUID | str) -> dict[str, object]:
-        """Obtém um tipo ativo pelo UUID público.
-
-        Args:
-            codigo_uuid: Identificador público do tipo de calendário.
-
-        Returns:
-            Dados enriquecidos sem a chave primária interna.
-
-        Raises:
-            ObjectDoesNotExist: Quando o registro não existe ou foi excluído.
-        """
-        registro = (
-            self._registros_enriquecidos()
-            .values(*CAMPOS_PUBLICOS_TIPO_CALENDARIO)
-            .get(codigo_uuid=codigo_uuid)
+        registros = self._registros_enriquecidos().order_by(
+            "-criado_em", "-id"
         )
-        return cast(dict[str, object], registro)
-
-    def atualizar_por_uuid(
-        self,
-        codigo_uuid: UUID | str,
-        dados: Mapping[str, object],
-        usuario: UsuarioAuditoria = SISTEMA,
-    ) -> dict[str, object]:
-        """Atualiza um tipo localizado pelo UUID público.
-
-        Args:
-            codigo_uuid: Identificador público do tipo de calendário.
-            dados: Valores internos validados para substituição.
-            usuario: Responsável pela alteração.
-
-        Returns:
-            Dados enriquecidos do tipo atualizado.
-
-        Raises:
-            ObjectDoesNotExist: Quando o registro não existe ou foi excluído.
-        """
-        instancia = self.gerenciador.get(
-            codigo_uuid=codigo_uuid,
-            excluido=False,
-        )
-        for campo, valor in dados.items():
-            setattr(instancia, campo, valor)
-        instancia.marcar_alteracao(usuario)
-        instancia.save()
-        return self.obter_por_uuid(codigo_uuid)
-
-    def excluir_por_uuid(
-        self,
-        codigo_uuid: UUID | str,
-        usuario: UsuarioAuditoria = SISTEMA,
-    ) -> int:
-        """Exclui logicamente um tipo localizado pelo UUID público.
-
-        Args:
-            codigo_uuid: Identificador público do tipo de calendário.
-            usuario: Responsável pela exclusão.
-
-        Returns:
-            Quantidade de registros excluídos.
-        """
-        return self.gerenciador.filter(
-            codigo_uuid=codigo_uuid,
-            excluido=False,
-        ).update(
-            excluido=True,
-            alterado_em=timezone.now(),
-            alterado_por=usuario.nome,
-            alterado_rf=usuario.rf,
-        )
-
-    def excluir_por_uuids(
-        self,
-        codigos_uuid: list[UUID],
-        usuario: UsuarioAuditoria = SISTEMA,
-    ) -> int:
-        """Exclui logicamente os tipos localizados pelos UUIDs públicos."""
-        return self.gerenciador.filter(
-            codigo_uuid__in=codigos_uuid,
-            excluido=False,
-        ).update(
-            excluido=True,
-            alterado_em=timezone.now(),
-            alterado_por=usuario.nome,
-            alterado_rf=usuario.rf,
+        return self._paginar(
+            registros,
+            pagina_atual,
+            tamanho_pagina,
+            self.campos_publicos,
         )
 
     def possui_eventos_por_uuids(self, codigos_uuid: list[UUID]) -> bool:
@@ -204,6 +95,24 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
         return Evento.objects.filter(
             tipo_calendario__codigo_uuid__in=codigos_uuid
         ).exists()
+
+    def obter_id_por_uuid(self, codigo_uuid: UUID | str) -> int:
+        """Obtém a chave interna de um tipo de calendário ativo.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de calendário.
+
+        Returns:
+            Chave primária do registro.
+
+        Raises:
+            ObjectDoesNotExist: Quando o calendário não existe ou está
+                excluído.
+        """
+        return self.gerenciador.values_list("id", flat=True).get(
+            codigo_uuid=codigo_uuid,
+            excluido=False,
+        )
 
     def _registros_enriquecidos(self) -> models.QuerySet[TipoCalendario]:
         """Monta a consulta comum dos retornos públicos do repository.
@@ -218,6 +127,14 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
             modalidade_codigo_uuid=models.F("modalidade__codigo_uuid"),
             possui_eventos=models.Exists(eventos),
         )
+
+    def _registros_publicos(self) -> models.QuerySet[TipoCalendario]:
+        """Monta a consulta usada pelos retornos públicos do repositório.
+
+        Returns:
+            Tipos ativos com modalidade e indicador de eventos.
+        """
+        return self._registros_enriquecidos()
 
     def existe_com_nome(
         self,
@@ -242,7 +159,7 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
             registros = registros.exclude(
                 codigo_uuid=codigo_uuid_desconsiderado
             )
-        return registros.exists()
+        return cast(bool, registros.exists())
 
     def possui_eventos(self, codigo_uuid: UUID | str) -> bool:
         """Informa se existe qualquer evento vinculado ao tipo.
@@ -297,9 +214,11 @@ class RepositorioModalidade:
         fim = inicio + tamanho_pagina
         itens = [
             dict(registro)
-            for registro in registros.values("descricao", "codigo_uuid")[
-                inicio:fim
-            ]
+            for registro in registros.values(
+                "descricao",
+                "codigo_uuid",
+                "exigir_semestre",
+            )[inicio:fim]
         ]
         return {
             "itens": itens,
@@ -323,7 +242,26 @@ class RepositorioModalidade:
         registro = self.gerenciador.values().get(codigo_uuid=codigo_uuid)
         return cast(dict[str, object], registro)
 
-      
+    def listar_por_modalidades_pedagogicas(
+        self,
+        codigos: Sequence[int],
+    ) -> list[dict[str, object]]:
+        """Lista modalidades associadas a algum código pedagógico.
+
+        Args:
+            codigos: Códigos das modalidades pedagógicas procuradas.
+
+        Returns:
+            Modalidades ordenadas pelo identificador interno.
+        """
+        if not codigos:
+            return []
+        registros = self.gerenciador.filter(
+            modalidades_pedagogicas__overlap=codigos
+        ).order_by(Modalidade._meta.pk.name)
+        return [dict(registro) for registro in registros.values()]
+
+
 class RepositorioPeriodoEscolar:
     """Consulta e grava os períodos escolares."""
 
@@ -333,6 +271,10 @@ class RepositorioPeriodoEscolar:
         "criado_em",
         "alterado_em",
     )
+
+    def __init__(self) -> None:
+        """Configura o repositório da outbox transacional."""
+        self.repositorio_outbox = RepositorioOutbox()
 
     def obter_calendario(
         self, codigo_uuid: UUID, *, bloquear: bool = False
@@ -389,6 +331,10 @@ class RepositorioPeriodoEscolar:
 
         O banco armazena o horário local, sem offset. A conversão evita
         gravar o equivalente em UTC nessas colunas.
+
+        Args:
+            registro: Período escolar que receberá os valores convertidos.
+            campos: Nomes dos campos de data que devem ser convertidos.
         """
         for campo in campos:
             setattr(
@@ -414,52 +360,59 @@ class RepositorioPeriodoEscolar:
 
         Na alteração, mantém os identificadores e os dados de criação.
         """
-        for bimestre in bimestres:
-            if alterar:
-                registro = PeriodoEscolar.objects.get(
-                    tipo_calendario_id=tipo_calendario_id,
-                    bimestre=bimestre.numero,
+        with transaction.atomic():
+            for bimestre in bimestres:
+                if alterar:
+                    registro = PeriodoEscolar.objects.get(
+                        tipo_calendario_id=tipo_calendario_id,
+                        bimestre=bimestre.numero,
+                    )
+                    registro.alterado_em = timezone.now()
+                    registro.alterado_por = usuario.nome
+                    registro.alterado_rf = usuario.rf
+                else:
+                    registro = PeriodoEscolar(
+                        tipo_calendario_id=tipo_calendario_id,
+                        bimestre=bimestre.numero,
+                        codigo_uuid=uuid4(),
+                        criado_em=timezone.now(),
+                        criado_por=usuario.nome,
+                        criado_rf=usuario.rf,
+                    )
+                registro.periodo_inicio = timezone.make_aware(
+                    datetime.combine(bimestre.inicio, time.min),
+                    timezone.get_default_timezone(),
                 )
-                registro.alterado_em = timezone.now()
-                registro.alterado_por = usuario.nome
-                registro.alterado_rf = usuario.rf
-            else:
-                registro = PeriodoEscolar(
-                    tipo_calendario_id=tipo_calendario_id,
-                    bimestre=bimestre.numero,
-                    codigo_uuid=uuid4(),
-                    criado_em=timezone.now(),
-                    criado_por=usuario.nome,
-                    criado_rf=usuario.rf,
+                registro.periodo_fim = timezone.make_aware(
+                    datetime.combine(bimestre.fim, time.min),
+                    timezone.get_default_timezone(),
                 )
-            registro.periodo_inicio = timezone.make_aware(
-                datetime.combine(bimestre.inicio, time.min),
-                timezone.get_default_timezone(),
-            )
-            registro.periodo_fim = timezone.make_aware(
-                datetime.combine(bimestre.fim, time.min),
-                timezone.get_default_timezone(),
-            )
-            self._preparar_timestamps(
-                registro,
-                [
-                    "periodo_inicio",
-                    "periodo_fim",
-                    "alterado_em" if alterar else "criado_em",
-                ],
-            )
-            if alterar:
-                registro.save(
-                    update_fields=[
+                self._preparar_timestamps(
+                    registro,
+                    [
+                        "periodo_inicio",
+                        "periodo_fim",
+                        "alterado_em" if alterar else "criado_em",
+                    ],
+                )
+                if alterar:
+                    campos_atualizados = [
                         "periodo_inicio",
                         "periodo_fim",
                         "alterado_em",
                         "alterado_por",
                         "alterado_rf",
                     ]
-                )
-            else:
-                registro.save()
+                    if registro.codigo_uuid is None:
+                        registro.codigo_uuid = uuid4()
+                        campos_atualizados.append("codigo_uuid")
+                    registro.save(update_fields=campos_atualizados)
+                    acao = AcaoOutbox.ALTERAR
+                else:
+                    registro.save()
+                    acao = AcaoOutbox.INSERIR
+                self.repositorio_outbox.inserir_registro(registro, acao)
+
 
 CAMPOS_ITEM_FERIADO = ("codigo_uuid", "nome", "abrangencia", "tipo")
 CAMPOS_PUBLICOS_FERIADO = (
@@ -481,9 +434,26 @@ CAMPOS_ALTERACAO_FERIADO = ("codigo_uuid", "nome", "possui_eventos")
 class RepositorioFeriadoCalendario(RepositorioBase[FeriadoCalendario]):
     """Persiste os tipos de feriado do catálogo."""
 
+    campos_publicos = CAMPOS_PUBLICOS_FERIADO
+
     def __init__(self) -> None:
         """Configura o model de tipo de feriado."""
         super().__init__(FeriadoCalendario)
+
+    def bloquear_geracao_moveis(self, ano: int) -> None:
+        """Impede gerações simultâneas do catálogo móvel do mesmo ano.
+
+        Mantém o bloqueio até o fim da transação atual.
+        Deve ser chamado dentro de ``transaction.atomic``.
+
+        Args:
+            ano: Ano do catálogo de feriados móveis.
+        """
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(%s, %s)",
+                [CHAVE_BLOQUEIO_FERIADOS_MOVEIS, ano],
+            )
 
     def listar(
         self,
@@ -509,8 +479,6 @@ class RepositorioFeriadoCalendario(RepositorioBase[FeriadoCalendario]):
         Raises:
             ValueError: Quando os parâmetros de paginação são negativos.
         """
-        if pagina_atual < 0 or tamanho_pagina < 0:
-            raise ValueError(MENSAGEM_PAGINACAO_NEGATIVA)
         registros = self.gerenciador.filter(excluido=False, ativo=True)
         if nome and nome.strip():
             registros = registros.filter(nome__icontains=nome.strip())
@@ -519,122 +487,11 @@ class RepositorioFeriadoCalendario(RepositorioBase[FeriadoCalendario]):
         if tipo is not None:
             registros = registros.filter(tipo=tipo)
         registros = registros.order_by("nome", "id")
-        total_itens = registros.count()
-        inicio = pagina_atual * tamanho_pagina
-        fim = inicio + tamanho_pagina
-        itens = [
-            dict(registro)
-            for registro in registros.values(*CAMPOS_ITEM_FERIADO)[inicio:fim]
-        ]
-        return {
-            "itens": itens,
-            "tamanho_pagina": tamanho_pagina,
-            "total_itens": total_itens,
-            "pagina_atual": pagina_atual,
-        }
-
-    def inserir(
-        self,
-        dados: Mapping[str, object],
-        usuario: UsuarioAuditoria = SISTEMA,
-    ) -> dict[str, object]:
-        """Insere e retorna um tipo de feriado identificado por UUID.
-
-        Args:
-            dados: Valores validados para persistência.
-            usuario: Responsável pela criação.
-
-        Returns:
-            Dados públicos do tipo criado.
-        """
-        instancia = FeriadoCalendario(**dados)
-        instancia.marcar_criacao(usuario)
-        instancia.save()
-        return self.obter_por_uuid(instancia.codigo_uuid)
-
-    def obter_por_uuid(self, codigo_uuid: UUID | str) -> dict[str, object]:
-        """Obtém um tipo de feriado não excluído, ativo ou inativo.
-
-        Args:
-            codigo_uuid: Identificador público do tipo de feriado.
-
-        Returns:
-            Dados públicos, com a auditoria e ``possui_eventos``.
-
-        Raises:
-            ObjectDoesNotExist: Quando o registro não existe ou foi
-                excluído.
-        """
-        registro = (
-            self._registros_enriquecidos()
-            .values(*CAMPOS_PUBLICOS_FERIADO)
-            .get(codigo_uuid=codigo_uuid)
-        )
-        return cast(dict[str, object], registro)
-
-    def atualizar_por_uuid(
-        self,
-        codigo_uuid: UUID | str,
-        dados: Mapping[str, object],
-        usuario: UsuarioAuditoria = SISTEMA,
-    ) -> dict[str, object]:
-        """Atualiza um tipo de feriado localizado pelo UUID público.
-
-        Grava só os campos alterados e a autoria: regravar ``criado_em``,
-        lido sem fuso de uma coluna ``timestamp``, deslocaria a data de
-        criação pelo fuso.
-
-        Args:
-            codigo_uuid: Identificador público do tipo de feriado.
-            dados: Valores validados para substituição.
-            usuario: Responsável pela alteração.
-
-        Returns:
-            Dados públicos do tipo atualizado.
-
-        Raises:
-            ObjectDoesNotExist: Quando o registro não existe ou foi
-                excluído.
-        """
-        instancia = self.gerenciador.get(
-            codigo_uuid=codigo_uuid,
-            excluido=False,
-        )
-        for campo, valor in dados.items():
-            setattr(instancia, campo, valor)
-        instancia.marcar_alteracao(usuario)
-        instancia.save(
-            update_fields=[
-                *dados,
-                "alterado_em",
-                "alterado_por",
-                "alterado_rf",
-            ]
-        )
-        return self.obter_por_uuid(codigo_uuid)
-
-    def excluir_por_uuids(
-        self,
-        codigos_uuid: Sequence[UUID],
-        usuario: UsuarioAuditoria = SISTEMA,
-    ) -> int:
-        """Exclui logicamente os tipos de feriado dos UUIDs informados.
-
-        Args:
-            codigos_uuid: Identificadores públicos dos tipos de feriado.
-            usuario: Responsável pela exclusão.
-
-        Returns:
-            Quantidade de registros excluídos.
-        """
-        return self.gerenciador.filter(
-            codigo_uuid__in=codigos_uuid,
-            excluido=False,
-        ).update(
-            excluido=True,
-            alterado_em=timezone.now(),
-            alterado_por=usuario.nome,
-            alterado_rf=usuario.rf,
+        return self._paginar(
+            registros,
+            pagina_atual,
+            tamanho_pagina,
+            CAMPOS_ITEM_FERIADO,
         )
 
     def existe_com_nome(
@@ -722,6 +579,31 @@ class RepositorioFeriadoCalendario(RepositorioBase[FeriadoCalendario]):
         )
         return [dict(registro) for registro in registros]
 
+    def listar_aplicaveis_ao_ano(self, ano: int) -> list[dict[str, object]]:
+        """Lista feriados fixos e móveis aplicáveis ao ano informado.
+
+        Args:
+            ano: Ano letivo do calendário.
+
+        Returns:
+            Feriados fixos e feriados móveis do ano, ativos e não
+            excluídos.
+        """
+        registros = (
+            self.gerenciador.filter(excluido=False, ativo=True)
+            .filter(
+                models.Q(tipo=TipoFeriado.FIXO)
+                | models.Q(
+                    tipo=TipoFeriado.MOVEL,
+                    data_feriado__gte=date(ano, 1, 1),
+                    data_feriado__lt=date(ano + 1, 1, 1),
+                )
+            )
+            .order_by("data_feriado", "nome", "id")
+            .values(*CAMPOS_ATIVOS_FERIADO)
+        )
+        return [dict(registro) for registro in registros]
+
     def _registros_enriquecidos(self) -> models.QuerySet[FeriadoCalendario]:
         """Monta a consulta comum dos retornos públicos do repository.
 
@@ -735,3 +617,11 @@ class RepositorioFeriadoCalendario(RepositorioBase[FeriadoCalendario]):
         return self.gerenciador.filter(excluido=False).annotate(
             possui_eventos=models.Exists(eventos)
         )
+
+    def _registros_publicos(self) -> models.QuerySet[FeriadoCalendario]:
+        """Monta a consulta usada pelos retornos públicos do repositório.
+
+        Returns:
+            Feriados não excluídos com indicador de eventos.
+        """
+        return self._registros_enriquecidos()

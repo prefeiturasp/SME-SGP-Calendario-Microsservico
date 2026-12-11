@@ -1,0 +1,868 @@
+"""Regras de negócio do app fechamento."""
+
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime
+from typing import Any, TypedDict, cast
+from uuid import UUID, uuid4
+
+from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
+from django.utils import timezone
+
+from apps.abrangencia.constants import TipoNivelAcesso
+from apps.core.auditoria import SISTEMA, UsuarioAuditoria
+from apps.core.constants import (
+    PAGINA_PADRAO_PAGINACAO,
+    QUANTIDADE_REGISTROS_MAXIMO,
+    QUANTIDADE_REGISTROS_PADRAO,
+    Aplicacao,
+    CodigoTipoEvento,
+    StatusEvento,
+)
+from apps.core.repository import RespostaPaginada
+from apps.eventos.repository import (
+    RepositorioEvento,
+    RepositorioEventoFechamento,
+    RepositorioTipoEvento,
+)
+from apps.fechamento.erros import (
+    MENSAGEM_APLICACAO_INVALIDA,
+    MENSAGEM_BIMESTRES_AUSENTES,
+    MENSAGEM_BIMESTRES_DUPLICADOS,
+    MENSAGEM_CALENDARIO_NAO_ENCONTRADO,
+    MENSAGEM_PERIODO_INVALIDO,
+    MENSAGEM_PERIODOS_INCONSISTENTES,
+    MENSAGEM_PERIODOS_NAO_ENCONTRADOS,
+    MENSAGEM_TIPO_EVENTO_FECHAMENTO_NAO_ENCONTRADO,
+    PERIODO_FECHAMENTO_APLICACAO_INVALIDA,
+    PERIODO_FECHAMENTO_BIMESTRES_AUSENTES,
+    PERIODO_FECHAMENTO_BIMESTRES_DUPLICADOS,
+    PERIODO_FECHAMENTO_CALENDARIO_NAO_ENCONTRADO,
+    PERIODO_FECHAMENTO_DATAS_INVALIDAS,
+    PERIODO_FECHAMENTO_PERIODO_INVALIDO,
+    PERIODO_FECHAMENTO_PERIODOS_CONCOMITANTES,
+    PERIODO_FECHAMENTO_PERIODOS_INCONSISTENTES,
+    PERIODO_FECHAMENTO_PERIODOS_NAO_ENCONTRADOS,
+    PERIODO_FECHAMENTO_TIPO_EVENTO_NAO_ENCONTRADO,
+    CodigoErroReabertura,
+    PeriodoFechamentoError,
+    erro_reabertura,
+)
+from apps.fechamento.repository import (
+    RepositorioPeriodoFechamento,
+    RepositorioReabertura,
+)
+from apps.fechamento.validators import (
+    abrangencia,
+    quantidade_bimestres,
+    validar_bimestres,
+    validar_periodo,
+    validar_sobreposicao,
+)
+from apps.motor_dias_letivos.dominio.dados_calendario import Escopo
+from apps.motor_dias_letivos.dominio.politicas_calendario import obter_politica
+from apps.motor_dias_letivos.services import registrar_mudanca_no_calendario
+
+
+class ServicoReabertura:
+    """Define os casos de uso da reabertura de fechamento."""
+
+    def __init__(
+        self, repositorio: RepositorioReabertura | None = None
+    ) -> None:
+        """Configura o repositório usado pelo serviço.
+
+        Args:
+            repositorio: Consultas e gravações de reabertura.
+        """
+        self._repositorio = repositorio or RepositorioReabertura()
+
+    def listar(self, filtro: Mapping[str, Any]) -> RespostaPaginada:
+        """Lista uma página das reaberturas de um escopo do calendário.
+
+        Args:
+            filtro: Código UUID do calendário (obrigatório), códigos da
+                DRE e da UE (vazios valem "Todas") e paginação, com a
+                página a partir de 1.
+
+        Returns:
+            Itens da página com a quantidade de bimestres do calendário,
+            e metadados da paginação com a página a partir de 1.
+
+        Raises:
+            ErroDominio: ``UE_SEM_DRE`` quando a UE vem sem DRE e
+                ``CALENDARIO_NAO_ENCONTRADO`` quando o calendário não
+                existe ou foi excluído.
+        """
+        dre_codigo = filtro.get("dre_codigo") or None
+        ue_codigo = filtro.get("ue_codigo") or None
+        if ue_codigo and not dre_codigo:
+            raise erro_reabertura(CodigoErroReabertura.UE_SEM_DRE)
+        calendario = self._calendario(filtro["tipo_calendario_uuid"])
+        pagina = filtro.get("pagina_atual") or PAGINA_PADRAO_PAGINACAO
+        tamanho = min(
+            filtro.get("tamanho_pagina") or QUANTIDADE_REGISTROS_PADRAO,
+            QUANTIDADE_REGISTROS_MAXIMO,
+        )
+        resposta = self._repositorio.listar_por_escopo(
+            calendario["id"], dre_codigo, ue_codigo, pagina - 1, tamanho
+        )
+        quantidade = quantidade_bimestres(
+            calendario["modalidade_id"], calendario["ano_letivo"]
+        )
+        itens = [
+            {**item, "quantidade_bimestres_calendario": quantidade}
+            for item in resposta["itens"]
+        ]
+        return {**resposta, "itens": itens, "pagina_atual": pagina}
+
+    def obter(self, codigo_uuid: UUID) -> dict[str, Any]:
+        """Obtém uma reabertura com a abrangência e a auditoria.
+
+        Args:
+            codigo_uuid: Código UUID da reabertura.
+
+        Returns:
+            Dados da reabertura.
+
+        Raises:
+            ErroDominio: ``REABERTURA_NAO_ENCONTRADA`` quando ela não
+                existe, foi excluída ou recusada.
+        """
+        try:
+            reabertura = self._repositorio.obter_por_uuid(codigo_uuid)
+        except ObjectDoesNotExist:
+            raise erro_reabertura(
+                CodigoErroReabertura.REABERTURA_NAO_ENCONTRADA
+            ) from None
+        return {
+            **reabertura,
+            "quantidade_bimestres_calendario": quantidade_bimestres(
+                reabertura["modalidade_id"], reabertura["ano_letivo"]
+            ),
+            "abrangencia": abrangencia(
+                reabertura["dre_codigo"], reabertura["ue_codigo"]
+            ),
+        }
+
+    def cadastrar(
+        self, dados: Mapping[str, Any], usuario: UsuarioAuditoria
+    ) -> dict[str, Any]:
+        """Cadastra uma reabertura aprovada, em qualquer abrangência e ano.
+
+        Não cria evento e não depende do período de fechamento.
+
+        Args:
+            dados: Calendário, DRE, UE, descrição, datas e bimestres.
+            usuario: Quem fez o cadastro.
+
+        Returns:
+            Dados da reabertura criada.
+
+        Raises:
+            ErroDominio: Quando alguma regra da reabertura é violada.
+        """
+        with transaction.atomic():
+            calendario = self._calendario(
+                dados["tipo_calendario_uuid"], bloquear=True
+            )
+            campos = self._validar(dados, calendario, ignorar_id=None)
+            codigo_uuid = self._repositorio.inserir(
+                campos, dados["bimestres"], usuario
+            )
+        return self.obter(codigo_uuid)
+
+    def alterar(
+        self,
+        codigo_uuid: UUID,
+        dados: Mapping[str, Any],
+        usuario: UsuarioAuditoria,
+    ) -> dict[str, Any]:
+        """Altera uma reabertura; o calendário dela não muda.
+
+        Args:
+            codigo_uuid: Código UUID da reabertura.
+            dados: Calendário, DRE, UE, descrição, datas e bimestres.
+            usuario: Quem fez a alteração.
+
+        Returns:
+            Dados da reabertura alterada.
+
+        Raises:
+            ErroDominio: ``REABERTURA_NAO_ENCONTRADA``,
+                ``CALENDARIO_NAO_PODE_SER_ALTERADO`` ou outra regra da
+                reabertura violada.
+        """
+        with transaction.atomic():
+            try:
+                atual = self._repositorio.obter_para_alteracao(codigo_uuid)
+            except ObjectDoesNotExist:
+                raise erro_reabertura(
+                    CodigoErroReabertura.REABERTURA_NAO_ENCONTRADA
+                ) from None
+            calendario_atual = atual["tipo_calendario__codigo_uuid"]
+            if dados["tipo_calendario_uuid"] != calendario_atual:
+                raise erro_reabertura(
+                    CodigoErroReabertura.CALENDARIO_NAO_PODE_SER_ALTERADO
+                )
+            calendario = self._calendario(calendario_atual, bloquear=True)
+            campos = self._validar(dados, calendario, ignorar_id=atual["id"])
+            self._repositorio.atualizar(
+                atual["id"], campos, dados["bimestres"], usuario
+            )
+        return self.obter(codigo_uuid)
+
+    def excluir(
+        self, codigos_uuid: Sequence[UUID], usuario: UsuarioAuditoria
+    ) -> None:
+        """Exclui logicamente as reaberturas, todas ou nenhuma.
+
+        Args:
+            codigos_uuid: Códigos UUID das reaberturas.
+            usuario: Quem fez a exclusão.
+
+        Raises:
+            ErroDominio: ``EXCLUSAO_SEM_REGISTROS`` quando algum código
+                não é de uma reabertura ativa; nesse caso nada é
+                excluído.
+        """
+        codigos = set(codigos_uuid)
+        with transaction.atomic():
+            ids = self._repositorio.listar_ids_ativos(list(codigos))
+            if len(ids) != len(codigos):
+                raise erro_reabertura(
+                    CodigoErroReabertura.EXCLUSAO_SEM_REGISTROS
+                )
+            self._repositorio.excluir(list(ids.values()), usuario)
+
+    def _validar(
+        self,
+        dados: Mapping[str, Any],
+        calendario: Mapping[str, Any],
+        ignorar_id: int | None,
+    ) -> dict[str, Any]:
+        """Aplica as regras de gravação e resolve DRE e UE.
+
+        Args:
+            dados: Dados recebidos.
+            calendario: Id, ano letivo e modalidade do calendário.
+            ignorar_id: Reabertura em alteração, que não conflita
+                consigo mesma.
+
+        Returns:
+            Campos para gravar, com os ids internos de DRE e UE.
+
+        Raises:
+            ErroDominio: Quando alguma regra da reabertura é violada.
+        """
+        dre_codigo = dados.get("dre_codigo") or None
+        ue_codigo = dados.get("ue_codigo") or None
+        dre_id, ue_id = self._escopo(dre_codigo, ue_codigo)
+        validar_periodo(dados["data_inicio"], dados["data_fim"])
+        validar_bimestres(
+            dados["bimestres"],
+            quantidade_bimestres(
+                calendario["modalidade_id"], calendario["ano_letivo"]
+            ),
+        )
+        validar_sobreposicao(
+            dados["data_inicio"],
+            dados["data_fim"],
+            self._repositorio.listar_periodos_do_escopo(
+                calendario["id"], dre_id, ue_id, ignorar_id
+            ),
+        )
+        return {
+            "descricao": dados["descricao"],
+            "data_inicio": dados["data_inicio"],
+            "data_fim": dados["data_fim"],
+            "tipo_calendario_id": calendario["id"],
+            "dre_id": dre_id,
+            "ue_id": ue_id,
+        }
+
+    def _escopo(
+        self, dre_codigo: str | None, ue_codigo: str | None
+    ) -> tuple[int | None, int | None]:
+        """Resolve os códigos de DRE e UE nos ids internos.
+
+        Args:
+            dre_codigo: Código da DRE, ou nulo para toda a rede.
+            ue_codigo: Código da UE, ou nulo para todas as UEs.
+
+        Returns:
+            Ids internos da DRE e da UE, nulos quando não informadas.
+
+        Raises:
+            ErroDominio: ``UE_SEM_DRE``, ``DRE_NAO_ENCONTRADA``,
+                ``UE_NAO_ENCONTRADA`` ou ``UE_FORA_DA_DRE``.
+        """
+        if ue_codigo and not dre_codigo:
+            raise erro_reabertura(CodigoErroReabertura.UE_SEM_DRE)
+        if not dre_codigo:
+            return None, None
+        dre_id = self._repositorio.obter_dre_id(dre_codigo)
+        if dre_id is None:
+            raise erro_reabertura(CodigoErroReabertura.DRE_NAO_ENCONTRADA)
+        if not ue_codigo:
+            return dre_id, None
+        ue = self._repositorio.obter_ue(ue_codigo)
+        if ue is None:
+            raise erro_reabertura(CodigoErroReabertura.UE_NAO_ENCONTRADA)
+        if ue["dre_id"] != dre_id:
+            raise erro_reabertura(CodigoErroReabertura.UE_FORA_DA_DRE)
+        return dre_id, ue["id"]
+
+    def _calendario(
+        self, codigo_uuid: UUID, *, bloquear: bool = False
+    ) -> dict[str, Any]:
+        """Obtém o calendário ativo ou falha.
+
+        Args:
+            codigo_uuid: Código UUID do tipo de calendário.
+            bloquear: Bloqueia o calendário até o fim da transação.
+
+        Returns:
+            Id, ano letivo e modalidade do calendário.
+
+        Raises:
+            ErroDominio: ``CALENDARIO_NAO_ENCONTRADO`` quando o calendário
+                não existe ou foi excluído.
+        """
+        try:
+            return self._repositorio.obter_calendario(
+                codigo_uuid, bloquear=bloquear
+            )
+        except ObjectDoesNotExist:
+            raise erro_reabertura(
+                CodigoErroReabertura.CALENDARIO_NAO_ENCONTRADO
+            ) from None
+
+
+class PeriodoFechamentoBimestreConsulta(TypedDict):
+    """Período de um bimestre exposto às regras internas."""
+
+    id: int
+    codigo_uuid: UUID | None
+    periodo_escolar_id: int
+    periodo_escolar_uuid: UUID | None
+    bimestre: int
+    inicio_fechamento: datetime
+    final_fechamento: datetime
+
+
+class PeriodoFechamentoConsulta(TypedDict):
+    """Fechamento SME exposto às regras internas do microserviço."""
+
+    id: int
+    codigo_uuid: UUID | None
+    tipo_calendario_id: int
+    tipo_calendario_uuid: UUID
+    aplicacao: Aplicacao
+    dre_id: int | None
+    ue_id: int | None
+    eh_registro_existente: bool
+    bimestres: list[PeriodoFechamentoBimestreConsulta]
+
+
+class ServicoPeriodoFechamento:
+    """Monta o contrato legado da abertura dos períodos de fechamento."""
+
+    def __init__(
+        self,
+        repositorio: RepositorioPeriodoFechamento | None = None,
+        repositorio_evento: RepositorioEvento | None = None,
+        repositorio_tipo_evento: RepositorioTipoEvento | None = None,
+        repositorio_evento_fechamento: (
+            RepositorioEventoFechamento | None
+        ) = None,
+    ) -> None:
+        """Configura o repositório da consulta."""
+        self.repositorio = repositorio or RepositorioPeriodoFechamento()
+        self.repositorio_evento = repositorio_evento or RepositorioEvento()
+        self.repositorio_tipo_evento = (
+            repositorio_tipo_evento or RepositorioTipoEvento()
+        )
+        self.repositorio_evento_fechamento = (
+            repositorio_evento_fechamento or RepositorioEventoFechamento()
+        )
+
+    @staticmethod
+    def normalizar_aplicacao(valor: object) -> Aplicacao:
+        """Converte ausente, nulo ou zero em SGP e valida os demais."""
+        if (
+            valor is None
+            or valor == ""
+            or str(valor).strip().lower() == "null"
+        ):
+            return Aplicacao.SGP
+        if isinstance(valor, bool):
+            codigo = -1
+        else:
+            try:
+                codigo = int(str(valor))
+            except (TypeError, ValueError):
+                codigo = -1
+        if codigo == 0:
+            return Aplicacao.SGP
+        try:
+            return Aplicacao(codigo)
+        except ValueError as erro:
+            raise PeriodoFechamentoError(
+                PERIODO_FECHAMENTO_APLICACAO_INVALIDA,
+                MENSAGEM_APLICACAO_INVALIDA,
+            ) from erro
+
+    def consultar(
+        self, tipo_calendario_uuid: UUID, aplicacao: object = None
+    ) -> dict[str, object]:
+        """Consulta o fechamento ou usa os períodos como valores iniciais."""
+        calendario, periodos, fechamento, aplicacao_normalizada = (
+            self._carregar_consulta(tipo_calendario_uuid, aplicacao)
+        )
+        return self._formatar(
+            calendario,
+            periodos,
+            fechamento,
+            aplicacao_normalizada,
+        )
+
+    def obter_por_tipo_calendario_sme(
+        self,
+        tipo_calendario_uuid: UUID,
+        aplicacao: object = Aplicacao.SGP,
+    ) -> PeriodoFechamentoConsulta:
+        """Disponibiliza os períodos de fechamento para regras internas.
+
+        Quando ainda não existe fechamento persistido, reproduz o legado e
+        usa as datas dos períodos escolares como valores iniciais.
+        """
+        calendario, periodos, fechamento, aplicacao_normalizada = (
+            self._carregar_consulta(tipo_calendario_uuid, aplicacao)
+        )
+        bimestres_fechamento = cast(
+            list[dict[str, object]],
+            (fechamento or {}).get("bimestres", []),
+        )
+        por_periodo = {
+            item["periodo_escolar_id"]: item for item in bimestres_fechamento
+        }
+        bimestres = [
+            self._formatar_bimestre_interno(
+                periodo,
+                por_periodo.get(periodo["id"]),
+            )
+            for periodo in sorted(
+                periodos,
+                key=lambda item: cast(int, item["bimestre"]),
+            )
+        ]
+        return {
+            "id": cast(int, (fechamento or {}).get("id", 0)),
+            "codigo_uuid": cast(
+                UUID | None, (fechamento or {}).get("codigo_uuid")
+            ),
+            "tipo_calendario_id": cast(int, calendario["id"]),
+            "tipo_calendario_uuid": cast(UUID, calendario["codigo_uuid"]),
+            "aplicacao": aplicacao_normalizada,
+            "dre_id": cast(int | None, (fechamento or {}).get("dre_id")),
+            "ue_id": cast(int | None, (fechamento or {}).get("ue_id")),
+            "eh_registro_existente": fechamento is not None,
+            "bimestres": bimestres,
+        }
+
+    def _carregar_consulta(
+        self,
+        tipo_calendario_uuid: UUID,
+        aplicacao: object,
+    ) -> tuple[
+        dict[str, object],
+        list[dict[str, object]],
+        dict[str, object] | None,
+        Aplicacao,
+    ]:
+        """Carrega os dados usados pelos contratos interno e HTTP."""
+        aplicacao_normalizada = self.normalizar_aplicacao(aplicacao)
+        try:
+            calendario = self.repositorio.obter_calendario(
+                tipo_calendario_uuid
+            )
+        except ObjectDoesNotExist as erro:
+            raise PeriodoFechamentoError(
+                PERIODO_FECHAMENTO_CALENDARIO_NAO_ENCONTRADO,
+                MENSAGEM_CALENDARIO_NAO_ENCONTRADO,
+            ) from erro
+        tipo_calendario_id = cast(int, calendario["id"])
+        periodos = self.repositorio.listar_periodos(tipo_calendario_id)
+        if not periodos:
+            raise PeriodoFechamentoError(
+                PERIODO_FECHAMENTO_PERIODOS_NAO_ENCONTRADOS,
+                MENSAGEM_PERIODOS_NAO_ENCONTRADOS,
+            )
+        self._validar_periodos_do_calendario(calendario, periodos)
+        fechamento = self.repositorio.obter_mais_recente(
+            tipo_calendario_id, aplicacao_normalizada
+        )
+        return (
+            calendario,
+            periodos,
+            fechamento,
+            aplicacao_normalizada,
+        )
+
+    @staticmethod
+    def _formatar_bimestre_interno(
+        periodo: Mapping[str, object],
+        fechamento: Mapping[str, object] | None,
+    ) -> PeriodoFechamentoBimestreConsulta:
+        """Monta o bimestre persistido ou inicializado pelo escolar."""
+        return {
+            "id": cast(int, (fechamento or {}).get("id", 0)),
+            "codigo_uuid": cast(
+                UUID | None, (fechamento or {}).get("codigo_uuid")
+            ),
+            "periodo_escolar_id": cast(int, periodo["id"]),
+            "periodo_escolar_uuid": cast(UUID | None, periodo["codigo_uuid"]),
+            "bimestre": cast(int, periodo["bimestre"]),
+            "inicio_fechamento": cast(
+                datetime,
+                (fechamento or {}).get(
+                    "inicio_fechamento", periodo["periodo_inicio"]
+                ),
+            ),
+            "final_fechamento": cast(
+                datetime,
+                (fechamento or {}).get(
+                    "final_fechamento", periodo["periodo_fim"]
+                ),
+            ),
+        }
+
+    @transaction.atomic
+    def salvar(
+        self,
+        dados: Mapping[str, object],
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> int:
+        """Insere ou altera o fechamento conforme o contrato do legado."""
+        aplicacao = self.normalizar_aplicacao(dados.get("aplicacao"))
+        tipo_calendario_uuid = cast(UUID, dados["tipoCalendarioId"])
+        try:
+            calendario = self.repositorio.obter_calendario(
+                tipo_calendario_uuid
+            )
+        except ObjectDoesNotExist as erro:
+            raise PeriodoFechamentoError(
+                PERIODO_FECHAMENTO_CALENDARIO_NAO_ENCONTRADO,
+                MENSAGEM_CALENDARIO_NAO_ENCONTRADO,
+            ) from erro
+
+        tipo_calendario_id = cast(int, calendario["id"])
+        periodos = self.repositorio.listar_periodos(tipo_calendario_id)
+        if not periodos:
+            raise PeriodoFechamentoError(
+                PERIODO_FECHAMENTO_PERIODOS_NAO_ENCONTRADOS,
+                MENSAGEM_PERIODOS_NAO_ENCONTRADOS,
+            )
+        self._validar_periodos_do_calendario(calendario, periodos)
+        bimestres = cast(
+            Sequence[Mapping[str, object]], dados["fechamentosBimestres"]
+        )
+        self._validar_bimestres(bimestres, periodos)
+        fechamento = self.repositorio.salvar(
+            tipo_calendario_id,
+            aplicacao,
+            dados,
+            bimestres,
+            usuario,
+        )
+        self._sincronizar_eventos(
+            tipo_calendario_id,
+            cast(list[dict[str, object]], fechamento["bimestres"]),
+            usuario,
+        )
+        registrar_mudanca_no_calendario(
+            None,
+            Escopo(tipo_calendario_id, None),
+        )
+        return cast(int, fechamento["id"])
+
+    def _sincronizar_eventos(
+        self,
+        tipo_calendario_id: int,
+        bimestres: Sequence[Mapping[str, object]],
+        usuario: UsuarioAuditoria,
+    ) -> None:
+        """Cria ou atualiza o evento SME originado por cada fechamento."""
+        try:
+            tipo_evento = self.repositorio_tipo_evento.obter_ativo_por_codigo(
+                CodigoTipoEvento.FECHAMENTO_BIMESTRE
+            )
+        except ObjectDoesNotExist as erro:
+            raise PeriodoFechamentoError(
+                PERIODO_FECHAMENTO_TIPO_EVENTO_NAO_ENCONTRADO,
+                MENSAGEM_TIPO_EVENTO_FECHAMENTO_NAO_ENCONTRADO,
+            ) from erro
+
+        for bimestre in bimestres:
+            fechamento_id = cast(int, bimestre["id"])
+            vinculo = self.repositorio_evento_fechamento.obter_por_fechamento(
+                fechamento_id,
+                bloquear=True,
+            )
+            campos = self._campos_evento(
+                tipo_calendario_id,
+                tipo_evento,
+                bimestre,
+            )
+            evento_id = cast(int | None, (vinculo or {}).get("evento_id"))
+            if evento_id is None:
+                evento = self.repositorio_evento.inserir(
+                    {**campos, "codigo_uuid": uuid4()},
+                    usuario,
+                )
+                evento_id = cast(int, evento["id"])
+            else:
+                self.repositorio_evento.atualizar_incluindo_excluido(
+                    evento_id,
+                    campos,
+                    usuario,
+                )
+            self.repositorio_evento_fechamento.garantir_vinculo(
+                evento_id,
+                fechamento_id,
+                usuario,
+            )
+
+    @staticmethod
+    def _campos_evento(
+        tipo_calendario_id: int,
+        tipo_evento: Mapping[str, object],
+        bimestre: Mapping[str, object],
+    ) -> dict[str, object]:
+        """Monta o evento de fechamento com abrangência de toda a rede."""
+        numero = bimestre["periodo_escolar__bimestre"]
+        return {
+            "nome": f"Fechamento do {numero}º bimestre",
+            "descricao": None,
+            "data_inicio": ServicoPeriodoFechamento._data(
+                bimestre["inicio_fechamento"]
+            ),
+            "data_fim": ServicoPeriodoFechamento._data(
+                bimestre["final_fechamento"]
+            ),
+            "letivo": str(tipo_evento["letivo"]),
+            "feriado_id": None,
+            "tipo_calendario_id": tipo_calendario_id,
+            "tipo_evento_id": tipo_evento["id"],
+            "dre_id": None,
+            "ue_id": None,
+            "evento_pai_id": None,
+            "migrado": False,
+            "status": StatusEvento.APROVADO,
+            "tipo_perfil_cadastro": TipoNivelAcesso.SME,
+            "excluido": False,
+        }
+
+    @staticmethod
+    def _data(valor: object) -> date:
+        """Converte o horário persistido para a data usada pelo evento."""
+        if isinstance(valor, datetime):
+            return valor.date()
+        return cast(date, valor)
+
+    @staticmethod
+    def _validar_periodos_do_calendario(
+        calendario: Mapping[str, object],
+        periodos: Sequence[Mapping[str, object]],
+    ) -> None:
+        """Confere a quantidade e a sequência exigidas pelo calendário."""
+        quantidade = obter_politica(
+            cast(int, calendario["periodo"])
+        ).quantidade_bimestres
+        numeros = [cast(int, item["bimestre"]) for item in periodos]
+        if len(numeros) != quantidade or set(numeros) != set(
+            range(1, quantidade + 1)
+        ):
+            raise PeriodoFechamentoError(
+                PERIODO_FECHAMENTO_PERIODOS_INCONSISTENTES,
+                MENSAGEM_PERIODOS_INCONSISTENTES,
+            )
+
+    @staticmethod
+    def _validar_bimestres(
+        bimestres: Sequence[Mapping[str, object]],
+        periodos: Sequence[Mapping[str, object]],
+    ) -> None:
+        """Valida quantidade, IDs, datas e concomitância."""
+        periodos_por_id = {
+            cast(int, periodo["id"]): periodo for periodo in periodos
+        }
+        ids_recebidos = [
+            cast(int, item["periodoEscolarId"]) for item in bimestres
+        ]
+        if len(ids_recebidos) != len(set(ids_recebidos)):
+            raise PeriodoFechamentoError(
+                PERIODO_FECHAMENTO_BIMESTRES_DUPLICADOS,
+                MENSAGEM_BIMESTRES_DUPLICADOS,
+            )
+        ids_esperados = set(periodos_por_id)
+        ids_informados = set(ids_recebidos)
+        if ids_informados - ids_esperados:
+            raise PeriodoFechamentoError(
+                PERIODO_FECHAMENTO_PERIODO_INVALIDO,
+                MENSAGEM_PERIODO_INVALIDO,
+            )
+        if ids_esperados - ids_informados:
+            raise PeriodoFechamentoError(
+                PERIODO_FECHAMENTO_BIMESTRES_AUSENTES,
+                MENSAGEM_BIMESTRES_AUSENTES,
+            )
+
+        ordenados: list[tuple[int, datetime, datetime]] = []
+        for item in bimestres:
+            periodo_id = cast(int, item["periodoEscolarId"])
+            periodo = periodos_por_id[periodo_id]
+            numero = cast(int, periodo["bimestre"])
+            numero_informado = item.get("bimestre")
+            if numero_informado is not None and numero_informado != numero:
+                raise PeriodoFechamentoError(
+                    PERIODO_FECHAMENTO_PERIODO_INVALIDO,
+                    MENSAGEM_PERIODO_INVALIDO,
+                )
+            inicio = cast(datetime, item["inicioDoFechamento"])
+            final = cast(datetime, item["finalDoFechamento"])
+            if inicio > final:
+                raise PeriodoFechamentoError(
+                    PERIODO_FECHAMENTO_DATAS_INVALIDAS,
+                    "A data de início do fechamento do "
+                    f"{numero}º Bimestre deve ser menor que a data final.",
+                )
+            ordenados.append((numero, inicio, final))
+
+        ordenados.sort(key=lambda item: item[0])
+        for anterior, atual in zip(ordenados, ordenados[1:], strict=False):
+            if anterior[2] > atual[1]:
+                raise PeriodoFechamentoError(
+                    PERIODO_FECHAMENTO_PERIODOS_CONCOMITANTES,
+                    "A data de início do fechamento do "
+                    f"{atual[0]}º Bimestre deve ser maior que a data final "
+                    f"do {anterior[0]}º Bimestre.",
+                )
+
+    def _formatar(
+        self,
+        calendario: dict[str, object],
+        periodos: list[dict[str, object]],
+        fechamento: dict[str, object] | None,
+        aplicacao: Aplicacao,
+    ) -> dict[str, object]:
+        """Converte os dados para o contrato esperado pelo front legado."""
+        bimestres_fechamento = cast(
+            list[dict[str, object]],
+            (fechamento or {}).get("bimestres", []),
+        )
+        por_periodo = {
+            item["periodo_escolar_id"]: item for item in bimestres_fechamento
+        }
+        bimestres = [
+            self._formatar_bimestre(
+                periodo,
+                por_periodo.get(periodo["id"]),
+                calendario,
+            )
+            for periodo in periodos
+        ]
+        return {
+            "id": (fechamento or {}).get("id", 0),
+            "dreId": (fechamento or {}).get("dre_id"),
+            "tipoCalendarioId": calendario["codigo_uuid"],
+            "ueId": (fechamento or {}).get("ue_id"),
+            "fechamentosBimestres": bimestres,
+            "confirmouAlteracaoHierarquica": False,
+            "ehRegistroExistente": fechamento is not None,
+            "migrado": bool((fechamento or {}).get("migrado", False)),
+            "aplicacao": aplicacao.value,
+            **self._auditoria(fechamento or {}),
+        }
+
+    def _formatar_bimestre(
+        self,
+        periodo: dict[str, object],
+        fechamento: dict[str, object] | None,
+        calendario: dict[str, object],
+    ) -> dict[str, object]:
+        """Monta um bimestre com datas persistidas ou datas escolares."""
+        inicio_periodo = cast(datetime, periodo["periodo_inicio"])
+        fim_periodo = cast(datetime, periodo["periodo_fim"])
+        return {
+            "id": (fechamento or {}).get("id", 0),
+            "bimestre": periodo["bimestre"],
+            "periodoEscolarId": periodo["id"],
+            "inicioDoFechamento": (fechamento or {}).get(
+                "inicio_fechamento", inicio_periodo
+            ),
+            "finalDoFechamento": (fechamento or {}).get(
+                "final_fechamento", fim_periodo
+            ),
+            "inicioMinimo": self._inicio_do_ano(inicio_periodo.year),
+            "finalMaximo": self._fim_do_ano(inicio_periodo.year),
+            "periodoEscolar": self._formatar_periodo(periodo, calendario),
+            **self._auditoria(fechamento or {}),
+        }
+
+    def _formatar_periodo(
+        self,
+        periodo: dict[str, object],
+        calendario: dict[str, object],
+    ) -> dict[str, object]:
+        """Monta o período sem depender do campo legado ``migrado``."""
+        return {
+            "id": periodo["id"],
+            "codigoUuid": periodo["codigo_uuid"],
+            "bimestre": periodo["bimestre"],
+            "periodoInicio": periodo["periodo_inicio"],
+            "periodoFim": periodo["periodo_fim"],
+            "tipoCalendarioId": calendario["codigo_uuid"],
+            "tipoCalendario": self._formatar_calendario(calendario),
+            **self._auditoria(periodo),
+        }
+
+    def _formatar_calendario(
+        self, calendario: dict[str, object]
+    ) -> dict[str, object]:
+        """Expõe a modalidade pelo UUID da tabela de modalidades."""
+        return {
+            "id": calendario["id"],
+            "codigoUuid": calendario["codigo_uuid"],
+            "anoLetivo": calendario["ano_letivo"],
+            "nome": calendario["nome"],
+            "periodo": calendario["periodo"],
+            "modalidade": calendario["modalidade__codigo_uuid"],
+            "semestre": calendario["semestre"],
+            "situacao": calendario["situacao"],
+            "migrado": calendario["migrado"],
+            **self._auditoria(calendario),
+        }
+
+    @staticmethod
+    def _auditoria(dados: dict[str, object]) -> dict[str, object]:
+        """Mapeia a auditoria usando os nomes do contrato legado."""
+        return {
+            "criadoEm": dados.get("criado_em"),
+            "criadoPor": dados.get("criado_por"),
+            "criadoRF": dados.get("criado_rf"),
+            "alteradoEm": dados.get("alterado_em"),
+            "alteradoPor": dados.get("alterado_por"),
+            "alteradoRF": dados.get("alterado_rf"),
+        }
+
+    @staticmethod
+    def _inicio_do_ano(ano: int) -> datetime:
+        """Retorna o primeiro instante do ano no fuso configurado."""
+        return timezone.make_aware(datetime(ano, 1, 1))
+
+    @staticmethod
+    def _fim_do_ano(ano: int) -> datetime:
+        """Retorna o último dia do ano no fuso configurado."""
+        return timezone.make_aware(datetime(ano, 12, 31))

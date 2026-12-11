@@ -1,10 +1,9 @@
-"""Testes do usuário final lido dos headers da requisição."""
+"""Testes da autoria em requisições sem usuário autenticado."""
 
 from django.test import SimpleTestCase
 from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory
 
-from apps.core.auditoria import UsuarioAuditoria
 from apps.core.excecoes import ErroDominio
 from apps.core.usuario_requisicao import (
     CODIGO_USUARIO_NAO_INFORMADO,
@@ -22,7 +21,9 @@ def _requisicao(**headers: str) -> Request:
     Returns:
         Requisição do DRF.
     """
-    return Request(APIRequestFactory().get("/", **headers))
+    requisicao = APIRequestFactory().get("/")
+    requisicao.META.update(headers)
+    return Request(requisicao)
 
 
 class ObterUsuarioTest(SimpleTestCase):
@@ -36,38 +37,20 @@ class ObterUsuarioTest(SimpleTestCase):
         """RF só com espaços é tratado como ausente."""
         self.assertIsNone(obter_usuario(_requisicao(HTTP_X_USUARIO_RF=" ")))
 
-    def test_le_nome_e_rf(self) -> None:
-        """Lê o nome e o RF, sem espaços nas pontas."""
-        usuario = obter_usuario(
-            _requisicao(
-                HTTP_X_USUARIO_RF=" 0000001 ",
-                HTTP_X_USUARIO_NOME=" Fulano de Tal ",
-            )
-        )
-
-        self.assertEqual(
-            usuario, UsuarioAuditoria(nome="Fulano de Tal", rf="0000001")
-        )
-
-    def test_so_com_rf_deixa_o_nome_vazio(self) -> None:
-        """Sem o header do nome, o nome fica vazio."""
-        usuario = obter_usuario(_requisicao(HTTP_X_USUARIO_RF="0000001"))
-
-        self.assertEqual(usuario, UsuarioAuditoria(nome="", rf="0000001"))
-
 
 class ExigirUsuarioTest(SimpleTestCase):
     """Confere a exigência de usuário nas escritas."""
 
-    def test_sem_usuario_levanta_erro_de_dominio(self) -> None:
-        """Sem usuário, levanta o erro de usuário não informado."""
-        with self.assertRaises(ErroDominio) as ctx:
-            exigir_usuario(_requisicao())
-
-        self.assertEqual(ctx.exception.codigo, CODIGO_USUARIO_NAO_INFORMADO)
-
-    def test_com_usuario_devolve_o_usuario(self) -> None:
-        """Com usuário, devolve o usuário."""
-        usuario = exigir_usuario(_requisicao(HTTP_X_USUARIO_RF="1"))
-
-        self.assertEqual(usuario.rf, "1")
+    def test_cabecalhos_nao_definem_autoria_sem_autenticacao(self) -> None:
+        """Recusa nome e RF informados apenas nos cabeçalhos."""
+        request = Request(
+            APIRequestFactory().get(
+                "/",
+                HTTP_X_USUARIO_NOME="Pessoa de Teste",
+                HTTP_X_USUARIO_RF="000123",
+            )
+        )
+        self.assertIsNone(obter_usuario(request))
+        with self.assertRaises(ErroDominio) as erro:
+            exigir_usuario(request)
+        self.assertEqual(erro.exception.codigo, CODIGO_USUARIO_NAO_INFORMADO)

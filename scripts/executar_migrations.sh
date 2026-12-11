@@ -2,10 +2,10 @@
 
 set -e
 
-echo "==> makemigrations para os apps de dominio"
-python manage.py makemigrations calendario eventos motor_dias_letivos
+echo "==> Validando migrations versionadas"
+python manage.py makemigrations --check --dry-run
 
-echo "==> migrate banco do calendario"
+echo "==> Aplicando migrations"
 python manage.py migrate --fake-initial
 
-echo "==> Migrations concluidas."
+echo "==> Migrations concluidas"

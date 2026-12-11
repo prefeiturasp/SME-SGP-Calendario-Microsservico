@@ -31,6 +31,7 @@ from apps.calendario.tests.cenarios_feriado import (
 )
 from apps.core.auditoria import UsuarioAuditoria
 from apps.core.constants import TipoFeriado
+from apps.core.models import Outbox
 from apps.eventos.models import Evento
 
 MARIA = UsuarioAuditoria(nome="Maria", rf="1234567")
@@ -187,6 +188,7 @@ class InserirTest(ServicoFeriadoCalendarioTest):
         for campo, valor, codigo in casos:
             with self.subTest(campo=campo, valor=valor):
                 self.assert_recusa(dados_validos(**{campo: valor}), codigo)
+        self.assertFalse(Outbox.objects.exists())
 
     def test_fixo_nao_pode_ser_29_de_fevereiro(self) -> None:
         """Fixo repete todo ano, e 29/02 não existe em todos."""

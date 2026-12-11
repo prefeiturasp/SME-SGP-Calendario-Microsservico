@@ -4,6 +4,10 @@ from typing import Any, cast
 
 from drf_spectacular.openapi import AutoSchema
 
+from apps.core.serializers import ErroSerializer
+
+ERROS_DE_AUTENTICACAO_E_PERMISSAO = {401: ErroSerializer, 403: ErroSerializer}
+
 
 class AutoSchemaComCorpoDelete(AutoSchema):
     """Documenta o corpo declarado explicitamente em operações DELETE."""

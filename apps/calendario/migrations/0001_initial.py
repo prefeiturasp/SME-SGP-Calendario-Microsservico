@@ -81,20 +81,47 @@ class Migration(migrations.Migration):
         migrations.CreateModel(
             name="FeriadoCalendario",
             fields=[
-                ('criado_em', models.DateTimeField(db_default=django.db.models.functions.datetime.Now())),
-                ('criado_por', models.CharField(blank=True, max_length=200, null=True)),
-                ('criado_rf', models.CharField(blank=True, max_length=100, null=True)),
-                ('alterado_em', models.DateTimeField(null=True)),
-                ('alterado_por', models.CharField(blank=True, max_length=200, null=True)),
-                ('alterado_rf', models.CharField(blank=True, max_length=100, null=True)),
-                ('excluido', models.BooleanField(db_default=False, default=False)),
-                ('codigo_uuid', models.UUIDField(db_default=django.contrib.postgres.functions.RandomUUID(), default=uuid.uuid4, unique=True)),
-                ('id', models.BigAutoField(primary_key=True, serialize=False)),
-                ('nome', models.CharField(max_length=50)),
-                ('abrangencia', models.IntegerField()),
-                ('data_feriado', apps.core.campos.DataSemHora()),
-                ('tipo', apps.core.campos.InteiroEmTexto(max_length=1)),
-                ('ativo', models.BooleanField(db_default=True, default=True)),
+                (
+                    "criado_em",
+                    models.DateTimeField(
+                        db_default=django.db.models.functions.datetime.Now()
+                    ),
+                ),
+                (
+                    "criado_por",
+                    models.CharField(blank=True, max_length=200, null=True),
+                ),
+                (
+                    "criado_rf",
+                    models.CharField(blank=True, max_length=100, null=True),
+                ),
+                ("alterado_em", models.DateTimeField(null=True)),
+                (
+                    "alterado_por",
+                    models.CharField(blank=True, max_length=200, null=True),
+                ),
+                (
+                    "alterado_rf",
+                    models.CharField(blank=True, max_length=100, null=True),
+                ),
+                (
+                    "excluido",
+                    models.BooleanField(db_default=False, default=False),
+                ),
+                (
+                    "codigo_uuid",
+                    models.UUIDField(
+                        db_default=django.contrib.postgres.functions.RandomUUID(),
+                        default=uuid.uuid4,
+                        unique=True,
+                    ),
+                ),
+                ("id", models.BigAutoField(primary_key=True, serialize=False)),
+                ("nome", models.CharField(max_length=50)),
+                ("abrangencia", models.IntegerField()),
+                ("data_feriado", apps.core.campos.DataSemHora()),
+                ("tipo", apps.core.campos.InteiroEmTexto(max_length=1)),
+                ("ativo", models.BooleanField(db_default=True, default=True)),
             ],
             options={
                 "db_table": "feriado_calendario",
@@ -124,6 +151,24 @@ class Migration(migrations.Migration):
                         db_default=django.contrib.postgres.functions.RandomUUID(),
                         null=True,
                         unique=True,
+                    ),
+                ),
+                (
+                    "modalidades_pedagogicas",
+                    apps.core.campos.ListaInteiros(
+                        blank=True,
+                        db_default=[],
+                        default=list,
+                        null=True,
+                        size=None,
+                    ),
+                ),
+                (
+                    "exigir_semestre",
+                    models.BooleanField(
+                        db_default=False,
+                        default=False,
+                        null=True,
                     ),
                 ),
             ],

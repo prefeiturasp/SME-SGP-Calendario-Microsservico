@@ -1,54 +1,46 @@
-"""Usuário final da requisição, lido dos headers enviados pelo gateway.
-
-A API Key só identifica o serviço que chamou; quem executou a ação chega
-nos headers abaixo e é gravado nas colunas de auditoria.
-"""
+"""Nome e RF do usuário para auditoria."""
 
 from rest_framework.request import Request
 
-from apps.core.auditoria import UsuarioAuditoria
-from apps.core.excecoes import ErroDominio
-
-HEADER_NOME = "X-Usuario-Nome"
-HEADER_RF = "X-Usuario-Rf"
+from apps.core.auditoria import SISTEMA, UsuarioAuditoria
+from apps.core.authentication import UsuarioServico, UsuarioSGP
+from apps.core.excecoes import ErroDominio, NegocioError
 
 CODIGO_USUARIO_NAO_INFORMADO = "USUARIO_NAO_INFORMADO"
 MENSAGEM_USUARIO_NAO_INFORMADO = "Usuário não informado na requisição."
 
 
 def obter_usuario(request: Request) -> UsuarioAuditoria | None:
-    """Lê o usuário final dos headers da requisição.
+    """Obtém nome e RF para auditoria.
 
-    Args:
-        request: Requisição recebida.
+    Usa o usuário do token ou o usuário de sistema nas integrações
+    autenticadas por API Key.
 
     Returns:
-        Usuário da requisição, ou nada quando não há RF no header.
+        Dados para auditoria, ou None se a requisição não foi autenticada.
     """
-    cabecalhos = request.headers
-    rf = cabecalhos.get(HEADER_RF, "").strip()
-    if not rf:
-        return None
-    return UsuarioAuditoria(
-        nome=cabecalhos.get(HEADER_NOME, "").strip(), rf=rf
-    )
+    if isinstance(request.user, UsuarioSGP):
+        return request.user.auditoria
+    if isinstance(request.user, UsuarioServico):
+        return SISTEMA
+    return None
 
 
 def exigir_usuario(request: Request) -> UsuarioAuditoria:
-    """Lê o usuário final e falha quando ele não foi informado.
-
-    Args:
-        request: Requisição recebida.
-
-    Returns:
-        Usuário da requisição.
+    """Obtém o usuário para uma operação que exige auditoria.
 
     Raises:
-        ErroDominio: Quando não há RF no header.
+        ErroDominio: Quando nenhum usuário foi informado.
+        NegocioError: Quando o nome ou o RF excede o limite de gravação.
     """
     usuario = obter_usuario(request)
     if usuario is None:
         raise ErroDominio(
             CODIGO_USUARIO_NAO_INFORMADO, MENSAGEM_USUARIO_NAO_INFORMADO
+        )
+    if len(usuario.nome) > 200 or len(usuario.rf) > 100:
+        raise NegocioError(
+            "Nome ou RF do usuário excedem o tamanho permitido.",
+            "USUARIO_AUDITORIA_INVALIDO",
         )
     return usuario

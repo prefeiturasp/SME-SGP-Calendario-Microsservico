@@ -58,3 +58,104 @@ class ModeloBase(models.Model):
         self.alterado_em = timezone.now()
         self.alterado_por = usuario.nome
         self.alterado_rf = usuario.rf
+
+
+class AcaoOutbox(models.TextChoices):
+    """Ações de sincronização registradas na outbox."""
+
+    INSERIR = "INSERIR", "Inserir"
+    ALTERAR = "ALTERAR", "Alterar"
+    EXCLUIR = "EXCLUIR", "Excluir"
+
+
+class SituacaoOutbox(models.TextChoices):
+    """Situações possíveis da publicação de uma mensagem."""
+
+    PENDENTE = "PENDENTE", "Pendente"
+    PUBLICADA = "PUBLICADA", "Publicada"
+
+
+class Outbox(models.Model):
+    """Mensagem imutável de sincronização com o sistema legado."""
+
+    transaction_id = models.UUIDField(
+        primary_key=True,
+        default=uuid4,
+        db_default=RandomUUID(),
+        editable=False,
+    )
+    tabela = models.CharField(max_length=100)
+    registro_id = models.BigIntegerField()
+    codigo_uuid = models.UUIDField()
+    acao = models.CharField(max_length=10, choices=AcaoOutbox.choices)
+    sequencia = models.BigIntegerField(default=0, db_default=0)
+    versao_payload = models.SmallIntegerField(default=1, db_default=1)
+    payload = models.JSONField()
+    situacao = models.CharField(
+        max_length=20,
+        choices=SituacaoOutbox.choices,
+        default=SituacaoOutbox.PENDENTE,
+        db_default=SituacaoOutbox.PENDENTE,
+    )
+    tentativas = models.IntegerField(default=0, db_default=0)
+    proxima_tentativa_em = models.DateTimeField(null=True)
+    criado_em = models.DateTimeField(db_default=Now())
+    publicado_em = models.DateTimeField(null=True)
+    ultimo_erro = models.TextField(blank=True, null=True)  # NOSONAR
+
+    class Meta:
+        """Define integridade e índices da tabela transacional."""
+
+        db_table = "outbox"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tabela", "registro_id", "sequencia"],
+                name="uk_outbox_registro_sequencia",
+            ),
+            models.CheckConstraint(
+                check=models.Q(acao__in=AcaoOutbox.values),
+                name="chk_outbox_acao",
+            ),
+            models.CheckConstraint(
+                check=models.Q(sequencia__gt=0),
+                name="chk_outbox_sequencia",
+            ),
+            models.CheckConstraint(
+                check=models.Q(versao_payload__gt=0),
+                name="chk_outbox_versao_payload",
+            ),
+            models.CheckConstraint(
+                check=models.Q(situacao__in=SituacaoOutbox.values),
+                name="chk_outbox_situacao",
+            ),
+            models.CheckConstraint(
+                check=models.Q(tentativas__gte=0),
+                name="chk_outbox_tentativas",
+            ),
+            models.CheckConstraint(
+                check=(
+                    models.Q(
+                        situacao=SituacaoOutbox.PENDENTE,
+                        publicado_em__isnull=True,
+                    )
+                    | models.Q(
+                        situacao=SituacaoOutbox.PUBLICADA,
+                        publicado_em__isnull=False,
+                        proxima_tentativa_em__isnull=True,
+                        ultimo_erro__isnull=True,
+                    )
+                ),
+                name="chk_outbox_publicacao",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["proxima_tentativa_em", "criado_em"],
+                name="idx_outbox_pendentes",
+                condition=models.Q(situacao=SituacaoOutbox.PENDENTE),
+            ),
+            models.Index(
+                fields=["tabela", "codigo_uuid"],
+                name="idx_outbox_codigo_uuid",
+            ),
+        ]

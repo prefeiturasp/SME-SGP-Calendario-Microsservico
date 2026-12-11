@@ -7,6 +7,11 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
 
 WORKDIR /app
 
+# O git só é usado aqui para instalar o SDK pela tag; a imagem final não o tem.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements/base.txt requirements/base.txt
 RUN pip install --prefix=/install -r requirements/base.txt
 
@@ -24,6 +29,7 @@ COPY --from=builder /install /usr/local
 COPY --chown=app:app manage.py ./
 COPY --chown=app:app config ./config
 COPY --chown=app:app apps ./apps
+COPY --chown=app:app scripts/executar_migrations.sh ./scripts/executar_migrations.sh
 
 USER app
 

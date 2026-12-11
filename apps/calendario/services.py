@@ -7,11 +7,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import date, datetime
 from typing import cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 
+from apps.calendario.constants import AbrangenciaFeriado
 from apps.calendario.erros import (
     BIMESTRES_INVALIDOS,
     CODIGO_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
@@ -22,6 +23,8 @@ from apps.calendario.erros import (
     CODIGO_MODALIDADE_INVALIDA,
     CODIGO_NAO_ENCONTRADO,
     CODIGO_NOME_DUPLICADO,
+    CODIGO_TIPO_EVENTO_FERIADO_INVALIDO,
+    CODIGO_TIPO_EVENTO_FERIADO_NAO_ENCONTRADO,
     MENSAGEM_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
     MENSAGEM_FERIADO_BLOQUEADO_POR_EVENTOS,
     MENSAGEM_FERIADO_EXCLUSAO_NAO_PERMITIDA,
@@ -31,13 +34,15 @@ from apps.calendario.erros import (
     MENSAGEM_MODALIDADE_NAO_ENCONTRADA,
     MENSAGEM_NAO_ENCONTRADO,
     MENSAGEM_NOME_DUPLICADO,
+    MENSAGEM_TIPO_EVENTO_FERIADO_INVALIDO,
+    MENSAGEM_TIPO_EVENTO_FERIADO_NAO_ENCONTRADO,
     PERIODOS_JA_CADASTRADOS,
     PERIODOS_NAO_CADASTRADOS,
 )
 from apps.calendario.exceptions import (
     FeriadoCalendarioError,
-    TipoCalendarioError,
     PeriodoEscolarError,
+    TipoCalendarioError,
 )
 from apps.calendario.repository import (
     RepositorioFeriadoCalendario,
@@ -54,10 +59,185 @@ from apps.calendario.validators import (
     ValidadorTipoCalendario,
 )
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
+from apps.core.constants import (
+    EventoLetivo,
+    LocalOcorrencia,
+    ModalidadePedagogica,
+    StatusEvento,
+    TipoFeriado,
+)
 from apps.core.repository import RespostaPaginada
+from apps.eventos.repository import RepositorioEvento, RepositorioTipoEvento
 from apps.motor_dias_letivos.dominio.dados_calendario import Bimestre, Escopo
+from apps.motor_dias_letivos.dominio.feriados import (
+    data_feriado_no_ano,
+    feriados_moveis,
+)
 from apps.motor_dias_letivos.dominio.politicas_calendario import obter_politica
 from apps.motor_dias_letivos.services import registrar_mudanca_no_calendario
+
+
+class ServicoReplicacaoEventosFeriado:
+    """Replica os feriados aplicáveis como eventos de um calendário."""
+
+    def __init__(
+        self,
+        repositorio_feriado: RepositorioFeriadoCalendario | None = None,
+        repositorio_tipo_evento: RepositorioTipoEvento | None = None,
+        repositorio_evento: RepositorioEvento | None = None,
+    ) -> None:
+        """Configura os repositórios usados na replicação.
+
+        Args:
+            repositorio_feriado: Persistência do catálogo de feriados.
+            repositorio_tipo_evento: Consulta dos tipos de evento.
+            repositorio_evento: Persistência dos eventos.
+        """
+        self.repositorio_feriado = (
+            repositorio_feriado or RepositorioFeriadoCalendario()
+        )
+        self.repositorio_tipo_evento = (
+            repositorio_tipo_evento or RepositorioTipoEvento()
+        )
+        self.repositorio_evento = repositorio_evento or RepositorioEvento()
+
+    @transaction.atomic
+    def replicar(
+        self,
+        tipo_calendario_id: int,
+        ano_letivo: int,
+        usuario: UsuarioAuditoria = SISTEMA,
+    ) -> None:
+        """Garante feriados móveis e cria os eventos ainda ausentes.
+
+        Os registros são gravados em nome do usuário de sistema, o que
+        torna os eventos gerados não editáveis.
+
+        Args:
+            tipo_calendario_id: Chave interna do calendário de destino.
+            ano_letivo: Ano usado nas datas dos eventos.
+
+        Raises:
+            TipoCalendarioError: Quando o tipo de evento Feriado não existe,
+                não é do nível SME ou está configurado como letivo.
+        """
+        self.repositorio_feriado.bloquear_geracao_moveis(ano_letivo)
+        self.repositorio_evento.bloquear_calendario(tipo_calendario_id)
+        self._garantir_feriados_moveis(ano_letivo, usuario)
+        tipo_evento = self._obter_tipo_evento_feriado()
+        if (
+            tipo_evento["local_ocorrencia"] != LocalOcorrencia.SME
+            or tipo_evento["letivo"] != EventoLetivo.NAO
+        ):
+            raise TipoCalendarioError(
+                CODIGO_TIPO_EVENTO_FERIADO_INVALIDO,
+                MENSAGEM_TIPO_EVENTO_FERIADO_INVALIDO,
+            )
+        feriados = self.repositorio_feriado.listar_aplicaveis_ao_ano(
+            ano_letivo
+        )
+        for feriado in feriados:
+            self._criar_evento_ausente(
+                tipo_calendario_id,
+                ano_letivo,
+                feriado,
+                tipo_evento,
+                SISTEMA,
+            )
+
+    def _garantir_feriados_moveis(
+        self, ano_letivo: int, usuario: UsuarioAuditoria
+    ) -> None:
+        """Persiste os feriados móveis ausentes do ano letivo.
+
+        Args:
+            ano_letivo: Ano usado para calcular e consultar os feriados.
+            usuario: Responsável pela criação dos registros ausentes.
+        """
+        for data_feriado, nome in feriados_moveis(ano_letivo):
+            if self.repositorio_feriado.existe_com_nome(
+                nome, TipoFeriado.MOVEL, ano_letivo
+            ):
+                continue
+            self.repositorio_feriado.inserir(
+                {
+                    "nome": nome,
+                    "abrangencia": AbrangenciaFeriado.NACIONAL,
+                    "data_feriado": data_feriado,
+                    "tipo": TipoFeriado.MOVEL,
+                    "ativo": True,
+                    "codigo_uuid": uuid4(),
+                },
+                usuario,
+            )
+
+    def _obter_tipo_evento_feriado(self) -> dict[str, object]:
+        """Obtém o tipo de evento ativo usado na replicação.
+
+        Returns:
+            Dados internos do tipo de evento Feriado.
+
+        Raises:
+            TipoCalendarioError: Quando não existe um tipo de evento
+                Feriado ativo e não excluído.
+        """
+        try:
+            return self.repositorio_tipo_evento.obter_feriado_ativo()
+        except ObjectDoesNotExist:
+            raise TipoCalendarioError(
+                CODIGO_TIPO_EVENTO_FERIADO_NAO_ENCONTRADO,
+                MENSAGEM_TIPO_EVENTO_FERIADO_NAO_ENCONTRADO,
+            ) from None
+
+    def _criar_evento_ausente(
+        self,
+        tipo_calendario_id: int,
+        ano_letivo: int,
+        feriado: Mapping[str, object],
+        tipo_evento: Mapping[str, object],
+        usuario: UsuarioAuditoria,
+    ) -> None:
+        """Cria um evento SME quando a associação ainda não existe.
+
+        Args:
+            tipo_calendario_id: Chave interna do calendário de destino.
+            ano_letivo: Ano aplicado à data-base dos feriados fixos.
+            feriado: Dados internos do feriado aplicável.
+            tipo_evento: Dados internos do tipo de evento Feriado.
+            usuario: Responsável pela criação do evento.
+        """
+        feriado_id = cast(int, feriado["id"])
+        if self.repositorio_evento.existe_para_calendario_e_feriado(
+            tipo_calendario_id, feriado_id
+        ):
+            return
+        data_catalogo = cast(date, feriado["data_feriado"])
+        data_evento = data_feriado_no_ano(
+            ano_letivo,
+            data_catalogo.month,
+            data_catalogo.day,
+        )
+        if data_evento is None:
+            return
+        nome = cast(str, feriado["nome"])
+        self.repositorio_evento.inserir(
+            {
+                "nome": nome,
+                "descricao": nome,
+                "data_inicio": data_evento,
+                "data_fim": data_evento,
+                "letivo": str(tipo_evento["letivo"]),
+                "feriado_id": feriado_id,
+                "tipo_calendario_id": tipo_calendario_id,
+                "tipo_evento_id": tipo_evento["id"],
+                "dre_id": None,
+                "ue_id": None,
+                "status": StatusEvento.APROVADO,
+                "migrado": False,
+                "codigo_uuid": uuid4(),
+            },
+            usuario,
+        )
 
 
 class ServicoTipoCalendario:
@@ -68,6 +248,7 @@ class ServicoTipoCalendario:
         repositorio: RepositorioTipoCalendario | None = None,
         repositorio_modalidade: RepositorioModalidade | None = None,
         validador: ValidadorTipoCalendario | None = None,
+        servico_replicacao: ServicoReplicacaoEventosFeriado | None = None,
     ) -> None:
         """Configura os repositórios usados pelos casos de uso.
 
@@ -75,12 +256,16 @@ class ServicoTipoCalendario:
             repositorio: Persistência dos tipos de calendário.
             repositorio_modalidade: Consulta das modalidades disponíveis.
             validador: Validação dos campos do tipo de calendário.
+            servico_replicacao: Replicação dos eventos de feriado.
         """
         self.repositorio = repositorio or RepositorioTipoCalendario()
         self.repositorio_modalidade = (
             repositorio_modalidade or RepositorioModalidade()
         )
         self.validador = validador or ValidadorTipoCalendario()
+        self.servico_replicacao = (
+            servico_replicacao or ServicoReplicacaoEventosFeriado()
+        )
 
     def listar(
         self,
@@ -131,7 +316,16 @@ class ServicoTipoCalendario:
                 MENSAGEM_NOME_DUPLICADO,
             )
 
-        return self.repositorio.inserir(dados_persistencia, usuario)
+        with transaction.atomic():
+            resultado = self.repositorio.inserir(dados_persistencia, usuario)
+            tipo_calendario_id = self.repositorio.obter_id_por_uuid(
+                cast(UUID, resultado["codigo_uuid"])
+            )
+            self.servico_replicacao.replicar(
+                tipo_calendario_id,
+                cast(int, dados_persistencia["ano_letivo"]),
+            )
+        return resultado
 
     def _obter_modalidade(
         self,
@@ -258,36 +452,6 @@ class ServicoTipoCalendario:
             )
         return dados_atualizacao
 
-    def excluir(
-        self,
-        codigo_uuid: object,
-        usuario: UsuarioAuditoria = SISTEMA,
-    ) -> int:
-        """Exclui logicamente um tipo de calendário sem eventos.
-
-        Args:
-            codigo_uuid: Identificador público do tipo de calendário.
-            usuario: Responsável pela exclusão.
-
-        Returns:
-            Quantidade de registros excluídos logicamente.
-
-        Raises:
-            TipoCalendarioError: Quando o registro não existe ou possui
-                eventos, inclusive eventos excluídos logicamente.
-        """
-        codigo_uuid_validado = self.validador.validar_codigo_uuid(codigo_uuid)
-        self.obter_por_uuid(codigo_uuid_validado)
-        if self.repositorio.possui_eventos(codigo_uuid_validado):
-            raise TipoCalendarioError(
-                CODIGO_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
-                MENSAGEM_EXCLUSAO_BLOQUEADA_POR_EVENTOS,
-            )
-        return self.repositorio.excluir_por_uuid(
-            codigo_uuid_validado,
-            usuario,
-        )
-
     def excluir_por_codigos_uuid(
         self,
         codigos_uuid: list[object],
@@ -340,6 +504,25 @@ class ServicoModalidade:
             ValueError: Quando os parâmetros de paginação são negativos.
         """
         return self.repositorio.listar(pagina_atual, tamanho_pagina)
+
+    def listar_por_modalidades_pedagogicas(
+        self,
+        modalidades_pedagogicas: Sequence[ModalidadePedagogica],
+    ) -> list[dict[str, object]]:
+        """Lista modalidades de calendário pelos códigos pedagógicos.
+
+        Args:
+            modalidades_pedagogicas: Modalidades pedagógicas procuradas.
+
+        Returns:
+            Modalidades associadas a pelo menos um dos códigos, sem
+            repetições e ordenadas pelo identificador interno.
+        """
+        codigos = sorted(
+            {int(modalidade) for modalidade in modalidades_pedagogicas}
+        )
+        return self.repositorio.listar_por_modalidades_pedagogicas(codigos)
+
 
 class ServicoPeriodoEscolar:
     """Consulta, cadastro e alteração dos bimestres de um calendário."""
@@ -523,6 +706,7 @@ class ServicoPeriodoEscolar:
                 for campo in campos
             },
         }
+
 
 def _erro_feriado_nao_encontrado() -> FeriadoCalendarioError:
     """Cria o erro de tipo de feriado inexistente ou excluído.

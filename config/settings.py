@@ -42,6 +42,67 @@ ALLOWED_HOSTS = [
 # Autenticação entre serviços.
 API_KEY = os.environ.get("API_KEY", "")
 API_KEY_HEADER = os.environ.get("API_KEY_HEADER", "X-API-Key")
+BEARER_TOKEN_SIGNING_KEY = os.environ.get("BEARER_TOKEN_SIGNING_KEY", "")
+BEARER_TOKEN_ISSUER = os.environ.get("BEARER_TOKEN_ISSUER", "")
+BEARER_TOKEN_AUDIENCE = os.environ.get("BEARER_TOKEN_AUDIENCE", "")
+BEARER_TOKEN_ALGORITHMS = [
+    algoritmo.strip()
+    for algoritmo in os.environ.get("BEARER_TOKEN_ALGORITHMS", "HS256").split(
+        ","
+    )
+    if algoritmo.strip()
+]
+
+APIS_EXTERNAS = {
+    "abrangencia": {
+        "URL": os.environ.get("ABRANGENCIA_API_URL", ""),
+        "API_KEY": os.environ.get("ABRANGENCIA_API_KEY", ""),
+    },
+}
+
+RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
+RABBITMQ_EXCHANGE = os.environ.get(
+    "RABBITMQ_EXCHANGE", "sme.sgp.calendario.integracao"
+)
+RABBITMQ_EXCHANGE_TYPE = os.environ.get("RABBITMQ_EXCHANGE_TYPE", "direct")
+RABBITMQ_QUEUE = os.environ.get(
+    "RABBITMQ_QUEUE", "sme.sgp.calendario.integrador.outbox"
+)
+RABBITMQ_ROUTING_KEY = os.environ.get(
+    "RABBITMQ_ROUTING_KEY", "calendario.outbox.disponivel"
+)
+RABBITMQ_DEAD_LETTER_EXCHANGE = os.environ.get(
+    "RABBITMQ_DEAD_LETTER_EXCHANGE", "sme.sgp.calendario.erros"
+)
+RABBITMQ_DEAD_LETTER_QUEUE = os.environ.get(
+    "RABBITMQ_DEAD_LETTER_QUEUE",
+    "sme.sgp.calendario.integrador.outbox.dlq",
+)
+RABBITMQ_DEAD_LETTER_ROUTING_KEY = os.environ.get(
+    "RABBITMQ_DEAD_LETTER_ROUTING_KEY", "calendario.outbox.erro"
+)
+RABBITMQ_CONNECTION_TIMEOUT = float(
+    os.environ.get("RABBITMQ_CONNECTION_TIMEOUT", "5")
+)
+RABBITMQ_BLOCKED_CONNECTION_TIMEOUT = float(
+    os.environ.get("RABBITMQ_BLOCKED_CONNECTION_TIMEOUT", "10")
+)
+RABBITMQ_HEARTBEAT = int(os.environ.get("RABBITMQ_HEARTBEAT", "60"))
+RABBITMQ_PUBLICATION_ATTEMPTS = int(
+    os.environ.get("RABBITMQ_PUBLICATION_ATTEMPTS", "3")
+)
+RABBITMQ_RETRY_INITIAL_DELAY = float(
+    os.environ.get("RABBITMQ_RETRY_INITIAL_DELAY", "0.2")
+)
+RABBITMQ_RETRY_MAX_DELAY = float(
+    os.environ.get("RABBITMQ_RETRY_MAX_DELAY", "1")
+)
+RABBITMQ_CA_CERTIFICATE = os.environ.get("RABBITMQ_CA_CERTIFICATE", "")
+OUTBOX_PUBLICATION_ENABLED = (
+    False
+    if "test" in sys.argv
+    else _ler_booleano("OUTBOX_PUBLICATION_ENABLED", "true")
+)
 
 INSTALLED_APPS = [
     "django.contrib.staticfiles",
@@ -49,14 +110,18 @@ INSTALLED_APPS = [
     "rest_framework",
     "drf_spectacular",
     "apps.core",
+    "apps.abrangencia",
     "apps.calendario",
     "apps.eventos",
     "apps.motor_dias_letivos",
+    "apps.fechamento",
 ]
 
 MIDDLEWARE = [
+    "sme_sidecar_sdk.integrations.django.ObservabilityMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
+    "apps.core.middleware.VerificarProtecaoDaApiMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
 ]
@@ -86,6 +151,11 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = "config.wsgi.application"
+
+LANGUAGE_CODE = "pt-br"
+TIME_ZONE = "America/Sao_Paulo"
+USE_I18N = True
+USE_TZ = True
 
 # Banco de dados.
 _DB_POOL_SIZE = int(os.environ.get("DB_POOL_SIZE", "5"))
@@ -122,7 +192,8 @@ def _url_para_bd(url: str, search_path: str = "") -> dict[str, Any]:
         "PASSWORD": urllib.parse.unquote(partes.password or ""),
         "HOST": partes.hostname or "",
         "PORT": str(partes.port or ""),
-        "OPTIONS": {"options": "-c search_path=calendario,public"},
+        "OPTIONS": {"options": "-c search_path=public"},
+        "TIME_ZONE": TIME_ZONE,
         "POOL_OPTIONS": _POOL_OPTIONS,
     }
     if search_path:
@@ -141,14 +212,9 @@ else:
     DATABASES = {
         "default": _url_para_bd(
             os.environ.get("URL_BANCO_CALENDARIO", ""),
-            os.environ.get("BANCO_SCHEMA", "calendario,public"),
+            os.environ.get("BANCO_SCHEMA", "public"),
         ),
     }
-
-LANGUAGE_CODE = "pt-br"
-TIME_ZONE = "America/Sao_Paulo"
-USE_I18N = True
-USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
@@ -175,6 +241,12 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "API do Calendário Escolar do SGP.",
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "ENUM_NAME_OVERRIDES": {
+        "AbrangenciaFeriadoEnum": (
+            "apps.calendario.constants.ABRANGENCIAS_FERIADO_CHOICES"
+        ),
+        "AbrangenciaReaberturaEnum": "apps.fechamento.constants.Abrangencia",
+    },
     "APPEND_COMPONENTS": {
         "securitySchemes": {
             "ApiKey": {

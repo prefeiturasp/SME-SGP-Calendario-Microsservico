@@ -7,6 +7,7 @@ from django.test import SimpleTestCase
 from apps.core.constants import CodigoTipoEvento
 from apps.motor_dias_letivos.dominio.dados_calendario import FeriadoFixo
 from apps.motor_dias_letivos.dominio.feriados import (
+    data_feriado_no_ano,
     feriados_do_ano,
     feriados_dos_anos,
     feriados_moveis,
@@ -23,6 +24,25 @@ def datas(feriados: list[tuple[date, str]]) -> list[date]:
     return [data for data, _nome in feriados]
 
 
+class DataFeriadoNoAnoTest(SimpleTestCase):
+    """Confere a aplicação do ano à data-base de um feriado."""
+
+    def test_aplica_ano_preservando_mes_e_dia(self) -> None:
+        """Monta a data com o ano solicitado."""
+        self.assertEqual(
+            data_feriado_no_ano(2027, 4, 21),
+            date(2027, 4, 21),
+        )
+
+    def test_retorna_nulo_para_data_inexistente_no_ano(self) -> None:
+        """Não converte 29 de fevereiro em ano não bissexto."""
+        self.assertIsNone(data_feriado_no_ano(2027, 2, 29))
+        self.assertEqual(
+            data_feriado_no_ano(2028, 2, 29),
+            date(2028, 2, 29),
+        )
+
+
 class FeriadosMoveisTest(SimpleTestCase):
     """Confere os feriados calculados pela Páscoa."""
 
@@ -31,6 +51,8 @@ class FeriadosMoveisTest(SimpleTestCase):
         self.assertEqual(
             datas(feriados_moveis(2025)),
             [
+                date(2025, 3, 3),
+                date(2025, 3, 4),
                 date(2025, 4, 18),
                 date(2025, 4, 20),
                 date(2025, 6, 19),
@@ -42,6 +64,8 @@ class FeriadosMoveisTest(SimpleTestCase):
         self.assertEqual(
             datas(feriados_moveis(2026)),
             [
+                date(2026, 2, 16),
+                date(2026, 2, 17),
                 date(2026, 4, 3),
                 date(2026, 4, 5),
                 date(2026, 6, 4),
@@ -53,11 +77,32 @@ class FeriadosMoveisTest(SimpleTestCase):
         self.assertEqual(
             datas(feriados_moveis(2027)),
             [
+                date(2027, 2, 8),
+                date(2027, 2, 9),
                 date(2027, 3, 26),
                 date(2027, 3, 28),
                 date(2027, 5, 27),
             ],
         )
+
+    def test_carnaval_em_ano_bissexto(self) -> None:
+        """Calcula segunda e terça inclusive quando a terça cai em 29/02."""
+        self.assertEqual(
+            feriados_moveis(2028)[:2],
+            [
+                (date(2028, 2, 28), "Carnaval (segunda-feira)"),
+                (date(2028, 2, 29), "Carnaval"),
+            ],
+        )
+
+    def test_carnaval_sempre_na_segunda_e_terca(self) -> None:
+        """Mantém os dois dias da semana em diferentes anos."""
+        for ano in range(2000, 2100):
+            with self.subTest(ano=ano):
+                segunda, terca = datas(feriados_moveis(ano))[:2]
+                self.assertEqual(segunda.weekday(), 0)
+                self.assertEqual(terca.weekday(), 1)
+                self.assertEqual((terca - segunda).days, 1)
 
     def test_correcoes_do_calculo_da_pascoa(self) -> None:
         """Aplica as duas correções do cálculo."""
@@ -69,6 +114,8 @@ class FeriadosMoveisTest(SimpleTestCase):
         self.assertEqual(
             [nome for _data, nome in feriados_moveis(2026)],
             [
+                "Carnaval (segunda-feira)",
+                "Carnaval",
                 "Sexta-feira Santa",
                 "Páscoa",
                 "Corpus Christi",
@@ -89,15 +136,17 @@ class FeriadosDoAnoTest(SimpleTestCase):
         )
         self.assertIn(date(2026, 7, 10), feriados)
         self.assertIn(date(2026, 12, 25), feriados)
-        self.assertNotIn(date(2026, 2, 16), feriados)
-        self.assertEqual(len(feriados), 10)
+        self.assertIn(date(2026, 2, 16), feriados)
+        self.assertIn(date(2026, 2, 17), feriados)
+        self.assertEqual(len(feriados), 12)
 
     def test_ano_sem_eventos(self) -> None:
         """Usa eventos e feriados móveis em 2027, mesmo sem eventos."""
         feriados = feriados_do_ano(2027, [], FERIADOS_FIXOS)
         self.assertIn(date(2027, 4, 21), feriados)
-        self.assertNotIn(date(2027, 2, 8), feriados)
-        self.assertEqual(len(feriados), 9)
+        self.assertIn(date(2027, 2, 8), feriados)
+        self.assertIn(date(2027, 2, 9), feriados)
+        self.assertEqual(len(feriados), 11)
 
     def test_ignora_feriado_cadastrado_pela_ue(self) -> None:
         """Conta só eventos de Feriado da SME."""
@@ -130,7 +179,7 @@ class FeriadosDoAnoTest(SimpleTestCase):
         feriados = feriados_dos_anos({2026, 2027}, [], FERIADOS_FIXOS)
         self.assertIn(date(2026, 12, 25), feriados)
         self.assertIn(date(2027, 1, 1), feriados)
-        self.assertEqual(len(feriados), 18)
+        self.assertEqual(len(feriados), 22)
 
     def test_feriado_fixo_inexistente_no_ano(self) -> None:
         """Ignora 29/02 em ano que não é bissexto."""

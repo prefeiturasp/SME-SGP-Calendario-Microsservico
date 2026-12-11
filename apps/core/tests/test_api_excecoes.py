@@ -1,15 +1,25 @@
 """Testes da tradução de exceções em respostas HTTP."""
 
+from collections.abc import Mapping
 from datetime import date
 from types import SimpleNamespace
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.test import SimpleTestCase
 from rest_framework.exceptions import NotAuthenticated, ValidationError
+from rest_framework.response import Response
 
 from apps.core.api.excecoes import tratar_excecao
 from apps.core.excecoes import ErroDominio
 from apps.motor_dias_letivos.dominio.resultados import Violacao
+
+
+def _tratar(exc: Exception, contexto: Mapping[str, object]) -> Response:
+    """Trata uma exceção que deve produzir resposta HTTP."""
+    resposta = tratar_excecao(exc, dict(contexto))
+    if resposta is None:
+        raise AssertionError("A exceção deveria produzir uma resposta.")
+    return resposta
 
 
 class TratarErroDominioTest(SimpleTestCase):
@@ -17,7 +27,7 @@ class TratarErroDominioTest(SimpleTestCase):
 
     def test_codigo_desconhecido_vira_400(self) -> None:
         """Código sem status próprio responde 400 com o corpo padrão."""
-        resposta = tratar_excecao(ErroDominio("QUALQUER", "Falhou."), {})
+        resposta = _tratar(ErroDominio("QUALQUER", "Falhou."), {})
 
         self.assertEqual(resposta.status_code, 400)
         self.assertEqual(
@@ -31,18 +41,35 @@ class TratarErroDominioTest(SimpleTestCase):
             "CALENDARIO_NAO_ENCONTRADO",
             "VISAO_NAO_GERADA",
             "EVENTO_NAO_ENCONTRADO",
+            "REABERTURA_NAO_ENCONTRADA",
+            "DRE_NAO_ENCONTRADA",
+            "UE_NAO_ENCONTRADA",
         ):
             with self.subTest(codigo=codigo):
-                resposta = tratar_excecao(ErroDominio(codigo, "x"), {})
+                resposta = _tratar(ErroDominio(codigo, "x"), {})
                 self.assertEqual(resposta.status_code, 404)
+
+    def test_fora_da_abrangencia_vira_403(self) -> None:
+        """O erro de abrangência responde com o status 403."""
+        resposta = tratar_excecao(ErroDominio("PERMISSION_DENIED", "x"), {})
+        assert resposta is not None
+        self.assertEqual(resposta.status_code, 403)
 
     def test_confirmacao_necessaria_vira_602(self) -> None:
         """A confirmação de data responde com o status 602."""
-        resposta = tratar_excecao(
+        resposta = _tratar(
             ErroDominio("CONFIRMACAO_NECESSARIA", "Confirme."), {}
         )
 
         self.assertEqual(resposta.status_code, 602)
+
+    def test_abrangencia_indisponivel_vira_503(self) -> None:
+        """A falha na consulta da abrangência responde com o status 503."""
+        resposta = _tratar(
+            ErroDominio("ABRANGENCIA_INDISPONIVEL", "Tente de novo."), {}
+        )
+
+        self.assertEqual(resposta.status_code, 503)
 
     def test_violacao_vira_item_de_erros_com_datas_iso(self) -> None:
         """Violações do motor viram itens de erro com datas em ISO."""
@@ -50,7 +77,7 @@ class TratarErroDominioTest(SimpleTestCase):
             "FERIADO_SEM_LIBERACAO", "Msg.", (date(2026, 9, 7),)
         )
 
-        resposta = tratar_excecao(
+        resposta = _tratar(
             ErroDominio("VALIDACAO", "Inválido.", detalhes=[violacao]), {}
         )
 
@@ -67,7 +94,7 @@ class TratarErroDominioTest(SimpleTestCase):
 
     def test_detalhe_que_nao_e_violacao_vira_mensagem(self) -> None:
         """Detalhe de outro tipo vira um erro genérico com o texto."""
-        resposta = tratar_excecao(
+        resposta = _tratar(
             ErroDominio("VALIDACAO", "Inválido.", detalhes=["texto"]), {}
         )
 
@@ -85,7 +112,7 @@ class TratarOutrasExcecoesTest(SimpleTestCase):
 
     def test_objeto_inexistente_vira_404(self) -> None:
         """Objeto inexistente responde 404 com código próprio."""
-        resposta = tratar_excecao(ObjectDoesNotExist("sumiu"), DETALHADO)
+        resposta = _tratar(ObjectDoesNotExist("sumiu"), DETALHADO)
 
         self.assertEqual(resposta.status_code, 404)
         self.assertEqual(resposta.data["codigo"], "NAO_ENCONTRADO")
@@ -93,7 +120,7 @@ class TratarOutrasExcecoesTest(SimpleTestCase):
 
     def test_validacao_por_campo(self) -> None:
         """Erro de campo do DRF vira um item de erro por mensagem."""
-        resposta = tratar_excecao(
+        resposta = _tratar(
             ValidationError({"nome": ["Obrigatório."]}), DETALHADO
         )
 
@@ -112,7 +139,7 @@ class TratarOutrasExcecoesTest(SimpleTestCase):
 
     def test_validacao_sem_campo(self) -> None:
         """Erro em lista não tem campo."""
-        resposta = tratar_excecao(ValidationError(["Inválido."]), DETALHADO)
+        resposta = _tratar(ValidationError(["Inválido."]), DETALHADO)
 
         self.assertEqual(
             resposta.data["erros"],
@@ -121,7 +148,7 @@ class TratarOutrasExcecoesTest(SimpleTestCase):
 
     def test_excecao_do_drf_segue_o_padrao(self) -> None:
         """Exceções do DRF mantêm a resposta padrão do framework."""
-        resposta = tratar_excecao(NotAuthenticated(), {})
+        resposta = _tratar(NotAuthenticated(), {})
 
         self.assertEqual(resposta.status_code, 401)
 
@@ -131,9 +158,7 @@ class TratarOutrasExcecoesTest(SimpleTestCase):
 
     def test_view_sem_o_pedido_mantem_o_formato_padrao(self) -> None:
         """Sem ``erros_detalhados``, o corpo segue o formato padrão."""
-        resposta = tratar_excecao(
-            ValidationError({"nome": ["Obrigatório."]}), {}
-        )
+        resposta = _tratar(ValidationError({"nome": ["Obrigatório."]}), {})
 
         self.assertEqual(resposta.status_code, 400)
         self.assertIn("mensagens", resposta.data)

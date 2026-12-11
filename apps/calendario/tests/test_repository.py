@@ -1,7 +1,7 @@
 """Testes dos repositórios do app calendario."""
 
-from datetime import date
-from unittest.mock import create_autospec
+from datetime import UTC, date, datetime
+from unittest.mock import MagicMock, create_autospec
 from uuid import UUID, uuid4
 
 from django.db import models
@@ -13,6 +13,7 @@ from apps.calendario.repository import (
     RepositorioTipoCalendario,
 )
 from apps.core.auditoria import UsuarioAuditoria
+from apps.core.models import AcaoOutbox, Outbox
 from apps.core.repository import RepositorioBase
 from apps.eventos.models import Evento, EventoTipo
 
@@ -55,8 +56,8 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
             {"nome": "Calendário atualizado"},
             self.usuario,
         )
-        quantidade = self.repositorio.excluir_por_uuid(
-            codigo_uuid,
+        quantidade = self.repositorio.excluir_por_uuids(
+            [codigo_uuid],
             self.usuario,
         )
 
@@ -74,6 +75,43 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
         self.assertTrue(registro_excluido.situacao)
         with self.assertRaises(TipoCalendario.DoesNotExist):
             self.repositorio.obter_por_uuid(codigo_uuid)
+
+    def test_listar_ordena_por_criacao_e_id_decrescentes(self) -> None:
+        """Lista primeiro os mais recentes e desempata pelo maior ID."""
+        data_antiga = datetime(2026, 1, 1, tzinfo=UTC)
+        data_recente = datetime(2026, 2, 1, tzinfo=UTC)
+        antigo = TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Calendário antigo",
+            modalidade=self.modalidade,
+            periodo=1,
+            criado_em=data_antiga,
+        )
+        recente_menor_id = TipoCalendario.objects.create(
+            ano_letivo=2027,
+            nome="Calendário recente 1",
+            modalidade=self.modalidade,
+            periodo=1,
+            criado_em=data_recente,
+        )
+        recente_maior_id = TipoCalendario.objects.create(
+            ano_letivo=2028,
+            nome="Calendário recente 2",
+            modalidade=self.modalidade,
+            periodo=1,
+            criado_em=data_recente,
+        )
+
+        pagina = self.repositorio.listar(0, 10)
+
+        self.assertEqual(
+            [item["codigo_uuid"] for item in pagina["itens"]],
+            [
+                recente_maior_id.codigo_uuid,
+                recente_menor_id.codigo_uuid,
+                antigo.codigo_uuid,
+            ],
+        )
 
     def test_exclui_por_lista_de_uuids(self) -> None:
         """Marca como excluídos somente os tipos informados."""
@@ -99,6 +137,32 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
         segundo.refresh_from_db()
         self.assertTrue(primeiro.excluido)
         self.assertFalse(segundo.excluido)
+
+    def test_outbox_inclui_campos_nulos_e_relacionamentos(self) -> None:
+        """Serializa o estado completo com nulos e chaves relacionadas."""
+        criado = self.repositorio.inserir(
+            {
+                "ano_letivo": 2027,
+                "nome": "Calendário 2027",
+                "modalidade": self.modalidade,
+                "periodo": 1,
+                "semestre": None,
+            },
+            self.usuario,
+        )
+
+        mensagem = Outbox.objects.get(acao=AcaoOutbox.INSERIR)
+
+        self.assertEqual(mensagem.payload["id"], mensagem.registro_id)
+        self.assertEqual(
+            mensagem.payload["codigo_uuid"],
+            str(criado["codigo_uuid"]),
+        )
+        self.assertEqual(
+            mensagem.payload["modalidade_id"],
+            self.modalidade.id,
+        )
+        self.assertIsNone(mensagem.payload["semestre"])
 
     def test_existe_com_nome_ignora_caixa_espacos_e_excluidos(self) -> None:
         """Compara o nome normalizado somente entre registros ativos."""
@@ -233,6 +297,8 @@ class TestRepositorioModalidade(TransactionTestCase):
         modalidade = Modalidade.objects.create(
             descricao="EJA",
             codigo_uuid=uuid4(),
+            modalidades_pedagogicas=[3],
+            exigir_semestre=True,
         )
         codigo_uuid = modalidade.codigo_uuid
         assert isinstance(codigo_uuid, UUID)
@@ -241,3 +307,35 @@ class TestRepositorioModalidade(TransactionTestCase):
 
         self.assertEqual(resultado["id"], modalidade.id)
         self.assertEqual(resultado["descricao"], "EJA")
+        self.assertEqual(resultado["modalidades_pedagogicas"], [3])
+        self.assertIs(resultado["exigir_semestre"], True)
+
+    def test_lista_por_modalidades_pedagogicas_com_intersecao(self) -> None:
+        """Filtra arrays com interseção e ordena pelo identificador."""
+        gerenciador = MagicMock()
+        registros = gerenciador.filter.return_value.order_by.return_value
+        registros.values.return_value = [
+            {"id": 1, "modalidades_pedagogicas": [5, 6]}
+        ]
+        self.repositorio.gerenciador = gerenciador
+
+        resultado = self.repositorio.listar_por_modalidades_pedagogicas([5, 6])
+
+        self.assertEqual(
+            resultado,
+            [{"id": 1, "modalidades_pedagogicas": [5, 6]}],
+        )
+        gerenciador.filter.assert_called_once_with(
+            modalidades_pedagogicas__overlap=[5, 6]
+        )
+        gerenciador.filter.return_value.order_by.assert_called_once_with("id")
+
+    def test_lista_vazia_sem_consultar_banco(self) -> None:
+        """Não monta consulta quando nenhum código foi informado."""
+        gerenciador = MagicMock()
+        self.repositorio.gerenciador = gerenciador
+
+        resultado = self.repositorio.listar_por_modalidades_pedagogicas([])
+
+        self.assertEqual(resultado, [])
+        gerenciador.filter.assert_not_called()

@@ -76,10 +76,16 @@ class Evento(ModeloBase):
         related_name="eventos",
     )
     dre_id = models.CharField(
-        max_length=20, null=True, blank=True, db_column="dre_id"  # NOSONAR
+        max_length=20,
+        null=True, # NOSONAR
+        blank=True,
+        db_column="dre_id",
     )
     ue_id = models.CharField(
-        max_length=20, null=True, blank=True, db_column="ue_id"  # NOSONAR
+        max_length=20,
+        null=True, # NOSONAR
+        blank=True,
+        db_column="ue_id",
     )
     evento_pai = models.ForeignKey(
         "self",
@@ -101,7 +107,7 @@ class Evento(ModeloBase):
         ordering = ["data_inicio", "id"]
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(ue_id__isnull=True)
+                check=models.Q(ue_id__isnull=True)
                 | models.Q(dre_id__isnull=False),
                 name="evento_escopo_ck",
             ),
@@ -111,16 +117,14 @@ class Evento(ModeloBase):
 class EventoFechamento(ModeloBase):
     """Vincula um evento ao período de fechamento de um bimestre."""
 
-    id = models.BigIntegerField(primary_key=True)
+    id = models.BigAutoField(primary_key=True)
     evento = models.ForeignKey(
         Evento,
-        null=True,
         on_delete=models.CASCADE,
         related_name="fechamentos",
     )
     fechamento = models.ForeignKey(
         "calendario.PeriodoFechamentoBimestre",
-        null=True,
         on_delete=models.CASCADE,
         related_name="eventos",
     )
@@ -129,3 +133,10 @@ class EventoFechamento(ModeloBase):
         """Configura o mapeamento da tabela."""
 
         db_table = "evento_fechamento"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["fechamento"],
+                condition=models.Q(excluido=False),
+                name="uk_evento_fechamento_fechamento_ativo",
+            ),
+        ]

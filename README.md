@@ -44,6 +44,30 @@ cp .env.example .env
 | `DB_POOL_SIZE` | Tamanho do pool de conexões. |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Banco do container de desenvolvimento. |
 | `PORT_WEB`, `PORT_DEBUGPY` | Portas expostas no host em desenvolvimento. |
+| `ABRANGENCIA_API_URL` | URL base do MS-Abrangência, já com `/api/abrangencia`. |
+| `ABRANGENCIA_API_KEY` | Chave enviada ao MS-Abrangência no header `X-API-Key`. |
+
+As variáveis `SME_*` configuram o SDK Sidecar, que cuida de logs, traces,
+timeout, retry e circuit breaker. O SDK lê os valores do ambiente e do
+`.env`.
+
+| Variável | Exemplo | Descrição |
+|----------|---------|-----------|
+| `SME_SERVICE_NAME` | `sme-sgp-calendario-ms` | Nome do serviço nos logs e traces. |
+| `SME_SERVICE_VERSION` | `0.1.0` | Versão do serviço nos logs e traces. |
+| `SME_ENVIRONMENT` | `local` | Ambiente: `local`, `dev`, `hom` ou `prod`. |
+| `SME_TIMEOUT_SECONDS` | `10` | Timeout das chamadas a outros serviços. |
+| `SME_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` ou `CRITICAL`. |
+| `SME_LOG_FORMAT` | `json` | `json` ou `console`. |
+| `SME_RETRY_ATTEMPTS` | `3` | Tentativas em erro de rede ou timeout. |
+| `SME_CIRCUIT_BREAKER_FAIL_MAX` | `5` | Falhas seguidas que abrem o circuito. |
+| `SME_CIRCUIT_BREAKER_RESET_TIMEOUT` | `30` | Segundos com o circuito aberto. |
+| `SME_OTEL_ENABLED` | `false` | Liga o tracing. |
+| `SME_OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4317` | Collector OTLP. |
+| `SME_OTEL_EXPORTER_OTLP_HEADERS` | vazio | Autenticação do exporter, ex.: `Authorization=Bearer%20token`. |
+| `SME_OTEL_EXPORTER_OTLP_INSECURE` | `true` | Sem TLS só no collector local; `false` fora do local. |
+| `SME_BROKER_URL` | `amqp://usuario:senha@rabbitmq:5672/%2Fdev` | Broker da fila de logs. |
+| `SME_LOG_QUEUE` | vazio | Fila de logs; vazio desliga o envio. |
 
 No `docker-compose-dev.yml`, o host do banco é `banco` e a porta é `5432`.
 O `.env` nunca é commitado.
@@ -151,12 +175,12 @@ usuário que executa a ação, que fica gravado na auditoria:
 | PUT | `/api/v1/calendarios/tipos/{codigo_uuid}` | Aberta (provisório) | Altera um tipo de calendário e responde 200 com o registro alterado |
 | DELETE | `/api/v1/calendarios/tipos/{codigo_uuid}` | Aberta (provisório) | Exclui logicamente um tipo de calendário sem eventos e responde 204 sem corpo |
 | GET | `/api/v1/calendarios/modalidades` | Aberta (provisório) | Lista paginada de modalidades (`pagina_atual`, `tamanho_pagina`) |
-| GET | `/api/v1/calendarios/tipos-feriado` | API Key | Lista paginada dos tipos de feriado ativos, com filtros `nome`, `abrangencia` e `tipo` |
-| POST | `/api/v1/calendarios/tipos-feriado` | API Key | Cadastra um tipo de feriado e responde 201 com o registro criado |
-| GET | `/api/v1/calendarios/tipos-feriado/{codigo_uuid}` | API Key | Consulta um tipo de feriado, com vínculo e auditoria |
-| PUT | `/api/v1/calendarios/tipos-feriado/{codigo_uuid}` | API Key | Altera um tipo de feriado sem evento vinculado |
-| DELETE | `/api/v1/calendarios/tipos-feriado/{codigo_uuid}` | API Key | Exclui logicamente um tipo de feriado sem evento vinculado e responde 204 |
-| POST | `/api/v1/calendarios/tipos-feriado/exclusao-lote` | API Key | Exclui logicamente vários tipos de feriado (`codigos_uuid`), tudo ou nada |
+| GET | `/api/v1/calendarios/tipos-feriado` | Aberta (provisório) | Lista paginada dos tipos de feriado ativos, com filtros `nome`, `abrangencia` e `tipo` |
+| POST | `/api/v1/calendarios/tipos-feriado` | Aberta (provisório) | Cadastra um tipo de feriado e responde 201 com o registro criado |
+| GET | `/api/v1/calendarios/tipos-feriado/{codigo_uuid}` | Aberta (provisório) | Consulta um tipo de feriado, com vínculo e auditoria |
+| PUT | `/api/v1/calendarios/tipos-feriado/{codigo_uuid}` | Aberta (provisório) | Altera um tipo de feriado sem evento vinculado |
+| DELETE | `/api/v1/calendarios/tipos-feriado/{codigo_uuid}` | Aberta (provisório) | Exclui logicamente um tipo de feriado sem evento vinculado e responde 204 |
+| DELETE | `/api/v1/calendarios/tipos-feriado/excluir` | Aberta (provisório) | Exclui logicamente vários tipos de feriado pelos `codigos_uuid` enviados no corpo, tudo ou nada, e responde 204 |
 | GET | `/api/v1/health/` | Pública | Retorna `{"status": "ok"}` para liveness e readiness |
 | GET | `/api/v1/eventos/` | API Key | Lista eventos de um calendário, com filtros e paginação |
 | POST | `/api/v1/eventos/` | API Key + usuário | Cadastra um evento, com repetição e cópia para outros calendários |

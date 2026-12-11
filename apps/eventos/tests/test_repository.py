@@ -1,14 +1,21 @@
 """Testes do repository do app eventos."""
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
+from typing import cast
 from uuid import UUID, uuid4
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import connection
 from django.test import SimpleTestCase, TestCase
 
+from apps.abrangencia.constants import TipoNivelAcesso
+from apps.abrangencia.dominio.abrangencia_vigente import (
+    ABRANGENCIA_SME,
+    AbrangenciaVigente,
+)
 from apps.calendario.models import (
     Dre,
+    FeriadoCalendario,
     Modalidade,
     PeriodoEscolar,
     PeriodoFechamento,
@@ -22,12 +29,14 @@ from apps.core.constants import (
     EventoLetivo,
     LocalOcorrencia,
     TipoData,
+    TipoFeriado,
 )
-from apps.core.repository import RepositorioBase
+from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento, EventoFechamento, EventoTipo
 from apps.eventos.repository import (
     CAMPOS_PUBLICOS_TIPO_EVENTO,
     RepositorioEvento,
+    RepositorioEventoFechamento,
     RepositorioTipoEvento,
 )
 
@@ -104,8 +113,12 @@ class RepositorioEventoBase(TestCase):
         self.repositorio = RepositorioEvento()
 
     def _evento(
-        self, nome: str, inicio: str, fim: str | None = None, **campos
-    ):
+        self,
+        nome: str,
+        inicio: str,
+        fim: str | None = None,
+        **campos: object,
+    ) -> Evento:
         """Cria um evento no calendário de teste."""
         valores = {
             "nome": nome,
@@ -119,14 +132,21 @@ class RepositorioEventoBase(TestCase):
         valores.update(campos)
         return Evento.objects.create(**valores)
 
-    def _listar(self, pagina: int = 0, tamanho: int = 50, **filtro):
+    def _listar(
+        self, pagina: int = 0, tamanho: int = 50, **filtro: object
+    ) -> RespostaPaginada:
         """Lista os eventos do calendário de teste com o filtro dado."""
         filtro.setdefault("tipo_calendario_id", self.calendario.id)
         return self.repositorio.listar_filtrado(filtro, pagina, tamanho)
 
-    def _nomes(self, **filtro) -> list[str]:
+    def _nomes(
+        self, pagina: int = 0, tamanho: int = 50, **filtro: object
+    ) -> list[str]:
         """Devolve só os nomes dos eventos listados."""
-        return [item["nome"] for item in self._listar(**filtro)["itens"]]
+        return [
+            cast(str, item["nome"])
+            for item in self._listar(pagina, tamanho, **filtro)["itens"]
+        ]
 
 
 class ListarFiltradoTest(RepositorioEventoBase):
@@ -144,44 +164,108 @@ class ListarFiltradoTest(RepositorioEventoBase):
 
         self.assertEqual(self._nomes(), ["Dentro"])
 
-    def test_ordena_por_data_e_id(self) -> None:
-        """Ordena por data de início e desempata pelo identificador."""
-        tarde = self._evento("Tarde", "2026-05-01")
-        cedo = self._evento("Cedo", "2026-03-01")
-        empate = self._evento("Empate", "2026-05-01")
+    def test_ordena_do_mais_recente_criado_ou_alterado(self) -> None:
+        """Começa pelo evento criado ou alterado mais recentemente."""
+        antigo = self._evento("Antigo", "2026-03-01")
+        novo = self._evento("Novo", "2026-03-02")
+        alterado = self._evento("Alterado", "2026-03-03")
+        base = datetime(2026, 1, 5, 8, 0, tzinfo=UTC)
+        Evento.objects.filter(pk=antigo.pk).update(criado_em=base)
+        Evento.objects.filter(pk=novo.pk).update(
+            criado_em=base + timedelta(days=1)
+        )
+        Evento.objects.filter(pk=alterado.pk).update(
+            criado_em=base, alterado_em=base + timedelta(days=2)
+        )
 
         ids = [item["id"] for item in self._listar()["itens"]]
 
-        self.assertEqual(ids, [cedo.id, tarde.id, empate.id])
+        self.assertEqual(ids, [alterado.id, novo.id, antigo.id])
 
-    def test_sem_dre_nao_recorta_abrangencia(self) -> None:
+    def test_empate_comeca_pelo_ultimo_gravado(self) -> None:
+        """Com a mesma data de criação, o último gravado vem primeiro."""
+        primeiro = self._evento("Primeiro", "2026-03-01")
+        segundo = self._evento("Segundo", "2026-03-01")
+
+        ids = [item["id"] for item in self._listar()["itens"]]
+
+        self.assertEqual(ids, [segundo.id, primeiro.id])
+
+    def test_sem_dre_nao_recorta_por_dre(self) -> None:
         """Sem DRE no filtro, todos os eventos entram."""
         self._evento("Rede", "2026-03-01")
         self._evento("DRE", "2026-03-02", dre_id=DRE_A)
         self._evento("UE", "2026-03-03", dre_id=DRE_B, ue_id=UE_B)
 
-        self.assertEqual(self._nomes(), ["Rede", "DRE", "UE"])
+        self.assertCountEqual(self._nomes(), ["Rede", "DRE", "UE"])
 
-    def test_dre_traz_a_dre_e_a_rede(self) -> None:
-        """Com DRE, entram os eventos dela e os de toda a rede."""
+    def test_dre_traz_so_os_eventos_da_dre(self) -> None:
+        """Com DRE, entram os eventos dela e das suas UEs, sem os da rede."""
         self._evento("Rede", "2026-03-01")
         self._evento("DRE A", "2026-03-02", dre_id=DRE_A)
         self._evento("UE da A", "2026-03-03", dre_id=DRE_A, ue_id=UE_A)
         self._evento("DRE B", "2026-03-04", dre_id=DRE_B)
 
-        self.assertEqual(
-            self._nomes(dre_id=DRE_A), ["Rede", "DRE A", "UE da A"]
-        )
+        self.assertCountEqual(self._nomes(dre_id=DRE_A), ["DRE A", "UE da A"])
 
-    def test_dre_e_ue_traz_a_ue_e_a_rede(self) -> None:
-        """Com DRE e UE, entram os eventos da UE e os de toda a rede."""
+    def test_dre_e_ue_traz_so_os_eventos_da_ue(self) -> None:
+        """Com DRE e UE, entram só os eventos da UE."""
         self._evento("Rede", "2026-03-01")
         self._evento("DRE A", "2026-03-02", dre_id=DRE_A)
         self._evento("UE A", "2026-03-03", dre_id=DRE_A, ue_id=UE_A)
         self._evento("UE B", "2026-03-04", dre_id=DRE_A, ue_id=UE_B)
 
-        self.assertEqual(
-            self._nomes(dre_id=DRE_A, ue_id=UE_A), ["Rede", "UE A"]
+        self.assertEqual(self._nomes(dre_id=DRE_A, ue_id=UE_A), ["UE A"])
+
+    def test_ue_de_outra_dre_nao_entra(self) -> None:
+        """A UE só é considerada junto com a DRE dela."""
+        self._evento("UE A na DRE A", "2026-03-01", dre_id=DRE_A, ue_id=UE_A)
+
+        self.assertEqual(self._nomes(dre_id=DRE_B, ue_id=UE_A), [])
+
+    def test_ue_sem_dre_e_ignorada(self) -> None:
+        """Sem DRE, o filtro de UE não recorta a lista."""
+        self._evento("Rede", "2026-03-01")
+        self._evento("UE A", "2026-03-02", dre_id=DRE_A, ue_id=UE_A)
+
+        self.assertCountEqual(self._nomes(ue_id=UE_A), ["Rede", "UE A"])
+
+    def test_abrangencia_de_dre_ve_a_rede_e_as_suas_dres(self) -> None:
+        """O usuário de DRE vê a rede e os eventos das DREs dele."""
+        self._evento("Rede", "2026-03-01")
+        self._evento("DRE A", "2026-03-02", dre_id=DRE_A)
+        self._evento("UE da A", "2026-03-03", dre_id=DRE_A, ue_id=UE_A)
+        self._evento("DRE B", "2026-03-04", dre_id=DRE_B)
+        abrangencia = AbrangenciaVigente(
+            TipoNivelAcesso.DRE, frozenset({DRE_A}), frozenset()
+        )
+
+        self.assertCountEqual(
+            self._nomes(abrangencia=abrangencia),
+            ["Rede", "DRE A", "UE da A"],
+        )
+
+    def test_abrangencia_de_ue_ve_a_rede_e_as_suas_ues(self) -> None:
+        """O usuário de UE vê a rede e os eventos das UEs dele."""
+        self._evento("Rede", "2026-03-01")
+        self._evento("DRE A", "2026-03-02", dre_id=DRE_A)
+        self._evento("UE A", "2026-03-03", dre_id=DRE_A, ue_id=UE_A)
+        self._evento("UE B", "2026-03-04", dre_id=DRE_A, ue_id=UE_B)
+        abrangencia = AbrangenciaVigente(
+            TipoNivelAcesso.UE, frozenset(), frozenset({(DRE_A, UE_A)})
+        )
+
+        self.assertCountEqual(
+            self._nomes(abrangencia=abrangencia), ["Rede", "UE A"]
+        )
+
+    def test_abrangencia_sme_ve_tudo(self) -> None:
+        """O nível SME não recorta a lista."""
+        self._evento("Rede", "2026-03-01")
+        self._evento("DRE B", "2026-03-02", dre_id=DRE_B)
+
+        self.assertCountEqual(
+            self._nomes(abrangencia=ABRANGENCIA_SME), ["Rede", "DRE B"]
         )
 
     def test_so_eventos_de_toda_a_rede(self) -> None:
@@ -219,7 +303,7 @@ class ListarFiltradoTest(RepositorioEventoBase):
             data_inicio=date(2026, 3, 10), data_fim=date(2026, 3, 20)
         )
 
-        self.assertEqual(
+        self.assertCountEqual(
             nomes, ["Atravessa o inicio", "Dentro", "Atravessa o fim"]
         )
 
@@ -250,7 +334,7 @@ class ListarFiltradoTest(RepositorioEventoBase):
 
         self.assertEqual(
             [item["nome"] for item in pagina["itens"]],
-            ["Evento 3", "Evento 4"],
+            ["Evento 3", "Evento 2"],
         )
         self.assertEqual(pagina["total_itens"], 5)
         self.assertEqual(pagina["pagina_atual"], 1)
@@ -288,6 +372,10 @@ class ListarFiltradoTest(RepositorioEventoBase):
             {"id": self.tipo.id, "descricao": "Tipo A"},
         )
         self.assertNotIn("tipo_evento__descricao", item)
+        self.assertNotIn("tipo_calendario__codigo_uuid", item)
+        self.assertEqual(
+            item["tipo_calendario_uuid"], self.calendario.codigo_uuid
+        )
         self.assertEqual(item["descricao_dre_ue"], "UE FICTICIA")
         self.assertEqual(item["status"], 1)
 
@@ -300,8 +388,8 @@ class ListarFiltradoTest(RepositorioEventoBase):
         itens = self._listar()["itens"]
 
         self.assertEqual(
-            [item["descricao_dre_ue"] for item in itens],
-            ["DRE FICTICIA", None],
+            {item["nome"]: item["descricao_dre_ue"] for item in itens},
+            {"Da DRE": "DRE FICTICIA", "Da rede": None},
         )
 
     def test_nao_faz_consulta_por_item(self) -> None:
@@ -380,6 +468,7 @@ class ObterDetalheTest(RepositorioEventoBase):
             vinculo = PeriodoFechamentoBimestre.objects.create(
                 periodo_fechamento=fechamento,
                 periodo_escolar=periodo,
+                inicio_fechamento="2026-02-20T00:00:00Z",
                 final_fechamento="2026-03-01T00:00:00Z",
             )
             EventoFechamento.objects.create(
@@ -390,10 +479,30 @@ class ObterDetalheTest(RepositorioEventoBase):
 
         self.assertEqual(detalhe["nome"], "Fechamento")
         self.assertEqual(detalhe["bimestre"], [1, 2])
+        self.assertIs(detalhe["originado_por_fechamento"], True)
 
-    def test_ignora_vinculos_excluidos_ou_sem_periodo(self) -> None:
-        """Vínculo excluído ou sem período escolar não conta."""
+    def test_traz_os_codigos_uuid_do_calendario_e_do_feriado(self) -> None:
+        """O detalhe informa os códigos públicos do calendário e do feriado."""
+        feriado = _feriado(TipoFeriado.MOVEL)
+        com_feriado = self._evento(
+            "Com feriado", "2026-03-01", feriado=feriado
+        )
+        sem_feriado = self._evento("Sem feriado", "2026-03-02")
+
+        detalhe = self.repositorio.obter_detalhe(com_feriado.codigo_uuid)
+        simples = self.repositorio.obter_detalhe(sem_feriado.codigo_uuid)
+
+        self.assertEqual(
+            detalhe["tipo_calendario_uuid"], self.calendario.codigo_uuid
+        )
+        self.assertEqual(detalhe["feriado_uuid"], feriado.codigo_uuid)
+        self.assertEqual(detalhe["feriado_id"], feriado.id)
+        self.assertIsNone(simples["feriado_uuid"])
+
+    def test_ignora_vinculo_excluido(self) -> None:
+        """Vínculo excluído não conta."""
         evento = self._evento("Fechamento", "2026-03-01")
+        fechamento = PeriodoFechamento.objects.create(aplicacao=1)
         periodo = PeriodoEscolar.objects.create(
             tipo_calendario=self.calendario,
             bimestre=3,
@@ -401,29 +510,26 @@ class ObterDetalheTest(RepositorioEventoBase):
             periodo_fim="2026-03-01T00:00:00Z",
         )
         vinculo = PeriodoFechamentoBimestre.objects.create(
-            periodo_escolar=periodo, final_fechamento="2026-03-01T00:00:00Z"
-        )
-        sem_periodo = PeriodoFechamentoBimestre.objects.create(
-            final_fechamento="2026-03-01T00:00:00Z"
+            periodo_fechamento=fechamento,
+            periodo_escolar=periodo,
+            inicio_fechamento="2026-02-20T00:00:00Z",
+            final_fechamento="2026-03-01T00:00:00Z",
         )
         EventoFechamento.objects.create(
             id=1, evento=evento, fechamento=vinculo, excluido=True
         )
-        EventoFechamento.objects.create(
-            id=2, evento=evento, fechamento=sem_periodo
-        )
 
-        self.assertEqual(
-            self.repositorio.obter_detalhe(evento.codigo_uuid)["bimestre"], []
-        )
+        detalhe = self.repositorio.obter_detalhe(evento.codigo_uuid)
+        self.assertEqual(detalhe["bimestre"], [])
+        self.assertIs(detalhe["originado_por_fechamento"], False)
 
     def test_evento_sem_vinculo_tem_lista_vazia(self) -> None:
         """Evento sem fechamento devolve bimestres vazios."""
         evento = self._evento("Simples", "2026-03-01")
 
-        self.assertEqual(
-            self.repositorio.obter_detalhe(evento.codigo_uuid)["bimestre"], []
-        )
+        detalhe = self.repositorio.obter_detalhe(evento.codigo_uuid)
+        self.assertEqual(detalhe["bimestre"], [])
+        self.assertIs(detalhe["originado_por_fechamento"], False)
 
     def test_evento_inexistente_ou_excluido(self) -> None:
         """Levanta erro quando o evento não existe ou foi excluído."""
@@ -438,6 +544,101 @@ class ObterDetalheTest(RepositorioEventoBase):
                 self.assertRaises(ObjectDoesNotExist),
             ):
                 self.repositorio.obter_detalhe(codigo)
+
+
+class EventoFechamentoRepositoryTest(RepositorioEventoBase):
+    """Confere a reativação do vínculo que identifica a origem do evento."""
+
+    def test_reativa_e_aponta_para_o_evento_atual(self) -> None:
+        """Reutiliza o vínculo excluído e registra quem fez a alteração."""
+        antigo = self._evento("Antigo", "2026-03-01")
+        atual = self._evento("Atual", "2026-03-02")
+        fechamento = PeriodoFechamento.objects.create(aplicacao=1)
+        periodo = PeriodoEscolar.objects.create(
+            tipo_calendario=self.calendario,
+            bimestre=1,
+            periodo_inicio="2026-01-01T00:00:00Z",
+            periodo_fim="2026-03-01T00:00:00Z",
+        )
+        bimestre = PeriodoFechamentoBimestre.objects.create(
+            periodo_fechamento=fechamento,
+            periodo_escolar=periodo,
+            inicio_fechamento="2026-02-20T00:00:00Z",
+            final_fechamento="2026-03-01T00:00:00Z",
+        )
+        vinculo = EventoFechamento.objects.create(
+            evento=antigo,
+            fechamento=bimestre,
+            excluido=True,
+        )
+        usuario = UsuarioAuditoria("Maria", "1234567")
+
+        resultado = RepositorioEventoFechamento().garantir_vinculo(
+            atual.id,
+            bimestre.id,
+            usuario,
+        )
+
+        vinculo.refresh_from_db()
+        self.assertEqual(resultado["id"], vinculo.id)
+        self.assertEqual(vinculo.evento_id, atual.id)
+        self.assertFalse(vinculo.excluido)
+        self.assertEqual(vinculo.alterado_por, "Maria")
+        self.assertEqual(vinculo.alterado_rf, "1234567")
+        self.assertIsNotNone(vinculo.alterado_em)
+
+
+def _feriado(tipo: TipoFeriado, **campos: object) -> FeriadoCalendario:
+    """Cria um feriado fictício."""
+    valores: dict[str, object] = {
+        "nome": "Feriado fictício",
+        "abrangencia": 1,
+        "data_feriado": date(2026, 4, 21),
+        "tipo": tipo,
+    }
+    valores.update(campos)
+    return FeriadoCalendario.objects.create(**valores)
+
+
+class ChavesInternasTest(RepositorioEventoBase):
+    """Confere a conversão dos códigos UUID em chaves internas."""
+
+    def test_id_do_calendario(self) -> None:
+        """Encontra o calendário ativo pelo código UUID."""
+        self.assertEqual(
+            self.repositorio.id_do_calendario(self.calendario.codigo_uuid),
+            self.calendario.id,
+        )
+
+    def test_calendario_inexistente_ou_excluido(self) -> None:
+        """Calendário inexistente ou excluído levanta erro."""
+        excluido = TipoCalendario.objects.create(
+            ano_letivo=2026, nome="Excluído", excluido=True
+        )
+        for codigo in (uuid4(), excluido.codigo_uuid):
+            with (
+                self.subTest(codigo=codigo),
+                self.assertRaises(ObjectDoesNotExist),
+            ):
+                self.repositorio.id_do_calendario(codigo)
+
+    def test_id_do_feriado(self) -> None:
+        """Encontra o feriado ativo pelo código UUID."""
+        feriado = _feriado(TipoFeriado.FIXO)
+
+        self.assertEqual(
+            self.repositorio.id_do_feriado(feriado.codigo_uuid), feriado.id
+        )
+
+    def test_feriado_inexistente_ou_excluido(self) -> None:
+        """Feriado inexistente ou excluído levanta erro."""
+        excluido = _feriado(TipoFeriado.FIXO, excluido=True)
+        for codigo in (uuid4(), excluido.codigo_uuid):
+            with (
+                self.subTest(codigo=codigo),
+                self.assertRaises(ObjectDoesNotExist),
+            ):
+                self.repositorio.id_do_feriado(codigo)
 
 
 def _dados_tipo(**extras: object) -> dict[str, object]:
@@ -556,10 +757,10 @@ class TestListarComFiltros(RepositorioTestCase):
 
         self.assertEqual(pagina_0["total_itens"], 5)
         self.assertEqual(
-            [i["descricao"] for i in pagina_0["itens"]], ["Tipo 0", "Tipo 1"]
+            [i["descricao"] for i in pagina_0["itens"]], ["Tipo 4", "Tipo 3"]
         )
         self.assertEqual(
-            [i["descricao"] for i in pagina_2["itens"]], ["Tipo 4"]
+            [i["descricao"] for i in pagina_2["itens"]], ["Tipo 0"]
         )
         self.assertEqual(pagina_2["pagina_atual"], 2)
 
@@ -631,12 +832,12 @@ class TestObterPorUuid(RepositorioTestCase):
             self.repositorio.obter_por_uuid(tipo.codigo_uuid)
 
 
-class TestInserirDevolvePorUuid(RepositorioTestCase):
+class TestInserir(RepositorioTestCase):
     """Valida a inserção com retorno enriquecido."""
 
     def test_insere_com_auditoria_do_usuario(self) -> None:
         """Grava os dados e a autoria da criação."""
-        item = self.repositorio.inserir_devolve_por_uuid(
+        item = self.repositorio.inserir(
             _dados_tipo(descricao="Novo"), self.usuario
         )
 
@@ -648,7 +849,7 @@ class TestInserirDevolvePorUuid(RepositorioTestCase):
 
     def test_usa_sistema_como_usuario_padrao(self) -> None:
         """Atribui a autoria ao sistema quando não há usuário."""
-        item = self.repositorio.inserir_devolve_por_uuid(_dados_tipo())
+        item = self.repositorio.inserir(_dados_tipo())
 
         self.assertEqual(item["criado_por"], SISTEMA.nome)
         self.assertEqual(item["criado_rf"], SISTEMA.rf)

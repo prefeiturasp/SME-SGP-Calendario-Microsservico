@@ -7,7 +7,12 @@ from django.db import models
 from django.db.models.functions import Now
 from django.test import SimpleTestCase
 
-from apps.calendario.models import Modalidade, TipoCalendario
+from apps.calendario.models import (
+    Modalidade,
+    PeriodoFechamento,
+    TipoCalendario,
+)
+from apps.core.campos import ListaInteiros
 from apps.core.models import ModeloBase
 
 
@@ -24,6 +29,10 @@ class TestModalidade(SimpleTestCase):
         identificador = Modalidade._meta.get_field("id")
         descricao = Modalidade._meta.get_field("descricao")
         codigo_uuid = Modalidade._meta.get_field("codigo_uuid")
+        modalidades_pedagogicas = Modalidade._meta.get_field(
+            "modalidades_pedagogicas"
+        )
+        exigir_semestre = Modalidade._meta.get_field("exigir_semestre")
 
         self.assertIsInstance(identificador, models.BigAutoField)
         self.assertTrue(identificador.primary_key)
@@ -35,6 +44,17 @@ class TestModalidade(SimpleTestCase):
         self.assertTrue(codigo_uuid.null)
         self.assertTrue(codigo_uuid.unique)
         self.assertIsInstance(codigo_uuid.db_default, RandomUUID)
+        self.assertIsInstance(modalidades_pedagogicas, ListaInteiros)
+        self.assertIsInstance(
+            modalidades_pedagogicas.base_field,
+            models.IntegerField,
+        )
+        self.assertTrue(modalidades_pedagogicas.null)
+        self.assertTrue(modalidades_pedagogicas.blank)
+        self.assertEqual(modalidades_pedagogicas.default(), [])
+        self.assertIsInstance(exigir_semestre, models.BooleanField)
+        self.assertTrue(exigir_semestre.null)
+        self.assertIs(exigir_semestre.default, False)
 
 
 class TestTipoCalendario(SimpleTestCase):
@@ -45,7 +65,7 @@ class TestTipoCalendario(SimpleTestCase):
         self.assertTrue(issubclass(TipoCalendario, ModeloBase))
 
     def test_mapeia_tabela_gerenciada(self) -> None:
-        """Mapeia a tabela do schema calendario."""
+        """Mapeia a tabela gerenciada de tipo de calendário."""
         self.assertEqual(TipoCalendario._meta.db_table, "tipo_calendario")
         self.assertTrue(TipoCalendario._meta.managed)
 
@@ -159,3 +179,21 @@ class TestTipoCalendario(SimpleTestCase):
         self.assertTrue(campo.unique)
         self.assertTrue(callable(campo.default))
         self.assertIsInstance(campo.db_default, RandomUUID)
+
+
+class TestPeriodoFechamento(SimpleTestCase):
+    """Valida o mapeamento do período de fechamento."""
+
+    def test_aplicacao_restringe_valores_ao_enum_legado(self) -> None:
+        """Expõe os códigos e descrições definidos pelo SGP legado."""
+        campo = PeriodoFechamento._meta.get_field("aplicacao")
+
+        self.assertIsInstance(campo, models.IntegerField)
+        self.assertEqual(
+            campo.choices,
+            [
+                (1, "SGP"),
+                (2, "Sondagem Aplicação"),
+                (3, "Sondagem Digitação"),
+            ],
+        )

@@ -9,7 +9,10 @@ from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
+from apps.abrangencia.constants import TipoNivelAcesso
+from apps.abrangencia.dominio.abrangencia_vigente import ABRANGENCIA_SME
 from apps.core.excecoes import ErroDominio
+from apps.core.tests.usuarios import USUARIO_TESTE, autenticar_usuario
 from apps.eventos.constants import (
     MENSAGEM_EVENTO_ALTERADO,
     MENSAGEM_EVENTO_CADASTRADO,
@@ -47,20 +50,22 @@ class ViewsEventoBase(SimpleTestCase):
     """Prepara o cliente autenticado e o serviço substituído."""
 
     def setUp(self) -> None:
-        """Cria o cliente com API Key e substitui o serviço."""
+        """Autentica o cliente e substitui o serviço."""
         self.cliente = APIClient()
-        self.cliente.credentials(HTTP_X_API_KEY="chave-de-teste")
+        autenticar_usuario(self.cliente)
         patcher = patch(SERVICO)
         self.addCleanup(patcher.stop)
         self.servico: MagicMock = patcher.start().return_value
+        self.servico.eh_feriado.return_value = False
 
 
 class AutenticacaoTest(ViewsEventoBase):
-    """Confere a exigência de API Key."""
+    """Confere a exigência de Bearer."""
 
-    def test_sem_api_key_responde_401(self) -> None:
+    def test_api_key_sozinha_recebe_401(self) -> None:
         """Nenhuma rota de eventos é pública."""
         cliente = APIClient()
+        cliente.credentials(HTTP_X_API_KEY="chave-de-teste")
 
         self.assertEqual(
             cliente.get(reverse("eventos-lista")).status_code, 401
@@ -87,7 +92,7 @@ class ListarTest(ViewsEventoBase):
 
         resposta = self.cliente.get(
             reverse("eventos-lista"),
-            {"tipo_calendario_id": 1, "data_inicio": "2026-03-01"},
+            {"tipo_calendario_id": "1", "data_inicio": "2026-03-01"},
         )
 
         self.assertEqual(resposta.status_code, 200)
@@ -97,6 +102,31 @@ class ListarTest(ViewsEventoBase):
         self.assertEqual(filtro["tipo_calendario_id"], 1)
         self.assertEqual(filtro["data_inicio"], date(2026, 3, 1))
 
+    def test_lista_pelo_codigo_do_calendario_com_a_abrangencia(self) -> None:
+        """Aceita o calendário por UUID e repassa a abrangência do usuário."""
+        autenticar_usuario(
+            self.cliente,
+            nivel_acesso=TipoNivelAcesso.DRE,
+            dres=("100000",),
+        )
+        self.servico.listar.return_value = {
+            "itens": [],
+            "tamanho_pagina": 10,
+            "total_itens": 0,
+            "pagina_atual": 1,
+        }
+        codigo = "00000000-0000-4000-8000-000000000011"
+
+        resposta = self.cliente.get(
+            reverse("eventos-lista"), {"tipo_calendario_uuid": codigo}
+        )
+
+        self.assertEqual(resposta.status_code, 200)
+        filtro, abrangencia = self.servico.listar.call_args.args
+        self.assertEqual(filtro["tipo_calendario_uuid"], UUID(codigo))
+        self.assertEqual(abrangencia.nivel, TipoNivelAcesso.DRE)
+        self.assertEqual(abrangencia.dres, frozenset({"100000"}))
+
     def test_filtro_invalido_responde_400(self) -> None:
         """Sem o calendário, o erro vem no formato padrão."""
         resposta = self.cliente.get(reverse("eventos-lista"))
@@ -104,7 +134,7 @@ class ListarTest(ViewsEventoBase):
         self.assertEqual(resposta.status_code, 400)
         corpo = resposta.json()
         self.assertEqual(corpo["codigo"], "VALIDACAO")
-        self.assertEqual(corpo["erros"][0]["campo"], "tipo_calendario_id")
+        self.assertEqual(corpo["erros"][0]["campo"], "tipo_calendario_uuid")
         self.servico.listar.assert_not_called()
 
     def test_pagina_zero_responde_400(self) -> None:
@@ -140,6 +170,26 @@ class CriarTest(ViewsEventoBase):
         dados = self.servico.criar.call_args.args[0]
         self.assertEqual(dados["data_inicio"], date(2026, 3, 10))
 
+    def test_evento_comum_nao_acessa_autorizacao_especifica_de_feriado(
+        self,
+    ) -> None:
+        """O cadastro comum conserva o caminho de abrangência existente."""
+        self.servico.criar.return_value = [
+            {"mensagem": MENSAGEM_EVENTO_CADASTRADO, "sucesso": True}
+        ]
+        with patch(
+            "apps.eventos.api.views.abrangencia_para_inclusao_feriado"
+        ) as confirmar_feriado:
+            resposta = self.cliente.post(
+                reverse("eventos-lista"), CORPO, format="json"
+            )
+        self.assertEqual(resposta.status_code, 200)
+        confirmar_feriado.assert_not_called()
+        self.assertEqual(
+            self.servico.criar.call_args.kwargs["abrangencia"],
+            ABRANGENCIA_SME,
+        )
+
     def test_corpo_invalido_responde_400(self) -> None:
         """Corpo incompleto lista os campos com erro."""
         resposta = self.cliente.post(
@@ -150,7 +200,7 @@ class CriarTest(ViewsEventoBase):
         campos = {erro["campo"] for erro in resposta.json()["erros"]}
         self.assertEqual(
             campos,
-            {"tipo_calendario_id", "tipo_evento_id", "nome", "data_inicio"},
+            {"tipo_evento_id", "nome", "data_inicio"},
         )
 
     def test_violacao_de_regra_responde_400_com_detalhes(self) -> None:
@@ -288,10 +338,15 @@ class DetalheTest(ViewsEventoBase):
             "data_fim": date(2026, 3, 10),
             "letivo": 2,
             "pode_alterar": True,
+            "pode_excluir": True,
             "pode_alterar_excluir_por_perfil_abrangencia": True,
             "recorrencia_eventos": None,
             "feriado_id": None,
+            "feriado_uuid": None,
             "tipo_calendario_id": 1,
+            "tipo_calendario_uuid": UUID(
+                "00000000-0000-4000-8000-000000000011"
+            ),
             "tipo_evento_id": 2,
             "dre_id": None,
             "ue_id": None,
@@ -317,7 +372,9 @@ class DetalheTest(ViewsEventoBase):
         self.assertEqual(corpo["letivo"], 2)
         self.assertIs(corpo["pode_alterar"], True)
         self.assertIsNone(corpo["recorrencia_eventos"])
-        self.servico.obter.assert_called_once_with(UUID(_CODIGO_EVENTO))
+        self.servico.obter.assert_called_once_with(
+            UUID(_CODIGO_EVENTO), ABRANGENCIA_SME
+        )
 
     def test_consulta_inexistente_responde_404(self) -> None:
         """Evento que não existe responde 404 no formato padrão."""
@@ -472,6 +529,7 @@ class TestTiposDeEventoViewListar(SimpleTestCase):
     def setUp(self) -> None:
         """Prepara um cliente sem credenciais."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     @patch(_SERVICO)
     def test_lista_com_paginacao_padrao(self, servico: MagicMock) -> None:
@@ -570,6 +628,7 @@ class TestTiposDeEventoViewCadastrar(SimpleTestCase):
     def setUp(self) -> None:
         """Prepara um cliente sem credenciais."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     @patch(_SERVICO)
     def test_cadastra_tipo(self, servico: MagicMock) -> None:
@@ -581,7 +640,8 @@ class TestTiposDeEventoViewCadastrar(SimpleTestCase):
         self.assertEqual(resposta.status_code, 201)
         self.assertEqual(resposta.json()["codigo_uuid"], _CODIGO_TIPO)
         servico.return_value.inserir.assert_called_once_with(
-            dados=_DADOS_ESPERADOS
+            dados=_DADOS_ESPERADOS,
+            usuario=USUARIO_TESTE.auditoria,
         )
 
     @patch(_SERVICO)
@@ -675,6 +735,7 @@ class TestTipoEventoDetalheView(SimpleTestCase):
     def setUp(self) -> None:
         """Prepara um cliente sem credenciais."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     @patch(_SERVICO)
     def test_obtem_tipo(self, servico: MagicMock) -> None:
@@ -732,6 +793,7 @@ class TestTipoEventoDetalheView(SimpleTestCase):
         servico.return_value.atualizar.assert_called_once_with(
             dados={**_DADOS_ESPERADOS, "descricao": "Nova"},
             codigo_uuid=_CODIGO_TIPO,
+            usuario=USUARIO_TESTE.auditoria,
         )
 
     @patch(_SERVICO)
@@ -779,6 +841,7 @@ class TestTiposDeEventoExcluirView(SimpleTestCase):
     def setUp(self) -> None:
         """Prepara um cliente sem credenciais."""
         self.client = APIClient()
+        autenticar_usuario(self.client)
 
     @patch(_SERVICO)
     def test_exclui_tipos(self, servico: MagicMock) -> None:
@@ -790,7 +853,8 @@ class TestTiposDeEventoExcluirView(SimpleTestCase):
         self.assertEqual(resposta.status_code, 204)
         self.assertEqual(resposta.content, b"")
         servico.return_value.excluir_por_codigos_uuid.assert_called_once_with(
-            codigos_uuid=[UUID(_CODIGO_TIPO)]
+            codigos_uuid=[UUID(_CODIGO_TIPO)],
+            usuario=USUARIO_TESTE.auditoria,
         )
 
     @patch(_SERVICO)

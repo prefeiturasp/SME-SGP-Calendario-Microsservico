@@ -4,7 +4,8 @@ from django.contrib.postgres.functions import RandomUUID
 from django.db import models
 from django.db.models.functions import Now
 
-from apps.core.campos import DataSemHora, InteiroEmTexto
+from apps.calendario.constants import APLICACOES_CHOICES
+from apps.core.campos import DataSemHora, InteiroEmTexto, ListaInteiros
 from apps.core.models import ModeloBase
 
 
@@ -21,6 +22,17 @@ class Modalidade(models.Model):
         db_default=RandomUUID(),
         null=True,
         unique=True,
+    )
+    modalidades_pedagogicas = ListaInteiros(
+        default=list,
+        db_default=[],
+        blank=True,
+        null=True,
+    )
+    exigir_semestre = models.BooleanField(
+        default=False,
+        db_default=False,
+        null=True,
     )
 
     class Meta:
@@ -68,24 +80,24 @@ class PeriodoEscolar(models.Model):
     criado_em = models.DateTimeField(db_default=Now())
     criado_por = models.CharField(
         max_length=200,
-        null=True,   # NOSONAR
-        blank=True
+        null=True,  # NOSONAR
+        blank=True,
     )
     criado_rf = models.CharField(
         max_length=100,
-        null=True,   # NOSONAR
-        blank=True
+        null=True,  # NOSONAR
+        blank=True,
     )
     alterado_em = models.DateTimeField(null=True)
     alterado_por = models.CharField(
         max_length=200,
-        null=True,   # NOSONAR
-        blank=True
+        null=True,  # NOSONAR
+        blank=True,
     )
     alterado_rf = models.CharField(
         max_length=100,
-        null=True,   # NOSONAR
-        blank=True
+        null=True,  # NOSONAR
+        blank=True,
     )
     codigo_uuid = models.UUIDField(null=True, unique=True)
 
@@ -95,36 +107,18 @@ class PeriodoEscolar(models.Model):
         db_table = "periodo_escolar"
 
 
-class PeriodoFechamento(models.Model):
+class PeriodoFechamento(ModeloBase):
     """Representa um período de fechamento do calendário."""
 
     id = models.BigAutoField(primary_key=True)
     ue_id = models.BigIntegerField(null=True)
     dre_id = models.BigIntegerField(null=True)
     migrado = models.BooleanField(default=False, db_default=False)
-    criado_em = models.DateTimeField(db_default=Now())
-    criado_por = models.CharField(
-        max_length=200,
-        null=True,   # NOSONAR
-        blank=True
+    aplicacao = models.IntegerField(
+        choices=APLICACOES_CHOICES,
+        blank=True,
+        null=True,
     )
-    alterado_em = models.DateTimeField(null=True)
-    alterado_por = models.CharField(
-        max_length=200,
-        null=True,   # NOSONAR
-        blank=True
-    )
-    criado_rf = models.CharField(
-        max_length=100,
-        null=True,   # NOSONAR
-        blank=True
-    )
-    alterado_rf = models.CharField(
-        max_length=100, null=True,   # NOSONAR
-        blank=True
-    )
-    aplicacao = models.IntegerField()
-    codigo_uuid = models.UUIDField(null=True, unique=True)
 
     class Meta:
         """Configura o mapeamento da tabela."""
@@ -132,25 +126,22 @@ class PeriodoFechamento(models.Model):
         db_table = "periodo_fechamento"
 
 
-class PeriodoFechamentoBimestre(models.Model):
+class PeriodoFechamentoBimestre(ModeloBase):
     """Representa a relação entre período de fechamento e bimestre."""
 
     id = models.BigAutoField(primary_key=True)
     periodo_fechamento = models.ForeignKey(
         PeriodoFechamento,
         db_column="periodo_fechamento_id",
-        null=True,
         on_delete=models.DO_NOTHING,
     )
     periodo_escolar = models.ForeignKey(
         PeriodoEscolar,
         db_column="periodo_escolar_id",
-        null=True,
         on_delete=models.DO_NOTHING,
     )
-    inicio_fechamento = models.DateTimeField(blank=True, null=True)
+    inicio_fechamento = models.DateTimeField()
     final_fechamento = models.DateTimeField()
-    codigo_uuid = models.UUIDField(null=True, unique=True)
 
     class Meta:
         """Configura o mapeamento da tabela."""
