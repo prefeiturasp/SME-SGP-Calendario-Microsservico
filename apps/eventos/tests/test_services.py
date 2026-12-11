@@ -130,7 +130,6 @@ class ServicoEventoTestCase(TestCase):
         self.aprovacao = self._substituir("exige_aprovacao")
         self.aprovacao.return_value = False
         self.registrar = self._substituir("registrar_mudanca_no_calendario")
-        self.repositorio.feriado_eh_fixo.return_value = False
 
     def _substituir(self, nome: str) -> MagicMock:
         """Substitui um nome importado no serviço até o fim do teste."""
@@ -1207,12 +1206,15 @@ class AbrangenciaTest(ServicoEventoTestCase):
         self.assertIs(filtro["abrangencia"], ABRANGENCIA_DRE_A)
 
 
-class FeriadoFixoTest(ServicoEventoTestCase):
-    """Confere que evento de feriado de data fixa não é alterado."""
+class EventoGeradoPeloSistemaTest(ServicoEventoTestCase):
+    """Confere que evento gerado pelo sistema não é alterado."""
 
-    def setUp(self) -> None:
-        """Faz o repositório devolver um evento de feriado."""
-        super().setUp()
+    def _evento(self, criado_rf: str) -> None:
+        """Faz o repositório devolver um evento de feriado.
+
+        Args:
+            criado_rf: RF de quem criou o evento.
+        """
         evento = {
             "id": 7,
             "tipo_calendario_id": 1,
@@ -1221,13 +1223,14 @@ class FeriadoFixoTest(ServicoEventoTestCase):
             "ue_id": None,
             "letivo": "2",
             "status": StatusEvento.APROVADO,
+            "criado_rf": criado_rf,
         }
         self.repositorio.obter_por_uuid.return_value = evento
         self.repositorio.obter_detalhe.return_value = evento
 
-    def test_feriado_fixo_nao_pode_ser_alterado(self) -> None:
-        """Alterar evento de feriado fixo é recusado."""
-        self.repositorio.feriado_eh_fixo.return_value = True
+    def test_evento_do_sistema_nao_pode_ser_alterado(self) -> None:
+        """Alterar evento criado pelo usuário de sistema é recusado."""
+        self._evento(SISTEMA.rf)
 
         with self.assertRaises(ErroDominio) as ctx:
             self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
@@ -1236,10 +1239,12 @@ class FeriadoFixoTest(ServicoEventoTestCase):
             ctx.exception.codigo, CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO
         )
         self.assertIs(self.servico.obter(CODIGO_EVENTO)["pode_alterar"], False)
-        self.repositorio.feriado_eh_fixo.assert_called_with(3)
+        self.repositorio.atualizar.assert_not_called()
 
-    def test_feriado_movel_pode_ser_alterado(self) -> None:
-        """Evento de feriado móvel segue editável."""
+    def test_evento_de_usuario_pode_ser_alterado(self) -> None:
+        """Evento de feriado cadastrado por um usuário segue editável."""
+        self._evento(USUARIO.rf)
+
         self.servico.alterar(CODIGO_EVENTO, _dados_evento(), USUARIO)
 
         self.repositorio.atualizar.assert_called_once()

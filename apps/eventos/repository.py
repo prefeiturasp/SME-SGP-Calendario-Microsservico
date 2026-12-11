@@ -16,7 +16,7 @@ from django.db.models.functions import Coalesce, Lower, Trim
 from apps.abrangencia.constants import TipoNivelAcesso
 from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
 from apps.calendario.models import Dre, FeriadoCalendario, TipoCalendario, Ue
-from apps.core.constants import CodigoTipoEvento, TipoFeriado
+from apps.core.constants import CodigoTipoEvento
 from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento, EventoFechamento, EventoTipo
 
@@ -280,21 +280,6 @@ class RepositorioEvento(RepositorioBase[Evento]):
                 codigo_uuid=codigo_uuid, excluido=False
             ),
         )
-
-    def feriado_eh_fixo(self, feriado_id: int | None) -> bool:
-        """Indica se o feriado é de data fixa.
-
-        Args:
-            feriado_id: Chave interna do feriado; pode ser nula.
-
-        Returns:
-            ``True`` quando o feriado existe e é de data fixa.
-        """
-        if feriado_id is None:
-            return False
-        return FeriadoCalendario.objects.filter(
-            pk=feriado_id, tipo=TipoFeriado.FIXO
-        ).exists()
 
     def listar_filtrado(
         self,

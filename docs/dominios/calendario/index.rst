@@ -193,8 +193,9 @@ traz uma linha por destino.
 Alteração e exclusão
 ^^^^^^^^^^^^^^^^^^^^
 
-Um evento aguardando aprovação, de tipo somente leitura ou de um feriado
-de data fixa não pode ser alterado. A exclusão é lógica e em lote; se
+Um evento aguardando aprovação, de tipo somente leitura ou gerado pelo
+sistema (criado em nome do usuário ``Sistema``, como os feriados
+registrados na criação do calendário) não pode ser alterado. A exclusão é lógica e em lote; se
 algum evento do lote estiver fora da abrangência do usuário, nenhum é
 excluído.
 

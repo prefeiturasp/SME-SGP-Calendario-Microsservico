@@ -93,23 +93,20 @@ class ServicoReplicacaoEventosFeriado:
         )
         self.repositorio_evento = repositorio_evento or RepositorioEvento()
 
-    def replicar(
-        self,
-        tipo_calendario_id: int,
-        ano_letivo: int,
-        usuario: UsuarioAuditoria = SISTEMA,
-    ) -> None:
+    def replicar(self, tipo_calendario_id: int, ano_letivo: int) -> None:
         """Garante feriados móveis e cria os eventos ainda ausentes.
+
+        Os registros são gravados em nome do usuário de sistema, o que
+        torna os eventos gerados não editáveis.
 
         Args:
             tipo_calendario_id: Chave interna do calendário de destino.
             ano_letivo: Ano usado nas datas dos eventos.
-            usuario: Responsável pela criação dos registros.
 
         Raises:
             TipoCalendarioError: Quando o tipo de evento Feriado não existe.
         """
-        self._garantir_feriados_moveis(ano_letivo, usuario)
+        self._garantir_feriados_moveis(ano_letivo, SISTEMA)
         tipo_evento = self._obter_tipo_evento_feriado()
         feriados = self.repositorio_feriado.listar_aplicaveis_ao_ano(
             ano_letivo
@@ -120,7 +117,7 @@ class ServicoReplicacaoEventosFeriado:
                 ano_letivo,
                 feriado,
                 tipo_evento,
-                usuario,
+                SISTEMA,
             )
 
     def _garantir_feriados_moveis(
@@ -302,7 +299,6 @@ class ServicoTipoCalendario:
             self.servico_replicacao.replicar(
                 tipo_calendario_id,
                 cast(int, dados_persistencia["ano_letivo"]),
-                usuario,
             )
         return resultado
 

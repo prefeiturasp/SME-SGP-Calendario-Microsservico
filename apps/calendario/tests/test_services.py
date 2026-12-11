@@ -18,7 +18,7 @@ from apps.calendario.services import (
     ServicoReplicacaoEventosFeriado,
     ServicoTipoCalendario,
 )
-from apps.core.auditoria import UsuarioAuditoria
+from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import EventoLetivo, ModalidadePedagogica, TipoFeriado
 from apps.eventos.repository import RepositorioEvento, RepositorioTipoEvento
 
@@ -49,7 +49,6 @@ class TestServicoReplicacaoEventosFeriado(SimpleTestCase):
             self.repositorio_tipo_evento,
             self.repositorio_evento,
         )
-        self.usuario = UsuarioAuditoria(nome="Maria", rf="1234567")
         self.repositorio_feriado.existe_com_nome.return_value = True
         self.repositorio_tipo_evento.obter_feriado_ativo.return_value = {
             "id": 4,
@@ -71,7 +70,7 @@ class TestServicoReplicacaoEventosFeriado(SimpleTestCase):
             }
         ]
 
-        self.servico.replicar(20, 2027, self.usuario)
+        self.servico.replicar(20, 2027)
 
         dados = self.repositorio_evento.inserir.call_args.args[0]
         self.assertEqual(dados["data_inicio"], date(2027, 1, 1))
@@ -82,6 +81,9 @@ class TestServicoReplicacaoEventosFeriado(SimpleTestCase):
         self.assertEqual(dados["letivo"], str(EventoLetivo.NAO))
         self.assertIsNone(dados["dre_id"])
         self.assertIsNone(dados["ue_id"])
+        self.assertEqual(
+            self.repositorio_evento.inserir.call_args.args[1], SISTEMA
+        )
 
     def test_persiste_apenas_feriados_moveis_ausentes(self) -> None:
         """Calcula os três feriados móveis e reutiliza os existentes."""
@@ -92,13 +94,16 @@ class TestServicoReplicacaoEventosFeriado(SimpleTestCase):
         ]
         self.repositorio_feriado.listar_aplicaveis_ao_ano.return_value = []
 
-        self.servico.replicar(20, 2027, self.usuario)
+        self.servico.replicar(20, 2027)
 
         self.repositorio_feriado.inserir.assert_called_once()
         dados = self.repositorio_feriado.inserir.call_args.args[0]
         self.assertEqual(dados["nome"], "Páscoa")
         self.assertEqual(dados["data_feriado"], date(2027, 3, 28))
         self.assertEqual(dados["tipo"], TipoFeriado.MOVEL)
+        self.assertEqual(
+            self.repositorio_feriado.inserir.call_args.args[1], SISTEMA
+        )
 
     def test_nao_duplica_evento_existente(self) -> None:
         """Ignora a associação de calendário e feriado já criada."""
@@ -115,7 +120,7 @@ class TestServicoReplicacaoEventosFeriado(SimpleTestCase):
         )
         existe_evento.return_value = True
 
-        self.servico.replicar(20, 2027, self.usuario)
+        self.servico.replicar(20, 2027)
 
         self.repositorio_evento.inserir.assert_not_called()
 
@@ -126,7 +131,7 @@ class TestServicoReplicacaoEventosFeriado(SimpleTestCase):
         )
 
         with self.assertRaises(TipoCalendarioError) as contexto:
-            self.servico.replicar(20, 2027, self.usuario)
+            self.servico.replicar(20, 2027)
 
         self.assertEqual(
             contexto.exception.codigo,
@@ -199,11 +204,7 @@ class TestServicoTipoCalendarioInserir(SimpleTestCase):
             },
             self.usuario,
         )
-        self.servico_replicacao.replicar.assert_called_once_with(
-            20,
-            2027,
-            self.usuario,
-        )
+        self.servico_replicacao.replicar.assert_called_once_with(20, 2027)
 
     def test_adota_situacao_ativa_quando_omitida(self) -> None:
         """Usa a situação ativa como padrão do cadastro."""

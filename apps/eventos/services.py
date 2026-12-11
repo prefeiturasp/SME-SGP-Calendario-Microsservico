@@ -414,7 +414,7 @@ class ServicoEvento:
 
         Raises:
             ErroDominio: Quando o evento está em aprovação, o tipo dele é
-                somente leitura ou ele é de um feriado de data fixa.
+                somente leitura ou ele foi gerado pelo sistema.
         """
         if not self._pode_alterar(atual):
             raise _erro(CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO)
@@ -427,15 +427,14 @@ class ServicoEvento:
 
         Returns:
             Falso quando o evento está em aprovação, o tipo dele é somente
-            leitura ou ele é de um feriado de data fixa.
+            leitura ou ele foi gerado pelo sistema, como os feriados
+            registrados na criação do calendário.
         """
         tipo = self._buscar_tipo(atual.get("tipo_evento_id"))
         somente_leitura = bool(tipo and tipo.get("somente_leitura"))
         em_aprovacao = atual.get("status") == StatusEvento.AGUARDANDO_APROVACAO
-        feriado_fixo = self._repositorio.feriado_eh_fixo(
-            cast(int | None, atual.get("feriado_id"))
-        )
-        return not (somente_leitura or em_aprovacao or feriado_fixo)
+        gerado_pelo_sistema = atual.get("criado_rf") == SISTEMA.rf
+        return not (somente_leitura or em_aprovacao or gerado_pelo_sistema)
 
     def _alterar_serie(
         self,
