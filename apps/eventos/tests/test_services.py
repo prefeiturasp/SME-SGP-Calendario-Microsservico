@@ -782,6 +782,36 @@ class AlterarTest(ServicoEventoTestCase):
         self.assertEqual(gravado["status"], StatusEvento.APROVADO)
         self.assertEqual(usuario, USUARIO)
 
+    def test_alteracao_copia_para_outros_calendarios(self) -> None:
+        """Depois de alterar, grava uma cópia em cada calendário pedido."""
+        resultado = self.servico.alterar(
+            CODIGO_EVENTO,
+            _dados_evento(
+                tipos_calendario_para_copiar=[
+                    {
+                        "tipo_calendario_id": 2,
+                        "nome_calendario": "Calendario Dois",
+                    }
+                ]
+            ),
+            USUARIO,
+        )
+
+        self.assertEqual(
+            resultado,
+            [
+                {"mensagem": MENSAGEM_EVENTO_ALTERADO, "sucesso": True},
+                {
+                    "mensagem": "Evento copiado para o calendário "
+                    "'Calendario Dois'.",
+                    "sucesso": True,
+                },
+            ],
+        )
+        self.repositorio.atualizar.assert_called_once()
+        gravado = self.repositorio.inserir.call_args.args[0]
+        self.assertEqual(gravado["tipo_calendario_id"], 2)
+
     def test_evento_em_aprovacao_nao_pode_ser_alterado(self) -> None:
         """Evento aguardando aprovação é recusado e nada é gravado."""
         self.repositorio.obter_por_uuid.return_value = {

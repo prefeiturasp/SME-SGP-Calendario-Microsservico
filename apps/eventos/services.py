@@ -308,7 +308,8 @@ class ServicoEvento:
 
         Returns:
             Resultado da operação; com a série completa, traz ainda o total
-            de eventos seguintes que receberam a alteração.
+            de eventos seguintes que receberam a alteração; com cópia, uma
+            linha para cada calendário de destino.
 
         Raises:
             ErroDominio: Quando o evento não existe, não pode ser alterado,
@@ -339,7 +340,7 @@ class ServicoEvento:
                     usuario,
                 )
             registrar_mudanca_no_calendario(_escopo(atual), _escopo(campos))
-        return resultado
+        return resultado + self._copiar(dados, usuario)
 
     def excluir(
         self,
