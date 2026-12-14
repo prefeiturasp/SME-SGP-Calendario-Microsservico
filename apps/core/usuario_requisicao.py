@@ -1,7 +1,5 @@
 """Identificação e perfil selecionado do usuário da requisição."""
 
-from dataclasses import replace
-
 from rest_framework.request import Request
 
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
@@ -22,8 +20,9 @@ def obter_usuario(request: Request) -> UsuarioAuditoria | None:
         Dados para auditoria, ou None se a requisição não foi autenticada.
     """
     if isinstance(request.user, UsuarioSGP):
-        return replace(
-            request.user.auditoria,
+        return UsuarioAuditoria(
+            nome=request.user.auditoria.nome,
+            rf=request.user.auditoria.rf,
             perfil=request.user.perfil,
         )
     if isinstance(request.user, UsuarioServico):
