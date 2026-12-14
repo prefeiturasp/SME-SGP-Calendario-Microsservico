@@ -246,8 +246,9 @@ class EventoDetalheView(ViewAutenticadaComPermissao):
             "cadastro; quando a data precisa de confirmação, responde 602 "
             "com o mesmo formato de erro. Recusa evento em aprovação ou de "
             "tipo somente leitura. Com a série completa, repassa a "
-            "alteração aos eventos seguintes. O token Bearer identifica "
-            "quem fez a alteração."
+            "alteração aos eventos seguintes. Com calendários para copiar, "
+            "cadastra uma cópia em cada um e informa o resultado de cada "
+            "destino. O token Bearer identifica quem fez a alteração."
         ),
         operation_id="eventos_alterar",
         request=EventoEntradaSerializer,

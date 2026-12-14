@@ -439,7 +439,10 @@ class EventoEntradaSerializer(serializers.Serializer):
         many=True,
         required=False,
         default=list,
-        help_text="Outros calendários que recebem uma cópia; só no cadastro.",
+        help_text=(
+            "Outros calendários que recebem uma cópia, no cadastro e na "
+            "alteração."
+        ),
     )
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
