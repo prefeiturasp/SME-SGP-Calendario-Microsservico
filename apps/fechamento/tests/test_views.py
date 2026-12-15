@@ -458,7 +458,12 @@ class ExcluirViewTest(EscritaViewsBase):
 
     def test_lista_vazia_ou_codigo_invalido(self) -> None:
         """O corpo precisa de ao menos um código UUID."""
-        for corpo in ({"codigos_uuid": []}, {"codigos_uuid": ["10"]}, {}):
+        corpos: tuple[dict[str, list[str]], ...] = (
+            {"codigos_uuid": []},
+            {"codigos_uuid": ["10"]},
+            {},
+        )
+        for corpo in corpos:
             with self.subTest(corpo=corpo):
                 resposta = self.cliente.delete(
                     reverse("reaberturas-lista"), corpo, format="json"
@@ -575,7 +580,7 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
 
         resposta = self.cliente.get(
             self.url,
-            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 1},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": "1"},
         )
 
         self.assertEqual(resposta.status_code, 200, resposta.data)
@@ -593,7 +598,7 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
 
         resposta = self.cliente.get(
             self.url,
-            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 2},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": "2"},
         )
 
         self.assertEqual(resposta.status_code, 200, resposta.data)
@@ -602,11 +607,12 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
 
     def test_normaliza_aplicacao_ausente_ou_zero_para_sgp(self) -> None:
         """Usa SGP sem uma aplicação válida explícita na query."""
-        for parametros in (
+        parametros_consulta: tuple[dict[str, str], ...] = (
             {"tipoCalendarioId": self.tipo_calendario_uuid},
-            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 0},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": "0"},
             {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": ""},
-        ):
+        )
+        for parametros in parametros_consulta:
             with self.subTest(parametros=parametros):
                 resposta = self.cliente.get(self.url, parametros)
                 self.assertEqual(resposta.status_code, 200, resposta.data)
@@ -616,7 +622,7 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
         """Aceita somente os códigos definidos pelo legado."""
         resposta = self.cliente.get(
             self.url,
-            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 4},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": "4"},
         )
 
         self.assertEqual(resposta.status_code, 400)
@@ -629,7 +635,7 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
         """Não consulta o calendário pela chave primária interna."""
         resposta = self.cliente.get(
             self.url,
-            {"tipoCalendarioId": self.calendario.id, "aplicacao": 1},
+            {"tipoCalendarioId": str(self.calendario.id), "aplicacao": "1"},
         )
 
         self.assertEqual(resposta.status_code, 400)
@@ -638,13 +644,13 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
     def test_retorna_404_para_calendario_ou_periodos_ausentes(self) -> None:
         """Diferencia calendário inexistente de calendário sem períodos."""
         inexistente = self.cliente.get(
-            self.url, {"tipoCalendarioId": str(uuid4()), "aplicacao": 1}
+            self.url, {"tipoCalendarioId": str(uuid4()), "aplicacao": "1"}
         )
         self.assertEqual(inexistente.status_code, 404)
         PeriodoEscolar.objects.all().delete()
         sem_periodos = self.cliente.get(
             self.url,
-            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 1},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": "1"},
         )
         self.assertEqual(sem_periodos.status_code, 404)
 
@@ -656,7 +662,7 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
 
         resposta = self.cliente.get(
             self.url,
-            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 1},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": "1"},
         )
 
         self.assertEqual(resposta.status_code, 200)
@@ -677,7 +683,7 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
                     self.url,
                     {
                         "tipoCalendarioId": self.tipo_calendario_uuid,
-                        "aplicacao": 1,
+                        "aplicacao": "1",
                     },
                 )
                 self.assertEqual(resposta.status_code, status_esperado)

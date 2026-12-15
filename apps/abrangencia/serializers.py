@@ -20,3 +20,39 @@ class NivelAcessoVigenteSerializer(serializers.Serializer):
     )
     dres = serializers.ListField(child=serializers.CharField())
     ues = UeAbrangenciaSerializer(many=True)
+
+
+class ModalidadeAbrangenciaSerializer(serializers.Serializer):
+    """Modalidade disponível na abrangência do perfil."""
+
+    descricao = serializers.CharField()
+    id = serializers.IntegerField()
+
+
+class DreAbrangenciaSerializer(serializers.Serializer):
+    """DRE disponível na abrangência do perfil."""
+
+    abreviacao = serializers.CharField(allow_null=True)
+    codigo = serializers.CharField(allow_null=True)
+    nome = serializers.CharField(allow_null=True)
+    id = serializers.IntegerField()
+
+
+class UeConsultaAbrangenciaSerializer(serializers.Serializer):
+    """UE disponível na abrangência do perfil."""
+
+    codigo = serializers.CharField(allow_null=True)
+    id = serializers.IntegerField()
+    nome = serializers.CharField()
+
+    def get_fields(self) -> dict[str, serializers.Field]:
+        """Inclui os campos camelCase preservados do contrato externo.
+
+        Returns:
+            Campos declarados e os campos camelCase exigidos para uma UE.
+        """
+        campos = super().get_fields()
+        campos["nomeSimples"] = serializers.CharField()
+        campos["tipoEscola"] = serializers.IntegerField()
+        campos["ehInfantil"] = serializers.BooleanField()
+        return campos

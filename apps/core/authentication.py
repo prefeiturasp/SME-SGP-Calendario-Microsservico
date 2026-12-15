@@ -164,7 +164,7 @@ class AutenticacaoBearer(BaseAuthentication):
             UsuarioSGP(
                 login,
                 perfil,
-                UsuarioAuditoria(nome=nome, rf=rf),
+                UsuarioAuditoria(nome=nome, rf=rf, perfil=perfil),
                 frozenset(roles),
             ),
             None,

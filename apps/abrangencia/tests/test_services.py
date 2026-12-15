@@ -16,10 +16,14 @@ from apps.abrangencia.constants import (
 )
 from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
 from apps.abrangencia.services import ServicoAbrangencia
+from apps.calendario.services import ServicoModalidade, ServicoTipoCalendario
+from apps.core.auditoria import UsuarioAuditoria
+from apps.core.constants import ModalidadePedagogica
 from apps.core.excecoes import ErroDominio
 
 LOGIN = "1234567"
 PERFIL = UUID("40e1e074-37d6-e911-abd6-f81654fe895d")
+UUID_MODALIDADE = UUID("a7412d9c-e17d-481a-9726-c1a531f42a3f")
 PEDIDO = httpx.Request("GET", "https://abrangencia.teste/usuarios")
 SEM_CORPO = object()
 
@@ -142,3 +146,171 @@ class ServicoAbrangenciaTest(SimpleTestCase):
         self.assertEqual(
             erro.exception.codigo, CODIGO_ABRANGENCIA_INDISPONIVEL
         )
+
+
+class ConsultasAbrangenciaTest(SimpleTestCase):
+    """Consultas usadas pelos filtros do Calendário."""
+
+    def setUp(self) -> None:
+        """Cria o serviço com um client isolado."""
+        self.cliente = MagicMock(spec=ClienteAbrangencia)
+        self.servico = ServicoAbrangencia(self.cliente)
+
+    def test_lista_anos_letivos_e_repassa_filtros(self) -> None:
+        """Valida os anos e repassa histórico e ano mínimo."""
+        self.cliente.buscar_anos_letivos.return_value = [2026, 2025]
+
+        resultado = self.servico.listar_anos_letivos(LOGIN, PERFIL, True, 2025)
+
+        self.assertEqual(resultado, [2026, 2025])
+        self.cliente.buscar_anos_letivos.assert_called_once_with(
+            LOGIN, PERFIL, True, 2025
+        )
+
+    def test_lista_modalidades_preserva_contrato(self) -> None:
+        """Mantém descrição e identificador das modalidades."""
+        resposta = [{"descricao": "Fundamental", "id": 5}]
+        self.cliente.buscar_modalidades.return_value = resposta
+
+        resultado = self.servico.listar_modalidades(LOGIN, PERFIL, 2026)
+
+        self.assertEqual(resultado, resposta)
+
+    def test_lista_dres_preserva_contrato(self) -> None:
+        """Mantém os campos completos das DREs."""
+        resposta = [
+            {
+                "abreviacao": "DRE JT",
+                "codigo": "108100",
+                "nome": "DRE JAÇANÃ TREMEMBÉ",
+                "id": 1,
+            }
+        ]
+        self.cliente.buscar_dres.return_value = resposta
+
+        resultado = self.servico.listar_dres(LOGIN, PERFIL)
+
+        self.assertEqual(resultado, resposta)
+
+    def test_lista_ues_preserva_campos_camel_case(self) -> None:
+        """Mantém os campos camelCase consumidos pelo frontend."""
+        resposta = [
+            {
+                "codigo": "094765",
+                "nomeSimples": "UE TESTE",
+                "tipoEscola": 1,
+                "id": 10,
+                "nome": "EMEF UE TESTE",
+                "ehInfantil": False,
+            }
+        ]
+        self.cliente.buscar_ues.return_value = resposta
+
+        resultado = self.servico.listar_ues(LOGIN, PERFIL, "108100")
+
+        self.assertEqual(resultado, resposta)
+
+    def test_sem_conteudo_vira_lista_vazia(self) -> None:
+        """Converte a ausência de conteúdo em coleção vazia."""
+        self.cliente.buscar_dres.return_value = None
+
+        self.assertEqual(self.servico.listar_dres(LOGIN, PERFIL), [])
+
+    def test_resposta_invalida_fica_indisponivel(self) -> None:
+        """Recusa uma UE sem todos os campos obrigatórios."""
+        self.cliente.buscar_ues.return_value = [{"codigo": "094765"}]
+
+        with (
+            self.assertLogs("apps.abrangencia.services", "WARNING"),
+            self.assertRaises(ErroDominio) as erro,
+        ):
+            self.servico.listar_ues(LOGIN, PERFIL, "108100")
+
+        self.assertEqual(
+            erro.exception.codigo, CODIGO_ABRANGENCIA_INDISPONIVEL
+        )
+
+
+class TiposCalendarioAbrangenciaTest(SimpleTestCase):
+    """Composição dos tipos de calendário permitidos ao perfil."""
+
+    def setUp(self) -> None:
+        """Configura os services isolados usados na composição."""
+        self.cliente = MagicMock(spec=ClienteAbrangencia)
+        self.modalidades = MagicMock(spec=ServicoModalidade)
+        self.tipos_calendario = MagicMock(spec=ServicoTipoCalendario)
+        self.servico = ServicoAbrangencia(
+            self.cliente,
+            self.modalidades,
+            self.tipos_calendario,
+        )
+        self.usuario = UsuarioAuditoria("Maria", LOGIN, PERFIL)
+
+    def test_combina_modalidades_da_abrangencia_com_tipos_locais(self) -> None:
+        """Resolve modalidades locais antes de consultar os calendários."""
+        self.cliente.buscar_modalidades.return_value = [
+            {"descricao": "Fundamental", "id": 5},
+            {"descricao": "Médio", "id": 6},
+        ]
+        self.modalidades.listar_por_modalidades_pedagogicas.return_value = [
+            {"codigo_uuid": UUID_MODALIDADE}
+        ]
+        pagina = {
+            "itens": [],
+            "tamanho_pagina": 10,
+            "total_itens": 0,
+            "pagina_atual": 0,
+        }
+        self.tipos_calendario.listar_por_filtros.return_value = pagina
+
+        resultado = self.servico.listar_tipos_calendario(
+            self.usuario,
+            2026,
+            0,
+            10,
+            considera_historico=True,
+            periodo=1,
+        )
+
+        self.assertEqual(resultado, pagina)
+        self.cliente.buscar_modalidades.assert_called_once_with(
+            LOGIN, PERFIL, 2026, True, False
+        )
+        self.modalidades.listar_por_modalidades_pedagogicas.assert_called_once_with(
+            [
+                ModalidadePedagogica.ENSINO_FUNDAMENTAL,
+                ModalidadePedagogica.ENSINO_MEDIO,
+            ]
+        )
+        self.tipos_calendario.listar_por_filtros.assert_called_once_with(
+            0, 10, 2026, 1, [UUID_MODALIDADE]
+        )
+
+    def test_restringe_a_modalidade_solicitada(self) -> None:
+        """Mantém a modalidade solicitada somente quando ela é permitida."""
+        self.cliente.buscar_modalidades.return_value = [
+            {"descricao": "Fundamental", "id": 5},
+            {"descricao": "Médio", "id": 6},
+        ]
+        self.modalidades.listar_por_modalidades_pedagogicas.return_value = []
+
+        self.servico.listar_tipos_calendario(
+            self.usuario,
+            2026,
+            0,
+            10,
+            modalidade=ModalidadePedagogica.ENSINO_MEDIO,
+        )
+
+        self.modalidades.listar_por_modalidades_pedagogicas.assert_called_once_with(
+            [ModalidadePedagogica.ENSINO_MEDIO]
+        )
+
+    def test_exige_perfil_do_usuario(self) -> None:
+        """Recusa o usuário transitório que não possui perfil."""
+        with self.assertRaisesRegex(ValueError, "perfil"):
+            self.servico.listar_tipos_calendario(
+                UsuarioAuditoria("Sistema", "0"), 2026, 0, 10
+            )
+
+        self.cliente.buscar_modalidades.assert_not_called()

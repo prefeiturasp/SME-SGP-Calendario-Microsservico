@@ -15,7 +15,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements ./requirements
-RUN pip install -r requirements/local.txt
+ARG GIT_SSL_NO_VERIFY=false
+RUN GIT_SSL_NO_VERIFY=${GIT_SSL_NO_VERIFY} pip install -r requirements/local.txt
 
 EXPOSE 8000 5678
 

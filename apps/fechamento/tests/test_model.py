@@ -1,5 +1,7 @@
 """Testes do mapeamento dos models de reabertura."""
 
+from typing import Any, cast
+
 from django.db import models
 from django.test import SimpleTestCase
 
@@ -80,7 +82,9 @@ class PeriodoFechamentoBimestreModelTest(SimpleTestCase):
             "final_fechamento",
         ):
             with self.subTest(nome=nome):
-                campo = PeriodoFechamentoBimestre._meta.get_field(nome)
+                campo = cast(
+                    Any, PeriodoFechamentoBimestre._meta.get_field(nome)
+                )
                 self.assertFalse(campo.null)
         self.assertIsInstance(
             PeriodoFechamentoBimestre._meta.get_field("periodo_fechamento"),

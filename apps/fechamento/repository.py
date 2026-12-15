@@ -568,7 +568,7 @@ class RepositorioReabertura:
             excluido=False,
         ).values_list("reabertura_id", "bimestre")
         for reabertura_id, bimestre in linhas:
-            por_reabertura[reabertura_id].add(cast(int, bimestre))
+            por_reabertura[cast(int, reabertura_id)].add(cast(int, bimestre))
         return defaultdict(
             list,
             {

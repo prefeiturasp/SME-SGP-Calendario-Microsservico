@@ -2,6 +2,7 @@
 
 from time import time
 from typing import cast
+from uuid import UUID
 
 import jwt
 from django.test import SimpleTestCase, override_settings
@@ -73,6 +74,19 @@ class TestAutenticacaoBearer(SimpleTestCase):
         self.assertIsNotNone(usuario)
         assert usuario is not None
         self.assertEqual(usuario.rf, "000123")
+        self.assertEqual(
+            usuario.perfil,
+            UUID("5be1e074-37d6-e911-abd6-f81654fe895d"),
+        )
+
+    def test_exigir_usuario_disponibiliza_o_perfil(self) -> None:
+        """Leva o perfil autenticado aos fluxos que exigem auditoria."""
+        usuario = exigir_usuario(self.requisicao(gerar_token()))
+
+        self.assertEqual(
+            usuario.perfil,
+            UUID("5be1e074-37d6-e911-abd6-f81654fe895d"),
+        )
 
     def test_autenticacao_composta_exige_e_retorna_o_usuario(self) -> None:
         """A API Key autoriza o serviço e o Bearer identifica o autor."""

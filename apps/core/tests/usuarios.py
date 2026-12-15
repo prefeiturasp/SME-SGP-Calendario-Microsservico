@@ -16,10 +16,14 @@ from apps.core.auditoria import UsuarioAuditoria
 from apps.core.authentication import UsuarioSGP
 from apps.core.permissoes_novosgp import Permissao
 
+PERFIL_TESTE = UUID("5be1e074-37d6-e911-abd6-f81654fe895d")
+
 USUARIO_TESTE = UsuarioSGP(
     login="usuario",
-    perfil=UUID("5be1e074-37d6-e911-abd6-f81654fe895d"),
-    auditoria=UsuarioAuditoria(nome="Pessoa de Teste", rf="000123"),
+    perfil=PERFIL_TESTE,
+    auditoria=UsuarioAuditoria(
+        nome="Pessoa de Teste", rf="000123", perfil=PERFIL_TESTE
+    ),
     permissoes=frozenset(Permissao),
 )
 
