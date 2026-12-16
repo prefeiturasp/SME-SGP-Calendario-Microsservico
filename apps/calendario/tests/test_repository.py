@@ -4,8 +4,9 @@ from datetime import UTC, date, datetime
 from unittest.mock import MagicMock, create_autospec
 from uuid import UUID, uuid4
 
-from django.db import models
+from django.db import connection, models
 from django.test import SimpleTestCase, TransactionTestCase
+from django.test.utils import CaptureQueriesContext
 
 from apps.calendario.models import Modalidade, TipoCalendario
 from apps.calendario.repository import (
@@ -159,10 +160,72 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
             str(criado["codigo_uuid"]),
         )
         self.assertEqual(
-            mensagem.payload["modalidade_id"],
-            self.modalidade.id,
+            mensagem.payload["modalidade_codigo_uuid"],
+            str(self.modalidade.codigo_uuid),
         )
+        self.assertEqual(mensagem.payload["modalidade_id"], self.modalidade.id)
         self.assertIsNone(mensagem.payload["semestre"])
+
+    def test_outbox_preserva_relacionamento_nulo_como_id_nulo(self) -> None:
+        """Serializa como nulo o ID de um relacionamento ausente."""
+        self.repositorio.inserir(
+            {
+                "ano_letivo": 2027,
+                "nome": "Calendário sem modalidade",
+                "modalidade": None,
+                "periodo": 1,
+            },
+            self.usuario,
+        )
+
+        mensagem = Outbox.objects.get(acao=AcaoOutbox.INSERIR)
+
+        self.assertIsNone(mensagem.payload["modalidade_id"])
+        self.assertIsNone(mensagem.payload["modalidade_codigo_uuid"])
+
+    def test_outbox_preserva_id_quando_uuid_relacionado_esta_nulo(
+        self,
+    ) -> None:
+        """Preserva o ID quando o UUID do registro relacionado está nulo."""
+        modalidade = Modalidade.objects.create(
+            descricao="Sem UUID",
+            codigo_uuid=None,
+        )
+        self.repositorio.inserir(
+            {
+                "ano_letivo": 2027,
+                "nome": "Calendário com modalidade legada",
+                "modalidade": modalidade,
+                "periodo": 1,
+            },
+            self.usuario,
+        )
+
+        mensagem = Outbox.objects.get(acao=AcaoOutbox.INSERIR)
+
+        self.assertEqual(mensagem.payload["modalidade_id"], modalidade.id)
+        self.assertIsNone(mensagem.payload["modalidade_codigo_uuid"])
+
+    def test_outbox_obtem_relacionamentos_em_uma_consulta(self) -> None:
+        """Obtém o registro e os UUIDs relacionados sem consultas N+1."""
+        calendario = TipoCalendario.objects.create(
+            ano_letivo=2027,
+            nome="Calendário 2027",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+
+        with CaptureQueriesContext(connection) as consultas:
+            estado = self.repositorio.repositorio_outbox._obter_estado_payload(
+                TipoCalendario,
+                calendario.pk,
+            )
+
+        self.assertEqual(len(consultas), 1)
+        self.assertEqual(
+            estado["modalidade_codigo_uuid"],
+            self.modalidade.codigo_uuid,
+        )
 
     def test_existe_com_nome_ignora_caixa_espacos_e_excluidos(self) -> None:
         """Compara o nome normalizado somente entre registros ativos."""

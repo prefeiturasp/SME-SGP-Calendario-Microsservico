@@ -3,9 +3,11 @@
 import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from functools import cache
 from typing import TypedDict, cast
 from uuid import UUID
 
+from django.core.exceptions import FieldDoesNotExist
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models, transaction
 from django.utils import timezone
@@ -405,7 +407,7 @@ class RepositorioOutbox:
         if registro_id is None or not isinstance(codigo_uuid, UUID):
             raise ValueError("O registro da outbox deve possuir ID e UUID.")
         modelo = type(registro)
-        estado = modelo._default_manager.values().get(pk=registro_id)
+        estado = self._obter_estado_payload(modelo, registro_id)
         payload = cast(
             dict[str, object],
             json.loads(json.dumps(estado, cls=DjangoJSONEncoder)),
@@ -421,6 +423,76 @@ class RepositorioOutbox:
         transaction_id = cast(UUID, mensagem["transaction_id"])
         publicar_outbox_apos_commit(transaction_id, self)
         return mensagem
+
+    @classmethod
+    def _obter_estado_payload(
+        cls,
+        modelo: type[models.Model],
+        registro_id: object,
+    ) -> dict[str, object]:
+        """Obtém o estado com ID e UUID nas chaves relacionadas.
+
+        Args:
+            modelo: Classe do registro que originou a mensagem.
+            registro_id: Chave primária do registro.
+
+        Returns:
+            Estado persistido pronto para serialização no payload.
+        """
+        campos, relacionamentos = cls._campos_payload(modelo)
+        consultas_relacionamentos = tuple(
+            consulta for consulta, _ in relacionamentos
+        )
+        estado = cast(
+            dict[str, object],
+            modelo._default_manager.values(
+                *campos,
+                *consultas_relacionamentos,
+            ).get(pk=registro_id),
+        )
+        for consulta, nome_uuid in relacionamentos:
+            estado[nome_uuid] = estado.pop(consulta)
+        return estado
+
+    @staticmethod
+    @cache
+    def _campos_payload(
+        modelo: type[models.Model],
+    ) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...]]:
+        """Define os campos escalares e relacionamentos do payload.
+
+        Args:
+            modelo: Classe cujo estado será serializado.
+
+        Returns:
+            Campos diretos e mapeamentos de relacionamentos para UUID.
+        """
+        campos: list[str] = []
+        relacionamentos: list[tuple[str, str]] = []
+        for campo in modelo._meta.concrete_fields:
+            modelo_relacionado = campo.related_model
+            if (
+                not (campo.many_to_one or campo.one_to_one)
+                or modelo_relacionado is None
+            ):
+                campos.append(campo.attname)
+                continue
+            try:
+                campo_uuid = modelo_relacionado._meta.get_field("codigo_uuid")
+            except FieldDoesNotExist:
+                campos.append(campo.attname)
+                continue
+            if not isinstance(campo_uuid, models.UUIDField):
+                campos.append(campo.attname)
+                continue
+            relacionamentos.append(
+                (
+                    f"{campo.name}__codigo_uuid",
+                    f"{campo.name}_codigo_uuid",
+                )
+            )
+            campos.append(campo.attname)
+        return tuple(campos), tuple(relacionamentos)
 
     def listar_pendentes(
         self,
