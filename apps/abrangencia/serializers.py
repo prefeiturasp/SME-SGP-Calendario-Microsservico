@@ -14,6 +14,18 @@ class FiltroAnosLetivosSerializer(serializers.Serializer):
     ano_minimo = serializers.IntegerField(required=False, min_value=1)
 
 
+class FiltroDresSerializer(serializers.Serializer):
+    """Valida os filtros da consulta de DREs por abrangência."""
+
+    considera_historico = serializers.BooleanField(
+        required=False, default=False
+    )
+    modalidade = serializers.IntegerField(required=False)
+    periodo = serializers.IntegerField(required=False)
+    ano_letivo = serializers.IntegerField(required=False)
+    filtro = serializers.CharField(required=False)
+
+
 class UeAbrangenciaSerializer(serializers.Serializer):
     """Par de DRE e UE que o perfil alcança."""
 
