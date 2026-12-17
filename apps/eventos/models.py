@@ -77,13 +77,13 @@ class Evento(ModeloBase):
     )
     dre_id = models.CharField(
         max_length=20,
-        null=True, # NOSONAR
+        null=True,  # NOSONAR
         blank=True,
         db_column="dre_id",
     )
     ue_id = models.CharField(
         max_length=20,
-        null=True, # NOSONAR
+        null=True,  # NOSONAR
         blank=True,
         db_column="ue_id",
     )

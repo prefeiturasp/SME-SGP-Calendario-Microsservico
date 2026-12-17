@@ -669,7 +669,7 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
 
     def test_exige_token_e_permissao_de_consulta(self) -> None:
         """Recusa requisições sem token ou sem a permissão 72."""
-        casos = (
+        casos: tuple[tuple[dict[str, str], int], ...] = (
             ({}, 401),
             (
                 {"HTTP_AUTHORIZATION": "Bearer " + gerar_token(roles=["73"])},

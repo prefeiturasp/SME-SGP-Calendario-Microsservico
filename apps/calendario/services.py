@@ -116,6 +116,7 @@ class ServicoReplicacaoEventosFeriado:
         Args:
             tipo_calendario_id: Chave interna do calendário de destino.
             ano_letivo: Ano usado nas datas dos eventos.
+            usuario: Responsável pela criação dos feriados móveis ausentes.
 
         Raises:
             TipoCalendarioError: Quando o tipo de evento Feriado não existe,

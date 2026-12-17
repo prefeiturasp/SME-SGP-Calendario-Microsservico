@@ -469,8 +469,10 @@ class RepositorioOutbox:
         """
         campos: list[str] = []
         relacionamentos: list[tuple[str, str]] = []
-        for campo in modelo._meta.concrete_fields:
-            modelo_relacionado = campo.related_model
+        for campo in modelo._meta.fields:
+            modelo_relacionado = cast(
+                type[models.Model] | None, campo.related_model
+            )
             if (
                 not (campo.many_to_one or campo.one_to_one)
                 or modelo_relacionado is None
