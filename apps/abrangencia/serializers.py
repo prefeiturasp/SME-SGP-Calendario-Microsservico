@@ -5,6 +5,15 @@ from rest_framework import serializers
 from apps.abrangencia.constants import TipoNivelAcesso
 
 
+class FiltroAnosLetivosSerializer(serializers.Serializer):
+    """Valida os filtros da consulta de anos letivos por abrangência."""
+
+    considera_historico = serializers.BooleanField(
+        required=False, default=False
+    )
+    ano_minimo = serializers.IntegerField(required=False, min_value=1)
+
+
 class UeAbrangenciaSerializer(serializers.Serializer):
     """Par de DRE e UE que o perfil alcança."""
 

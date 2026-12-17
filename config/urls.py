@@ -6,6 +6,7 @@ from rest_framework.permissions import AllowAny
 
 urlpatterns = [
     path("api/v1/", include("apps.core.api.urls")),
+    path("api/v1/abrangencia/", include("apps.abrangencia.api.urls")),
     path("api/v1/calendarios/", include("apps.calendario.api.urls")),
     path("api/v1/bimestres/", include("apps.calendario.api.urls_bimestres")),
     path("api/v1/", include("apps.fechamento.api.urls")),
