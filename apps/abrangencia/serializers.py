@@ -26,6 +26,20 @@ class FiltroDresSerializer(serializers.Serializer):
     filtro = serializers.CharField(required=False)
 
 
+class FiltroUesSerializer(FiltroDresSerializer):
+    """Valida os filtros da consulta de UEs por DRE e abrangência."""
+
+    anos_turma = serializers.ListField(
+        child=serializers.IntegerField(), required=False
+    )
+    considera_novas_ues = serializers.BooleanField(
+        required=False, default=False
+    )
+    filtrar_tipo_escola_por_ano_letivo = serializers.BooleanField(
+        required=False, default=False
+    )
+
+
 class UeAbrangenciaSerializer(serializers.Serializer):
     """Par de DRE e UE que o perfil alcança."""
 

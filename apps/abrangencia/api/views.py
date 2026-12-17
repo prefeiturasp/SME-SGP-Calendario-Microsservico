@@ -11,6 +11,8 @@ from apps.abrangencia.serializers import (
     DreAbrangenciaSerializer,
     FiltroAnosLetivosSerializer,
     FiltroDresSerializer,
+    FiltroUesSerializer,
+    UeConsultaAbrangenciaSerializer,
 )
 from apps.abrangencia.services import ServicoAbrangencia
 from apps.core.api.schema import ERROS_DE_AUTENTICACAO_E_PERMISSAO
@@ -119,4 +121,60 @@ class DresAbrangenciaView(ViewAutenticada):
             dados.get("filtro"),
         )
         resposta = DreAbrangenciaSerializer(dres, many=True)
+        return Response(resposta.data)
+
+
+class UesAbrangenciaView(ViewAutenticada):
+    """Lista as UEs de uma DRE disponíveis na abrangência do perfil."""
+
+    @extend_schema(
+        tags=["Abrangência"],
+        summary="Listar UEs por DRE e abrangência",
+        description=(
+            "Lista as UEs da DRE informada disponíveis para o perfil ativo "
+            "do usuário no MS-Abrangência."
+        ),
+        parameters=[FiltroUesSerializer],
+        request=None,
+        responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
+            200: OpenApiResponse(
+                response=UeConsultaAbrangenciaSerializer(many=True),
+                description="UEs da DRE disponíveis para o perfil.",
+            ),
+            400: OpenApiResponse(
+                response=ErroSerializer,
+                description="Filtros da consulta inválidos.",
+            ),
+        },
+        operation_id="abrangencia_ues_listar",
+    )
+    def get(self, request: Request, codigo_dre: str) -> Response:
+        """Valida os filtros e devolve as UEs da DRE.
+
+        Args:
+            request: Requisição com filtros opcionais na query.
+            codigo_dre: Código EOL da DRE consultada.
+
+        Returns:
+            UEs da DRE disponíveis para o perfil ativo.
+        """
+        filtro = FiltroUesSerializer(data=request.query_params)
+        filtro.is_valid(raise_exception=True)
+        usuario = cast(UsuarioSGP, request.user)
+        dados = filtro.validated_data
+        ues = ServicoAbrangencia().listar_ues(
+            usuario.login,
+            usuario.perfil,
+            codigo_dre,
+            dados["considera_historico"],
+            dados.get("modalidade"),
+            dados.get("periodo"),
+            dados.get("ano_letivo"),
+            dados.get("filtro"),
+            dados.get("anos_turma"),
+            dados["considera_novas_ues"],
+            dados["filtrar_tipo_escola_por_ano_letivo"],
+        )
+        resposta = UeConsultaAbrangenciaSerializer(ues, many=True)
         return Response(resposta.data)
