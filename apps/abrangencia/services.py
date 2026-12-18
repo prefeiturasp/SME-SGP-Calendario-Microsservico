@@ -158,26 +158,28 @@ class ServicoAbrangencia:
     def listar_tipos_calendario(
         self,
         usuario: UsuarioAuditoria,
-        ano_letivo: int,
+        ano_letivo: int | None,
         pagina_atual: int,
         tamanho_pagina: int,
-        considera_historico: bool = False,
         modalidade: ModalidadePedagogica | None = None,
         periodo: int | None = None,
+        nome: str | None = None,
     ) -> RespostaPaginada:
         """Lista os tipos de calendário permitidos ao perfil do usuário.
 
         Args:
-            usuario: Usuário autenticado com RF e perfil ativo.
-            ano_letivo: Ano usado na abrangência e nos tipos de calendário.
+            usuario: Usuário autenticado cujo RF identifica o login usado na
+                abrangência e que contém o perfil ativo.
+            ano_letivo: Ano usado no filtro; ausente considera todos os anos.
             pagina_atual: Número da página, iniciado em zero.
             tamanho_pagina: Quantidade máxima de itens da página.
-            considera_historico: Indica se vínculos históricos participam.
             modalidade: Modalidade pedagógica usada no filtro, se informada.
             periodo: Período do tipo de calendário, se informado.
+            nome: Trecho do nome do tipo de calendário, se informado.
 
         Returns:
-            Página de tipos de calendário restrita às modalidades permitidas.
+            Página restrita às modalidades da abrangência para perfis UE ou
+            sem essa restrição para perfis SME e DRE.
 
         Raises:
             ValueError: Quando o usuário não possui perfil ativo.
@@ -185,31 +187,118 @@ class ServicoAbrangencia:
         """
         if usuario.perfil is None:
             raise ValueError("O perfil do usuário deve ser informado.")
-        modalidades_externas = self.listar_modalidades(
-            usuario.rf,
-            usuario.perfil,
-            ano_letivo,
-            considera_historico,
-        )
-        codigos_permitidos = [
-            ModalidadePedagogica(item["id"])
-            for item in modalidades_externas
-            if modalidade is None or item["id"] == modalidade
-        ]
-        modalidades_locais = (
-            self._servico_modalidade.listar_por_modalidades_pedagogicas(
-                codigos_permitidos
+        abrangencia = self.obter_vigente(usuario.rf, usuario.perfil)
+        if abrangencia.nivel != TipoNivelAcesso.UE:
+            modalidades = self._modalidades_solicitadas(modalidade)
+            return self._servico_tipo_calendario.listar_por_busca(
+                pagina_atual,
+                tamanho_pagina,
+                ano_letivo,
+                periodo,
+                modalidades,
+                nome,
             )
-        )
-        modalidades_uuid = [
-            cast(UUID, item["codigo_uuid"]) for item in modalidades_locais
-        ]
-        return self._servico_tipo_calendario.listar_por_filtros(
+        anos = self._anos_letivos_para_calendarios(usuario, ano_letivo)
+        modalidades_por_ano = {
+            ano: self._modalidades_para_calendarios(usuario, ano, modalidade)
+            for ano in anos
+        }
+        return self._servico_tipo_calendario.listar_por_abrangencia(
             pagina_atual,
             tamanho_pagina,
-            ano_letivo,
+            modalidades_por_ano,
             periodo,
-            modalidades_uuid,
+            nome,
+        )
+
+    def _modalidades_solicitadas(
+        self, modalidade: ModalidadePedagogica | None
+    ) -> tuple[UUID, ...] | None:
+        """Resolve a modalidade opcional sem consultar a abrangência.
+
+        Args:
+            modalidade: Modalidade pedagógica solicitada, quando informada.
+
+        Returns:
+            UUIDs das modalidades locais correspondentes ou ``None`` quando
+            não existe filtro de modalidade.
+        """
+        if modalidade is None:
+            return None
+        locais = self._servico_modalidade.listar_por_modalidades_pedagogicas(
+            [modalidade]
+        )
+        return tuple(
+            dict.fromkeys(cast(UUID, item["codigo_uuid"]) for item in locais)
+        )
+
+    def _anos_letivos_para_calendarios(
+        self,
+        usuario: UsuarioAuditoria,
+        ano_letivo: int | None,
+    ) -> list[int]:
+        """Obtém os anos atuais e históricos sem repetição.
+
+        Args:
+            usuario: Usuário com login e perfil usados na abrangência.
+            ano_letivo: Ano solicitado; quando ausente, consulta todos os anos
+                disponíveis na abrangência atual e histórica.
+
+        Returns:
+            Anos letivos únicos em ordem decrescente.
+
+        Raises:
+            ValueError: Quando o usuário não possui perfil ativo.
+            ErroDominio: Quando a consulta ao MS-Abrangência falha.
+        """
+        if ano_letivo is not None:
+            return [ano_letivo]
+        if usuario.perfil is None:
+            raise ValueError("O perfil do usuário deve ser informado.")
+        anos = self.listar_anos_letivos(usuario.rf, usuario.perfil, False)
+        anos_historicos = self.listar_anos_letivos(
+            usuario.rf, usuario.perfil, True
+        )
+        return sorted(set(anos) | set(anos_historicos), reverse=True)
+
+    def _modalidades_para_calendarios(
+        self,
+        usuario: UsuarioAuditoria,
+        ano_letivo: int,
+        modalidade: ModalidadePedagogica | None,
+    ) -> tuple[UUID, ...]:
+        """Obtém modalidades atuais e históricas sem repetição.
+
+        Args:
+            usuario: Usuário com login e perfil usados na abrangência.
+            ano_letivo: Ano usado para consultar as modalidades permitidas.
+            modalidade: Modalidade pedagógica usada no filtro, se informada.
+
+        Returns:
+            UUIDs únicos das modalidades locais permitidas no ano.
+
+        Raises:
+            ValueError: Quando o usuário não possui perfil ativo.
+            ErroDominio: Quando a consulta ao MS-Abrangência falha.
+        """
+        if usuario.perfil is None:
+            raise ValueError("O perfil do usuário deve ser informado.")
+        atuais = self.listar_modalidades(
+            usuario.rf, usuario.perfil, ano_letivo, False
+        )
+        historicas = self.listar_modalidades(
+            usuario.rf, usuario.perfil, ano_letivo, True
+        )
+        codigos = {
+            ModalidadePedagogica(item["id"])
+            for item in [*atuais, *historicas]
+            if modalidade is None or item["id"] == modalidade
+        }
+        locais = self._servico_modalidade.listar_por_modalidades_pedagogicas(
+            sorted(codigos)
+        )
+        return tuple(
+            dict.fromkeys(cast(UUID, item["codigo_uuid"]) for item in locais)
         )
 
     def listar_dres(

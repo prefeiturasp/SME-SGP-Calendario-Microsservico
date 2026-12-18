@@ -3,6 +3,14 @@
 from rest_framework import serializers
 
 from apps.abrangencia.constants import TipoNivelAcesso
+from apps.calendario.constants import (
+    NUMERO_PAGINA_PADRAO,
+    NUMERO_REGISTROS_MAXIMO,
+    NUMERO_REGISTROS_PADRAO,
+    PERIODOS_CHOICES,
+    TAMANHO_MAXIMO_NOME,
+)
+from apps.core.constants import ModalidadePedagogica
 
 
 class FiltroAnosLetivosSerializer(serializers.Serializer):
@@ -37,6 +45,30 @@ class FiltroUesSerializer(FiltroDresSerializer):
     )
     filtrar_tipo_escola_por_ano_letivo = serializers.BooleanField(
         required=False, default=False
+    )
+
+
+class FiltroCalendariosSerializer(serializers.Serializer):
+    """Valida os filtros da consulta de calendários por abrangência."""
+
+    ano_letivo = serializers.IntegerField(min_value=1, required=False)
+    pagina_atual = serializers.IntegerField(
+        min_value=1, default=NUMERO_PAGINA_PADRAO
+    )
+    tamanho_pagina = serializers.IntegerField(
+        min_value=1,
+        max_value=NUMERO_REGISTROS_MAXIMO,
+        default=NUMERO_REGISTROS_PADRAO,
+    )
+    modalidade = serializers.ChoiceField(
+        choices=[modalidade.value for modalidade in ModalidadePedagogica],
+        required=False,
+    )
+    periodo = serializers.ChoiceField(choices=PERIODOS_CHOICES, required=False)
+    nome = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=TAMANHO_MAXIMO_NOME,
     )
 
 

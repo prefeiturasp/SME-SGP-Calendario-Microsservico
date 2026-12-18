@@ -4,6 +4,7 @@ from django.urls import path
 
 from apps.abrangencia.api.views import (
     AnosLetivosAbrangenciaView,
+    CalendariosAbrangenciaView,
     DresAbrangenciaView,
     UesAbrangenciaView,
 )
@@ -13,6 +14,11 @@ urlpatterns = [
         "anos-letivos",
         AnosLetivosAbrangenciaView.as_view(),
         name="abrangencia-anos-letivos",
+    ),
+    path(
+        "calendarios",
+        CalendariosAbrangenciaView.as_view(),
+        name="abrangencia-calendarios",
     ),
     path(
         "dres",

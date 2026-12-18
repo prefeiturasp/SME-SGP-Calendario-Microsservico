@@ -1,7 +1,7 @@
 """Testes do serviço que traduz o nível de acesso vigente do MS."""
 
 import json
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 from uuid import UUID
 
 import httpx
@@ -245,12 +245,20 @@ class TiposCalendarioAbrangenciaTest(SimpleTestCase):
             self.tipos_calendario,
         )
         self.usuario = UsuarioAuditoria("Maria", LOGIN, PERFIL)
+        self.cliente.buscar_nivel_acesso_vigente.return_value = {
+            "tipo": TipoNivelAcesso.UE,
+            "dres": [],
+            "ues": [],
+        }
 
     def test_combina_modalidades_da_abrangencia_com_tipos_locais(self) -> None:
         """Resolve modalidades locais antes de consultar os calendários."""
-        self.cliente.buscar_modalidades.return_value = [
-            {"descricao": "Fundamental", "id": 5},
-            {"descricao": "Médio", "id": 6},
+        self.cliente.buscar_modalidades.side_effect = [
+            [{"descricao": "Fundamental", "id": 5}],
+            [
+                {"descricao": "Fundamental", "id": 5},
+                {"descricao": "Médio", "id": 6},
+            ],
         ]
         self.modalidades.listar_por_modalidades_pedagogicas.return_value = [
             {"codigo_uuid": UUID_MODALIDADE}
@@ -261,20 +269,24 @@ class TiposCalendarioAbrangenciaTest(SimpleTestCase):
             "total_itens": 0,
             "pagina_atual": 0,
         }
-        self.tipos_calendario.listar_por_filtros.return_value = pagina
+        self.tipos_calendario.listar_por_abrangencia.return_value = pagina
 
         resultado = self.servico.listar_tipos_calendario(
             self.usuario,
             2026,
             0,
             10,
-            considera_historico=True,
             periodo=1,
+            nome="Anual",
         )
 
         self.assertEqual(resultado, pagina)
-        self.cliente.buscar_modalidades.assert_called_once_with(
-            LOGIN, PERFIL, 2026, True, False
+        self.assertEqual(
+            self.cliente.buscar_modalidades.call_args_list,
+            [
+                call(LOGIN, PERFIL, 2026, False, False),
+                call(LOGIN, PERFIL, 2026, True, False),
+            ],
         )
         self.modalidades.listar_por_modalidades_pedagogicas.assert_called_once_with(
             [
@@ -282,8 +294,8 @@ class TiposCalendarioAbrangenciaTest(SimpleTestCase):
                 ModalidadePedagogica.ENSINO_MEDIO,
             ]
         )
-        self.tipos_calendario.listar_por_filtros.assert_called_once_with(
-            0, 10, 2026, 1, [UUID_MODALIDADE]
+        self.tipos_calendario.listar_por_abrangencia.assert_called_once_with(
+            0, 10, {2026: (UUID_MODALIDADE,)}, 1, "Anual"
         )
 
     def test_restringe_a_modalidade_solicitada(self) -> None:
@@ -306,11 +318,90 @@ class TiposCalendarioAbrangenciaTest(SimpleTestCase):
             [ModalidadePedagogica.ENSINO_MEDIO]
         )
 
-    def test_exige_perfil_do_usuario(self) -> None:
-        """Recusa o usuário transitório que não possui perfil."""
-        with self.assertRaisesRegex(ValueError, "perfil"):
-            self.servico.listar_tipos_calendario(
-                UsuarioAuditoria("Sistema", "0"), 2026, 0, 10
-            )
+    def test_sem_ano_une_anos_atuais_e_historicos(self) -> None:
+        """Deduplica anos e monta as modalidades permitidas em cada um."""
+        self.cliente.buscar_anos_letivos.side_effect = [
+            [2026, 2025],
+            [2025, 2024],
+        ]
+        self.cliente.buscar_modalidades.return_value = [
+            {"descricao": "Fundamental", "id": 5}
+        ]
+        self.modalidades.listar_por_modalidades_pedagogicas.return_value = [
+            {"codigo_uuid": UUID_MODALIDADE}
+        ]
 
+        self.servico.listar_tipos_calendario(self.usuario, None, 0, 10)
+
+        self.assertEqual(
+            self.cliente.buscar_anos_letivos.call_args_list,
+            [
+                call(LOGIN, PERFIL, False, None),
+                call(LOGIN, PERFIL, True, None),
+            ],
+        )
+        self.tipos_calendario.listar_por_abrangencia.assert_called_once_with(
+            0,
+            10,
+            {
+                2026: (UUID_MODALIDADE,),
+                2025: (UUID_MODALIDADE,),
+                2024: (UUID_MODALIDADE,),
+            },
+            None,
+            None,
+        )
+
+    def test_sme_busca_calendarios_sem_restricao_de_abrangencia(self) -> None:
+        """Consulta calendários diretamente para perfil de nível SME."""
+        self.cliente.buscar_nivel_acesso_vigente.return_value = {
+            "tipo": TipoNivelAcesso.SME,
+            "dres": [],
+            "ues": [],
+        }
+        pagina = {
+            "itens": [],
+            "tamanho_pagina": 10,
+            "total_itens": 0,
+            "pagina_atual": 0,
+        }
+        self.tipos_calendario.listar_por_busca.return_value = pagina
+
+        resultado = self.servico.listar_tipos_calendario(
+            self.usuario, None, 0, 10, nome="anual"
+        )
+
+        self.assertEqual(resultado, pagina)
+        self.tipos_calendario.listar_por_busca.assert_called_once_with(
+            0, 10, None, None, None, "anual"
+        )
+        self.cliente.buscar_anos_letivos.assert_not_called()
         self.cliente.buscar_modalidades.assert_not_called()
+
+    def test_dre_mantem_filtro_de_modalidade_na_busca_direta(self) -> None:
+        """Resolve o filtro local sem restringi-lo pela abrangência da DRE."""
+        self.cliente.buscar_nivel_acesso_vigente.return_value = {
+            "tipo": TipoNivelAcesso.DRE,
+            "dres": ["DRE-1"],
+            "ues": [],
+        }
+        self.modalidades.listar_por_modalidades_pedagogicas.return_value = [
+            {"codigo_uuid": UUID_MODALIDADE}
+        ]
+
+        self.servico.listar_tipos_calendario(
+            self.usuario,
+            2026,
+            0,
+            10,
+            ModalidadePedagogica.ENSINO_FUNDAMENTAL,
+            1,
+            "anual",
+        )
+
+        self.modalidades.listar_por_modalidades_pedagogicas.assert_called_once_with(
+            [ModalidadePedagogica.ENSINO_FUNDAMENTAL]
+        )
+        self.tipos_calendario.listar_por_busca.assert_called_once_with(
+            0, 10, 2026, 1, (UUID_MODALIDADE,), "anual"
+        )

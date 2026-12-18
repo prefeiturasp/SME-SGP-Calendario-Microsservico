@@ -1,15 +1,22 @@
 """Testes das views HTTP do app abrangencia."""
 
 from unittest.mock import MagicMock, patch
+from uuid import UUID
 
 from django.test import SimpleTestCase
 from rest_framework.test import APIClient
 
-from apps.core.tests.usuarios import PERFIL_TESTE, autenticar_usuario
+from apps.core.constants import ModalidadePedagogica
+from apps.core.tests.usuarios import (
+    PERFIL_TESTE,
+    USUARIO_TESTE,
+    autenticar_usuario,
+)
 
 URL = "/api/v1/abrangencia/anos-letivos"
 URL_DRES = "/api/v1/abrangencia/dres"
 URL_UES = "/api/v1/abrangencia/dres/108100/ues"
+URL_CALENDARIOS = "/api/v1/abrangencia/calendarios"
 SERVICO = "apps.abrangencia.api.views.ServicoAbrangencia"
 
 
@@ -234,5 +241,94 @@ class TestUesAbrangenciaView(SimpleTestCase):
     def test_exige_autenticacao(self) -> None:
         """Recusa a consulta sem um token Bearer válido."""
         resposta = APIClient().get(URL_UES)
+
+        self.assertEqual(resposta.status_code, 401)
+
+
+class TestCalendariosAbrangenciaView(SimpleTestCase):
+    """Confere o endpoint de calendários por abrangência."""
+
+    def setUp(self) -> None:
+        """Prepara um cliente autenticado."""
+        self.cliente = APIClient()
+        autenticar_usuario(self.cliente)
+
+    @patch(SERVICO)
+    def test_lista_calendarios_com_filtro_por_nome(
+        self, servico: MagicMock
+    ) -> None:
+        """Repassa os filtros e devolve uma página no contrato público."""
+        modalidade = UUID("3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")
+        codigo = UUID("e7412d9c-e17d-481a-9726-c1a531f42a3f")
+        servico.return_value.listar_tipos_calendario.return_value = {
+            "itens": [
+                {
+                    "codigo_uuid": codigo,
+                    "nome": "Calendário anual",
+                    "ano_letivo": 2026,
+                    "periodo": 1,
+                    "modalidade_codigo_uuid": modalidade,
+                    "semestre": None,
+                    "migrado": False,
+                    "situacao": True,
+                }
+            ],
+            "tamanho_pagina": 20,
+            "total_itens": 1,
+            "pagina_atual": 1,
+        }
+
+        resposta = self.cliente.get(
+            URL_CALENDARIOS,
+            {
+                "ano_letivo": "2026",
+                "pagina_atual": "2",
+                "tamanho_pagina": "20",
+                "modalidade": "5",
+                "periodo": "1",
+                "nome": "anual",
+            },
+        )
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(resposta.json()["pagina_atual"], 2)
+        self.assertEqual(
+            resposta.json()["itens"][0]["nome"], "Calendário anual"
+        )
+        servico.return_value.listar_tipos_calendario.assert_called_once_with(
+            USUARIO_TESTE.auditoria,
+            2026,
+            1,
+            20,
+            ModalidadePedagogica.ENSINO_FUNDAMENTAL,
+            1,
+            "anual",
+        )
+
+    @patch(SERVICO)
+    def test_aceita_consulta_sem_ano_letivo(self, servico: MagicMock) -> None:
+        """Delega a consulta de todos os anos quando o filtro está ausente."""
+        servico.return_value.listar_tipos_calendario.return_value = {
+            "itens": [],
+            "tamanho_pagina": 10,
+            "total_itens": 0,
+            "pagina_atual": 0,
+        }
+        resposta = self.cliente.get(URL_CALENDARIOS, {"nome": "anual"})
+
+        self.assertEqual(resposta.status_code, 200)
+        servico.return_value.listar_tipos_calendario.assert_called_once_with(
+            USUARIO_TESTE.auditoria,
+            None,
+            0,
+            10,
+            None,
+            None,
+            "anual",
+        )
+
+    def test_exige_autenticacao(self) -> None:
+        """Recusa a consulta sem um token Bearer válido."""
+        resposta = APIClient().get(URL_CALENDARIOS, {"ano_letivo": 2026})
 
         self.assertEqual(resposta.status_code, 401)

@@ -10,15 +10,19 @@ from rest_framework.response import Response
 from apps.abrangencia.serializers import (
     DreAbrangenciaSerializer,
     FiltroAnosLetivosSerializer,
+    FiltroCalendariosSerializer,
     FiltroDresSerializer,
     FiltroUesSerializer,
     UeConsultaAbrangenciaSerializer,
 )
 from apps.abrangencia.services import ServicoAbrangencia
+from apps.calendario.serializers import TipoCalendarioItemSerializer
 from apps.core.api.schema import ERROS_DE_AUTENTICACAO_E_PERMISSAO
 from apps.core.api.views import ViewAutenticada
 from apps.core.authentication import UsuarioSGP
-from apps.core.serializers import ErroSerializer
+from apps.core.constants import ModalidadePedagogica
+from apps.core.serializers import ErroSerializer, RespostaPaginadaSerializer
+from apps.core.usuario_requisicao import exigir_usuario
 
 
 class AnosLetivosAbrangenciaView(ViewAutenticada):
@@ -177,4 +181,62 @@ class UesAbrangenciaView(ViewAutenticada):
             dados["filtrar_tipo_escola_por_ano_letivo"],
         )
         resposta = UeConsultaAbrangenciaSerializer(ues, many=True)
+        return Response(resposta.data)
+
+
+class CalendariosAbrangenciaView(ViewAutenticada):
+    """Lista os calendários disponíveis na abrangência do perfil."""
+
+    @extend_schema(
+        tags=["Abrangência"],
+        summary="Listar calendários por abrangência",
+        description=(
+            "Lista os calendários cujas modalidades estão disponíveis "
+            "para o perfil ativo do usuário, considerando a abrangência "
+            "atual e histórica."
+        ),
+        parameters=[FiltroCalendariosSerializer],
+        request=None,
+        responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
+            200: OpenApiResponse(
+                response=RespostaPaginadaSerializer,
+                description="Calendários disponíveis para o perfil.",
+            ),
+            400: OpenApiResponse(
+                response=ErroSerializer,
+                description="Filtros da consulta inválidos.",
+            ),
+        },
+        operation_id="abrangencia_calendarios_listar",
+    )
+    def get(self, request: Request) -> Response:
+        """Valida os filtros e devolve os calendários do perfil.
+
+        Args:
+            request: Requisição com filtros e paginação na query.
+
+        Returns:
+            Página de calendários disponíveis para o perfil ativo.
+        """
+        filtro = FiltroCalendariosSerializer(data=request.query_params)
+        filtro.is_valid(raise_exception=True)
+        dados = filtro.validated_data
+        modalidade = dados.get("modalidade")
+        if modalidade is not None:
+            modalidade = ModalidadePedagogica(modalidade)
+        pagina_atual = dados["pagina_atual"]
+        pagina = ServicoAbrangencia().listar_tipos_calendario(
+            exigir_usuario(request),
+            dados.get("ano_letivo"),
+            pagina_atual - 1,
+            dados["tamanho_pagina"],
+            modalidade,
+            dados.get("periodo"),
+            dados.get("nome") or None,
+        )
+        itens = TipoCalendarioItemSerializer(pagina["itens"], many=True).data
+        resposta = RespostaPaginadaSerializer(
+            {**pagina, "itens": itens, "pagina_atual": pagina_atual}
+        )
         return Response(resposta.data)
