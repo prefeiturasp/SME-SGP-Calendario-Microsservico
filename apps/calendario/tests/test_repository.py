@@ -138,6 +138,12 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
             modalidade=outra_modalidade,
             periodo=1,
         )
+        TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Nome diferente",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
 
         modalidade_uuid = self.modalidade.codigo_uuid
         assert modalidade_uuid is not None
@@ -147,11 +153,62 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
             2026,
             1,
             [modalidade_uuid],
+            "PERMITIDO",
         )
 
         self.assertEqual(pagina["total_itens"], 1)
         self.assertEqual(
             pagina["itens"][0]["codigo_uuid"], esperado.codigo_uuid
+        )
+
+    def test_listar_por_abrangencia_respeita_modalidades_de_cada_ano(
+        self,
+    ) -> None:
+        """Não combina a modalidade permitida com um ano diferente."""
+        outra_modalidade = Modalidade.objects.create(
+            descricao="EJA",
+            codigo_uuid=uuid4(),
+        )
+        permitido_2025 = TipoCalendario.objects.create(
+            ano_letivo=2025,
+            nome="Fundamental 2025",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        permitido_2026 = TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="EJA 2026",
+            modalidade=outra_modalidade,
+            periodo=1,
+        )
+        TipoCalendario.objects.create(
+            ano_letivo=2025,
+            nome="EJA 2025",
+            modalidade=outra_modalidade,
+            periodo=1,
+        )
+        TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Fundamental 2026",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        modalidade_uuid = self.modalidade.codigo_uuid
+        outra_uuid = outra_modalidade.codigo_uuid
+        assert modalidade_uuid is not None
+        assert outra_uuid is not None
+
+        pagina = self.repositorio.listar_por_abrangencia(
+            0,
+            10,
+            {2025: [modalidade_uuid], 2026: [outra_uuid]},
+            None,
+        )
+
+        self.assertEqual(pagina["total_itens"], 2)
+        self.assertEqual(
+            {item["codigo_uuid"] for item in pagina["itens"]},
+            {permitido_2025.codigo_uuid, permitido_2026.codigo_uuid},
         )
 
     def test_exclui_por_lista_de_uuids(self) -> None:

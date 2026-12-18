@@ -169,6 +169,10 @@ usuário que executa a ação, que fica gravado na auditoria:
 
 | Método | Rota | Autenticação | Descrição |
 |--------|------|--------------|-----------|
+| GET | `/api/v1/abrangencia/anos-letivos` | Bearer | Lista os anos letivos disponíveis para o perfil ativo, com os filtros opcionais `considera_historico` e `ano_minimo` |
+| GET | `/api/v1/abrangencia/calendarios` | Bearer | Lista paginada dos calendários disponíveis nas abrangências atual e histórica do perfil, com filtros opcionais de ano letivo, nome, modalidade e período |
+| GET | `/api/v1/abrangencia/dres` | Bearer | Lista as DREs disponíveis para o perfil ativo, com filtros opcionais de histórico, modalidade, período, ano letivo e texto |
+| GET | `/api/v1/abrangencia/dres/{codigo_dre}/ues` | Bearer | Lista as UEs da DRE disponíveis para o perfil ativo, com filtros opcionais de histórico, modalidade, período, ano letivo, texto, anos de turma e novas UEs |
 | GET | `/api/v1/calendarios/tipos` | Aberta (provisório) | Lista paginada de tipos de calendário (`pagina_atual`, `tamanho_pagina`) |
 | POST | `/api/v1/calendarios/tipos` | Aberta (provisório) | Cadastra um tipo de calendário e responde 201 com o registro criado |
 | GET | `/api/v1/calendarios/tipos/{codigo_uuid}` | Aberta (provisório) | Consulta um tipo de calendário pelo código |

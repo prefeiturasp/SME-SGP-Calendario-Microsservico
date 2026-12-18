@@ -419,6 +419,7 @@ class TestServicoTipoCalendarioConsulta(SimpleTestCase):
             2026,
             1,
             [UUID_MODALIDADE, UUID_MODALIDADE_ALTERNATIVA],
+            "EJA",
         )
 
         self.assertEqual(resultado, pagina)
@@ -428,6 +429,30 @@ class TestServicoTipoCalendarioConsulta(SimpleTestCase):
             2026,
             1,
             [UUID_MODALIDADE, UUID_MODALIDADE_ALTERNATIVA],
+            "EJA",
+        )
+
+    def test_listar_por_abrangencia_delega_modalidades_por_ano(self) -> None:
+        """Mantém a associação entre ano e modalidades no repository."""
+        pagina = {
+            "itens": [],
+            "tamanho_pagina": 10,
+            "total_itens": 0,
+            "pagina_atual": 0,
+        }
+        modalidades_por_ano = {
+            2026: [UUID_MODALIDADE],
+            2025: [UUID_MODALIDADE_ALTERNATIVA],
+        }
+        self.repositorio.listar_por_abrangencia.return_value = pagina
+
+        resultado = self.servico.listar_por_abrangencia(
+            0, 10, modalidades_por_ano, 1, "Anual"
+        )
+
+        self.assertEqual(resultado, pagina)
+        self.repositorio.listar_por_abrangencia.assert_called_once_with(
+            0, 10, modalidades_por_ano, 1, "Anual"
         )
 
     def test_obter_por_uuid_retorna_registro_encontrado(self) -> None:

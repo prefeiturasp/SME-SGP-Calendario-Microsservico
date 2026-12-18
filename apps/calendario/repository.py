@@ -4,7 +4,7 @@
 primitivos, nunca instâncias de model.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, time
 from typing import cast
 from uuid import UUID, uuid4
@@ -97,8 +97,9 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
         ano_letivo: int,
         periodo: int | None,
         modalidades: Sequence[UUID],
+        nome: str | None = None,
     ) -> RespostaPaginada:
-        """Lista tipos restritos por ano, período e modalidades.
+        """Lista tipos restritos por ano, período, modalidades e nome.
 
         Args:
             pagina_atual: Número da página, iniciado em zero.
@@ -106,6 +107,7 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
             ano_letivo: Ano letivo dos tipos de calendário.
             periodo: Período usado no filtro, quando informado.
             modalidades: UUIDs das modalidades permitidas.
+            nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
 
         Returns:
             Itens filtrados e metadados da paginação.
@@ -113,12 +115,96 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
         Raises:
             ValueError: Quando os parâmetros de paginação são negativos.
         """
-        registros = self._registros_enriquecidos().filter(
-            ano_letivo=ano_letivo,
-            modalidade__codigo_uuid__in=modalidades,
+        return self.listar_por_abrangencia(
+            pagina_atual,
+            tamanho_pagina,
+            {ano_letivo: modalidades},
+            periodo,
+            nome,
+        )
+
+    def listar_por_abrangencia(
+        self,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        modalidades_por_ano: Mapping[int, Sequence[UUID]],
+        periodo: int | None,
+        nome: str | None = None,
+    ) -> RespostaPaginada:
+        """Lista tipos pelas modalidades permitidas em cada ano.
+
+        Args:
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            modalidades_por_ano: UUIDs permitidos, separados por ano letivo.
+            periodo: Período usado no filtro, quando informado.
+            nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+
+        Returns:
+            Itens filtrados e metadados da paginação.
+
+        Raises:
+            ValueError: Quando os parâmetros de paginação são negativos.
+        """
+        criterio = models.Q()
+        for ano_letivo, modalidades in modalidades_por_ano.items():
+            criterio |= models.Q(
+                ano_letivo=ano_letivo,
+                modalidade__codigo_uuid__in=modalidades,
+            )
+        registros = self._registros_enriquecidos()
+        registros = (
+            registros.filter(criterio) if criterio else registros.none()
         )
         if periodo is not None:
             registros = registros.filter(periodo=periodo)
+        if nome:
+            registros = registros.filter(nome__icontains=nome)
+        registros = registros.order_by("-criado_em", "-id")
+        return self._paginar(
+            registros,
+            pagina_atual,
+            tamanho_pagina,
+            self.campos_publicos,
+        )
+
+    def listar_por_busca(
+        self,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        ano_letivo: int | None,
+        periodo: int | None,
+        modalidades: Sequence[UUID] | None,
+        nome: str | None = None,
+    ) -> RespostaPaginada:
+        """Lista tipos sem aplicar restrição de abrangência.
+
+        Args:
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            ano_letivo: Ano usado no filtro, quando informado.
+            periodo: Período usado no filtro, quando informado.
+            modalidades: UUIDs usados no filtro; ``None`` não restringe por
+                modalidade e uma sequência vazia não retorna registros.
+            nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+
+        Returns:
+            Itens filtrados e metadados da paginação.
+
+        Raises:
+            ValueError: Quando os parâmetros de paginação são negativos.
+        """
+        registros = self._registros_enriquecidos()
+        if ano_letivo is not None:
+            registros = registros.filter(ano_letivo=ano_letivo)
+        if periodo is not None:
+            registros = registros.filter(periodo=periodo)
+        if modalidades is not None:
+            registros = registros.filter(
+                modalidade__codigo_uuid__in=modalidades
+            )
+        if nome:
+            registros = registros.filter(nome__icontains=nome)
         registros = registros.order_by("-criado_em", "-id")
         return self._paginar(
             registros,

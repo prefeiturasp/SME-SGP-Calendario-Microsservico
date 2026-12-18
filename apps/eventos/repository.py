@@ -18,7 +18,7 @@ from apps.abrangencia.constants import TipoNivelAcesso
 from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
 from apps.calendario.models import Dre, FeriadoCalendario, TipoCalendario, Ue
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
-from apps.core.constants import CodigoTipoEvento, TipoFeriado
+from apps.core.constants import CodigoTipoEvento
 from apps.core.models import AcaoOutbox
 from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento, EventoFechamento, EventoTipo

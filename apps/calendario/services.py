@@ -116,6 +116,7 @@ class ServicoReplicacaoEventosFeriado:
         Args:
             tipo_calendario_id: Chave interna do calendário de destino.
             ano_letivo: Ano usado nas datas dos eventos.
+            usuario: Responsável pela criação dos feriados móveis ausentes.
 
         Raises:
             TipoCalendarioError: Quando o tipo de evento Feriado não existe,
@@ -293,8 +294,9 @@ class ServicoTipoCalendario:
         ano_letivo: int,
         periodo: int | None,
         modalidades: Sequence[UUID],
+        nome: str | None = None,
     ) -> RespostaPaginada:
-        """Lista tipos por ano, período e modalidades permitidas.
+        """Lista tipos por ano, período, modalidades permitidas e nome.
 
         Args:
             pagina_atual: Número da página, iniciado em zero.
@@ -302,6 +304,7 @@ class ServicoTipoCalendario:
             ano_letivo: Ano letivo dos tipos de calendário.
             periodo: Período usado no filtro, quando informado.
             modalidades: UUIDs das modalidades permitidas.
+            nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
 
         Returns:
             Página de tipos de calendário filtrados.
@@ -312,6 +315,73 @@ class ServicoTipoCalendario:
             ano_letivo,
             periodo,
             modalidades,
+            nome,
+        )
+
+    def listar_por_abrangencia(
+        self,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        modalidades_por_ano: Mapping[int, Sequence[UUID]],
+        periodo: int | None,
+        nome: str | None = None,
+    ) -> RespostaPaginada:
+        """Lista tipos pelas modalidades permitidas em cada ano.
+
+        Args:
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            modalidades_por_ano: UUIDs permitidos, separados por ano letivo.
+            periodo: Período usado no filtro, quando informado.
+            nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+
+        Returns:
+            Página de tipos de calendário permitidos pela abrangência.
+
+        Raises:
+            ValueError: Quando os parâmetros de paginação são negativos.
+        """
+        return self.repositorio.listar_por_abrangencia(
+            pagina_atual,
+            tamanho_pagina,
+            modalidades_por_ano,
+            periodo,
+            nome,
+        )
+
+    def listar_por_busca(
+        self,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        ano_letivo: int | None,
+        periodo: int | None,
+        modalidades: Sequence[UUID] | None,
+        nome: str | None = None,
+    ) -> RespostaPaginada:
+        """Lista tipos sem aplicar restrição de abrangência.
+
+        Args:
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            ano_letivo: Ano usado no filtro, quando informado.
+            periodo: Período usado no filtro, quando informado.
+            modalidades: UUIDs usados no filtro; ``None`` não restringe por
+                modalidade e uma sequência vazia não retorna registros.
+            nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+
+        Returns:
+            Página de tipos de calendário filtrados.
+
+        Raises:
+            ValueError: Quando os parâmetros de paginação são negativos.
+        """
+        return self.repositorio.listar_por_busca(
+            pagina_atual,
+            tamanho_pagina,
+            ano_letivo,
+            periodo,
+            modalidades,
+            nome,
         )
 
     def inserir(
