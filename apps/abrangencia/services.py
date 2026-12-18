@@ -33,6 +33,7 @@ from apps.core.excecoes import ErroDominio
 from apps.core.repository import RespostaPaginada
 
 logger = logging.getLogger(__name__)
+MENSAGEM_PERFIL_USUARIO_OBRIGATORIO = "O perfil do usuário deve ser informado."
 
 
 class ServicoAbrangencia:
@@ -186,7 +187,7 @@ class ServicoAbrangencia:
             ErroDominio: Quando a consulta ao MS-Abrangência falha.
         """
         if usuario.perfil is None:
-            raise ValueError("O perfil do usuário deve ser informado.")
+            raise ValueError(MENSAGEM_PERFIL_USUARIO_OBRIGATORIO)
         abrangencia = self.obter_vigente(usuario.rf, usuario.perfil)
         if abrangencia.nivel != TipoNivelAcesso.UE:
             modalidades = self._modalidades_solicitadas(modalidade)
@@ -254,7 +255,7 @@ class ServicoAbrangencia:
         if ano_letivo is not None:
             return [ano_letivo]
         if usuario.perfil is None:
-            raise ValueError("O perfil do usuário deve ser informado.")
+            raise ValueError(MENSAGEM_PERFIL_USUARIO_OBRIGATORIO)
         anos = self.listar_anos_letivos(usuario.rf, usuario.perfil, False)
         anos_historicos = self.listar_anos_letivos(
             usuario.rf, usuario.perfil, True
@@ -282,7 +283,7 @@ class ServicoAbrangencia:
             ErroDominio: Quando a consulta ao MS-Abrangência falha.
         """
         if usuario.perfil is None:
-            raise ValueError("O perfil do usuário deve ser informado.")
+            raise ValueError(MENSAGEM_PERFIL_USUARIO_OBRIGATORIO)
         atuais = self.listar_modalidades(
             usuario.rf, usuario.perfil, ano_letivo, False
         )
