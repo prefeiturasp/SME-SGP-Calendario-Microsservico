@@ -54,7 +54,6 @@ from apps.fechamento.repository import (
 )
 from apps.fechamento.validators import (
     abrangencia,
-    quantidade_bimestres,
     validar_bimestres,
     validar_periodo,
     validar_sobreposicao,
@@ -107,9 +106,7 @@ class ServicoReabertura:
         resposta = self._repositorio.listar_por_escopo(
             calendario["id"], dre_codigo, ue_codigo, pagina - 1, tamanho
         )
-        quantidade = quantidade_bimestres(
-            calendario["modalidade_id"], calendario["ano_letivo"]
-        )
+        quantidade = obter_politica(calendario["periodo"]).quantidade_bimestres
         itens = [
             {**item, "quantidade_bimestres_calendario": quantidade}
             for item in resposta["itens"]
@@ -137,9 +134,9 @@ class ServicoReabertura:
             ) from None
         return {
             **reabertura,
-            "quantidade_bimestres_calendario": quantidade_bimestres(
-                reabertura["modalidade_id"], reabertura["ano_letivo"]
-            ),
+            "quantidade_bimestres_calendario": obter_politica(
+                reabertura["periodo"]
+            ).quantidade_bimestres,
             "abrangencia": abrangencia(
                 reabertura["dre_codigo"], reabertura["ue_codigo"]
             ),
@@ -245,7 +242,7 @@ class ServicoReabertura:
 
         Args:
             dados: Dados recebidos.
-            calendario: Id, ano letivo e modalidade do calendário.
+            calendario: Id e período do calendário.
             ignorar_id: Reabertura em alteração, que não conflita
                 consigo mesma.
 
@@ -261,9 +258,7 @@ class ServicoReabertura:
         validar_periodo(dados["data_inicio"], dados["data_fim"])
         validar_bimestres(
             dados["bimestres"],
-            quantidade_bimestres(
-                calendario["modalidade_id"], calendario["ano_letivo"]
-            ),
+            obter_politica(calendario["periodo"]).quantidade_bimestres,
         )
         validar_sobreposicao(
             dados["data_inicio"],
@@ -323,7 +318,7 @@ class ServicoReabertura:
             bloquear: Bloqueia o calendário até o fim da transação.
 
         Returns:
-            Id, ano letivo e modalidade do calendário.
+            Id, ano letivo, modalidade e período do calendário.
 
         Raises:
             ErroDominio: ``CALENDARIO_NAO_ENCONTRADO`` quando o calendário

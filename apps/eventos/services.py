@@ -4,6 +4,7 @@ Orquestra os repositórios. Não importa do DRF nem do HTTP do Django.
 """
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -22,8 +23,6 @@ from apps.core.constants import (
     QUANTIDADE_REGISTROS_MAXIMO,
     QUANTIDADE_REGISTROS_PADRAO,
     CodigoTipoEvento,
-    EventoLetivo,
-    LocalOcorrencia,
     StatusEvento,
     TipoData,
     TipoFeriado,
@@ -55,6 +54,8 @@ from apps.motor_dias_letivos.dominio.dados_calendario import (
 )
 from apps.motor_dias_letivos.dominio.validacao_eventos import (
     exige_aprovacao,
+    letivo_coerente_com_tipo,
+    tipo_feriado_valido,
     validar_evento,
 )
 from apps.motor_dias_letivos.repository import montar_calendario
@@ -100,18 +101,6 @@ def _vazio_para_nulo(valor: Any) -> Any:
     return valor or None
 
 
-CAMPOS_DA_SERIE = (
-    "nome",
-    "descricao",
-    "letivo",
-    "feriado_id",
-    "tipo_calendario_id",
-    "tipo_evento_id",
-    "dre_id",
-    "ue_id",
-)
-
-
 def _motivo(erro: ErroDominio) -> str:
     """Resume por que o evento foi recusado.
 
@@ -125,6 +114,37 @@ def _motivo(erro: ErroDominio) -> str:
         str(getattr(detalhe, "mensagem", detalhe)) for detalhe in erro.detalhes
     )
     return " ".join(mensagens) or erro.mensagem
+
+
+def _data_recusada(data: date, erro: ErroDominio) -> dict[str, object]:
+    """Retorno para uma data recusada da série.
+
+    Args:
+        data: Data do evento recusado.
+        erro: Erro que recusou o evento.
+
+    Returns:
+        Linha com a data, o motivo e ``sucesso`` falso.
+    """
+    return {"mensagem": f"{data:%d/%m/%Y} - {_motivo(erro)}", "sucesso": False}
+
+
+def _sem_o_evento(calendario: Calendario, evento_id: int) -> Calendario:
+    """Retira do calendário a versão gravada do evento em alteração.
+
+    Assim o evento não é validado contra si mesmo.
+
+    Args:
+        calendario: Calendário montado para a validação.
+        evento_id: Evento sendo alterado.
+
+    Returns:
+        O mesmo calendário, sem esse evento.
+    """
+    return replace(
+        calendario,
+        eventos=tuple(e for e in calendario.eventos if e.id != evento_id),
+    )
 
 
 def _dre_e_ue(dados: Mapping[str, Any]) -> tuple[str | None, str | None]:
@@ -334,6 +354,7 @@ class ServicoEvento:
                 "evento_pai_id"
             ):
                 resultado += self._alterar_serie(
+                    dados,
                     evento_id,
                     cast(int, atual["evento_pai_id"]),
                     campos,
@@ -498,6 +519,7 @@ class ServicoEvento:
 
     def _alterar_serie(
         self,
+        dados: Mapping[str, Any],
         evento_id: int,
         evento_pai_id: int,
         campos: Mapping[str, Any],
@@ -505,36 +527,64 @@ class ServicoEvento:
     ) -> list[dict[str, object]]:
         """Repassa a alteração aos eventos seguintes da série.
 
-        Os eventos seguintes não passam pelas validações do motor e
-        mantêm as próprias datas.
+        Cada evento seguinte mantém as próprias datas e é validado como
+        uma alteração comum; se for recusado, fica como estava sem impedir
+        os demais. Evento de feriado, em aprovação, somente leitura,
+        gerado pelo sistema ou criado pelo fechamento nunca é alterado
+        pela série.
 
         Args:
+            dados: Dados do evento recebidos na requisição.
             evento_id: Evento alterado.
             evento_pai_id: Primeiro evento da série.
             campos: Campos do evento já alterado.
             usuario: Usuário que está alterando.
 
         Returns:
-            Total de eventos da série que receberam a alteração.
-
-        Raises:
-            ErroDominio: Quando algum evento seguinte é feriado.
+            Total de eventos da série alterados e uma linha para cada
+            evento recusado, com a data e o motivo.
         """
+        calendario = self._calendario(campos, evento_id)
         seguintes = self._repositorio.listar_ids_da_serie(
             evento_pai_id, evento_id, campos["data_inicio"]
         )
-        repassados = {campo: campos[campo] for campo in CAMPOS_DA_SERIE}
+        alterados = 0
+        recusadas: list[dict[str, object]] = []
         for identificador in seguintes:
-            if self._eh_feriado(self._repositorio.obter_por_id(identificador)):
-                raise _erro(CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO)
-            self._repositorio.atualizar(identificador, repassados, usuario)
+            atual = self._repositorio.obter_por_id(identificador)
+            inicio = cast(date, atual["data_inicio"])
+            ocorrencia = {
+                **dados,
+                "data_inicio": inicio,
+                "data_fim": atual["data_fim"] or inicio,
+                "data_confirmada": False,
+            }
+            try:
+                with transaction.atomic():
+                    if self._eh_feriado(atual):
+                        raise _erro(
+                            CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO
+                        )
+                    self._conferir_alteravel(atual)
+                    campos_data, status = self._preparar(
+                        ocorrencia,
+                        identificador,
+                        _sem_o_evento(calendario, identificador),
+                    )
+                    self._repositorio.atualizar(
+                        identificador,
+                        {**campos_data, "status": status},
+                        usuario,
+                    )
+                alterados += 1
+            except ErroDominio as erro:
+                recusadas.append(_data_recusada(inicio, erro))
         return [
             {
-                "mensagem": (
-                    f"{len(seguintes)} evento(s) da série alterado(s)."
-                ),
+                "mensagem": f"{alterados} evento(s) da série alterado(s).",
                 "sucesso": True,
-            }
+            },
+            *recusadas,
         ]
 
     def _gravar(
@@ -659,12 +709,7 @@ class ServicoEvento:
                     self._gravar(campos_data, status, usuario, evento_pai_id)
                 criados += 1
             except ErroDominio as erro:
-                recusadas.append(
-                    {
-                        "mensagem": f"{data:%d/%m/%Y} - {_motivo(erro)}",
-                        "sucesso": False,
-                    }
-                )
+                recusadas.append(_data_recusada(data, erro))
         return [
             {
                 "mensagem": (
@@ -860,9 +905,12 @@ class ServicoEvento:
             or campos["data_fim"].year != calendario.tipo.ano_letivo
             or campos["dre_id"] is not None
             or campos["ue_id"] is not None
-            or tipo["local_ocorrencia"] != LocalOcorrencia.SME
-            or tipo["letivo"] != EventoLetivo.NAO
-            or int(campos["letivo"]) != EventoLetivo.NAO
+            or not tipo_feriado_valido(
+                tipo["local_ocorrencia"], tipo["letivo"]
+            )
+            or not letivo_coerente_com_tipo(
+                tipo["letivo"], int(campos["letivo"])
+            )
         ):
             raise _erro(CodigoErroEvento.FERIADO_MANUAL_INVALIDO)
         self._repositorio.bloquear_calendario(campos["tipo_calendario_id"])
@@ -956,13 +1004,7 @@ class ServicoEvento:
         )
         if evento_id is None:
             return calendario
-        return Calendario(
-            tipo=calendario.tipo,
-            ue_codigo=calendario.ue_codigo,
-            bimestres=calendario.bimestres,
-            eventos=tuple(e for e in calendario.eventos if e.id != evento_id),
-            feriados_fixos=calendario.feriados_fixos,
-        )
+        return _sem_o_evento(calendario, evento_id)
 
     def _validar_no_motor(
         self,

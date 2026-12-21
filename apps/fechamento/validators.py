@@ -4,37 +4,10 @@ from collections.abc import Iterable, Sequence
 from datetime import date
 from typing import Final
 
-from apps.fechamento.constants import (
-    MODALIDADES_SEMESTRAIS,
-    QUANTIDADE_BIMESTRES_ANUAL,
-    QUANTIDADE_BIMESTRES_SEMESTRAL,
-    ULTIMO_ANO_COM_QUATRO_BIMESTRES_SEMESTRAIS,
-    Abrangencia,
-)
+from apps.fechamento.constants import Abrangencia
 from apps.fechamento.erros import CodigoErroReabertura, erro_reabertura
 
 FORMATO_DATA: Final = "%d/%m/%Y"
-
-
-def quantidade_bimestres(modalidade_id: int | None, ano_letivo: int) -> int:
-    """Informa quantos bimestres o calendário tem.
-
-    EJA e CELP têm dois bimestres a partir de 2022; as demais
-    modalidades, e EJA e CELP até 2021, têm quatro.
-
-    Args:
-        modalidade_id: Modalidade do tipo de calendário.
-        ano_letivo: Ano letivo do tipo de calendário.
-
-    Returns:
-        Quantidade de bimestres do calendário.
-    """
-    if (
-        modalidade_id in MODALIDADES_SEMESTRAIS
-        and ano_letivo > ULTIMO_ANO_COM_QUATRO_BIMESTRES_SEMESTRAIS
-    ):
-        return QUANTIDADE_BIMESTRES_SEMESTRAL
-    return QUANTIDADE_BIMESTRES_ANUAL
 
 
 def abrangencia(dre_codigo: str | None, ue_codigo: str | None) -> Abrangencia:

@@ -38,6 +38,7 @@ CAMPOS_DETALHE = (
     "tipo_calendario__codigo_uuid",
     "tipo_calendario__ano_letivo",
     "tipo_calendario__modalidade_id",
+    "tipo_calendario__periodo",
     "dre__dre_id",
     "ue__ue_id",
     "criado_em",
@@ -175,7 +176,7 @@ class RepositorioReabertura:
                 que duas gravações no mesmo calendário não se cruzem.
 
         Returns:
-            Id, ano letivo e modalidade do calendário.
+            Id, ano letivo, modalidade e período do calendário.
 
         Raises:
             ObjectDoesNotExist: Quando o calendário não existe ou foi
@@ -186,9 +187,9 @@ class RepositorioReabertura:
             registros = registros.select_for_update()
         return cast(
             dict[str, Any],
-            registros.values("id", "ano_letivo", "modalidade_id").get(
-                codigo_uuid=codigo_uuid
-            ),
+            registros.values(
+                "id", "ano_letivo", "modalidade_id", "periodo"
+            ).get(codigo_uuid=codigo_uuid),
         )
 
     def obter_dre_id(self, dre_codigo: str) -> int | None:
@@ -541,6 +542,7 @@ class RepositorioReabertura:
             "tipo_calendario_uuid": linha["tipo_calendario__codigo_uuid"],
             "ano_letivo": linha["tipo_calendario__ano_letivo"],
             "modalidade_id": linha["tipo_calendario__modalidade_id"],
+            "periodo": linha["tipo_calendario__periodo"],
             "dre_codigo": linha["dre__dre_id"],
             "ue_codigo": linha["ue__ue_id"],
             "criado_em": momento_local(linha["criado_em"]),

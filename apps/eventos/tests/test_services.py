@@ -922,6 +922,23 @@ class AlterarTest(ServicoEventoTestCase):
         self.repositorio.atualizar.assert_not_called()
 
 
+def _ocorrencia(
+    identificador: int,
+    data: date,
+    feriado_id: int | None = None,
+    status: int = StatusEvento.APROVADO,
+) -> dict[str, object]:
+    """Monta um evento seguinte da série, de data única."""
+    return {
+        "id": identificador,
+        "status": status,
+        "tipo_evento_id": 20,
+        "feriado_id": feriado_id,
+        "data_inicio": data,
+        "data_fim": data,
+    }
+
+
 class AlterarSerieTest(ServicoEventoTestCase):
     """Confere a alteração da série de um evento."""
 
@@ -935,16 +952,31 @@ class AlterarSerieTest(ServicoEventoTestCase):
             "ue_id": None,
         }
         self.repositorio.listar_ids_da_serie.return_value = [8, 9]
+        ocorrencias = {
+            8: _ocorrencia(8, date(2026, 3, 17)),
+            9: _ocorrencia(9, date(2026, 3, 24)),
+            10: _ocorrencia(10, date(2026, 3, 31)),
+        }
+        self.repositorio.obter_por_id.side_effect = ocorrencias.get
 
-    def test_repassa_a_alteracao_as_seguintes(self) -> None:
-        """Os eventos seguintes recebem os campos comuns, sem as datas."""
-        resultado = self.servico.alterar(
+    def _alterar_serie(self, **alteracoes: Any) -> list[dict[str, object]]:
+        """Altera o evento pedindo a recorrência completa."""
+        return self.servico.alterar(
             CODIGO_EVENTO,
-            _dados_evento(
-                nome="Novo nome", alterar_a_recorrencia_completa=True
-            ),
+            _dados_evento(alterar_a_recorrencia_completa=True, **alteracoes),
             USUARIO,
         )
+
+    def _alterados(self) -> list[int]:
+        """Eventos gravados na alteração, na ordem."""
+        return [
+            chamada.args[0]
+            for chamada in self.repositorio.atualizar.call_args_list
+        ]
+
+    def test_repassa_a_alteracao_as_seguintes(self) -> None:
+        """Cada seguinte recebe a alteração e mantém a própria data."""
+        resultado = self._alterar_serie(nome="Novo nome")
 
         self.assertEqual(
             resultado,
@@ -960,12 +992,113 @@ class AlterarSerieTest(ServicoEventoTestCase):
             5, 7, date(2026, 3, 10)
         )
         chamadas = self.repositorio.atualizar.call_args_list
-        self.assertEqual([c.args[0] for c in chamadas], [7, 8, 9])
+        self.assertEqual(self._alterados(), [7, 8, 9])
         repassado = chamadas[1].args[1]
         self.assertEqual(repassado["nome"], "Novo nome")
-        self.assertNotIn("data_inicio", repassado)
-        self.assertNotIn("status", repassado)
+        self.assertEqual(repassado["data_inicio"], date(2026, 3, 17))
+        self.assertEqual(repassado["data_fim"], date(2026, 3, 17))
+        self.assertEqual(repassado["status"], StatusEvento.APROVADO)
         self.assertEqual(chamadas[2].args[2], USUARIO)
+
+    def test_seguintes_passam_pelo_motor_com_a_propria_data(self) -> None:
+        """O motor valida cada seguinte sem a confirmação do original."""
+        self._alterar_serie(data_confirmada=True)
+
+        validados = [
+            (chamada.args[0].id, chamada.args[0].inicio, chamada.args[2])
+            for chamada in self.validar.call_args_list
+        ]
+        self.assertEqual(
+            validados,
+            [
+                (7, date(2026, 3, 10), True),
+                (8, date(2026, 3, 17), False),
+                (9, date(2026, 3, 24), False),
+            ],
+        )
+
+    def test_cada_seguinte_e_validada_sem_a_versao_antiga(self) -> None:
+        """A ocorrência não é conferida contra a própria versão gravada."""
+        self.montar.return_value = _calendario(
+            *(_evento_do_motor(identificador) for identificador in (7, 8, 9))
+        )
+
+        self._alterar_serie()
+
+        eventos_conferidos = [
+            sorted(evento.id for evento in chamada.args[1].eventos)
+            for chamada in self.validar.call_args_list
+        ]
+        self.assertEqual(eventos_conferidos, [[8, 9], [9], [8]])
+
+    def test_seguinte_recusada_pelo_motor_e_listada(self) -> None:
+        """Uma data recusada não impede as demais (CA05)."""
+        self.repositorio.listar_ids_da_serie.return_value = [8, 9, 10]
+        violacao = Violacao(CodigoViolacao.FERIADO_SEM_LIBERACAO, "Feriado.")
+        self.validar.side_effect = [[], [], [violacao], []]
+
+        resultado = self._alterar_serie(letivo=1)
+
+        self.assertEqual(
+            resultado[1:],
+            [
+                {
+                    "mensagem": "2 evento(s) da série alterado(s).",
+                    "sucesso": True,
+                },
+                {"mensagem": "24/03/2026 - Feriado.", "sucesso": False},
+            ],
+        )
+        self.assertEqual(self._alterados(), [7, 8, 10])
+
+    def test_seguinte_em_aprovacao_e_listada_e_nao_alterada(self) -> None:
+        """A série não tira uma ocorrência do fluxo de aprovação."""
+        self.repositorio.obter_por_id.side_effect = {
+            8: _ocorrencia(
+                8,
+                date(2026, 3, 17),
+                status=StatusEvento.AGUARDANDO_APROVACAO,
+            ),
+            9: _ocorrencia(9, date(2026, 3, 24)),
+        }.get
+
+        resultado = self._alterar_serie()
+
+        self.assertEqual(
+            resultado[1:],
+            [
+                {
+                    "mensagem": "1 evento(s) da série alterado(s).",
+                    "sucesso": True,
+                },
+                {
+                    "mensagem": "17/03/2026 - Não é possível alterar um "
+                    "evento em aprovação, somente leitura ou gerado pelo "
+                    "sistema.",
+                    "sucesso": False,
+                },
+            ],
+        )
+        self.assertEqual(self._alterados(), [7, 9])
+
+    def test_seguinte_que_aguarda_aprovacao_e_gravada_assim(self) -> None:
+        """O status de cada seguinte vem da própria validação."""
+        self.aprovacao.side_effect = [False, True, False]
+
+        self._alterar_serie()
+
+        status = [
+            chamada.args[1]["status"]
+            for chamada in self.repositorio.atualizar.call_args_list
+        ]
+        self.assertEqual(
+            status,
+            [
+                StatusEvento.APROVADO,
+                StatusEvento.AGUARDANDO_APROVACAO,
+                StatusEvento.APROVADO,
+            ],
+        )
 
     def test_sem_o_pedido_so_o_evento_e_alterado(self) -> None:
         """Sem confirmar a série, as seguintes ficam como estão."""
@@ -1331,8 +1464,8 @@ class EventoGeradoPeloSistemaTest(ServicoEventoTestCase):
         self.repositorio.excluir.assert_not_called()
         self.registrar.assert_not_called()
 
-    def test_serie_com_feriado_nao_e_alterada(self) -> None:
-        """Um evento comum não permite alterar feriado através da série."""
+    def test_feriado_da_serie_e_listado_e_os_demais_alterados(self) -> None:
+        """Um evento comum não altera feriado através da série (CA06)."""
         self.repositorio.obter_por_uuid.return_value = {
             "id": 7,
             "tipo_calendario_id": 1,
@@ -1340,17 +1473,40 @@ class EventoGeradoPeloSistemaTest(ServicoEventoTestCase):
             "feriado_id": None,
             "evento_pai_id": 7,
         }
-        self.repositorio.listar_ids_da_serie.return_value = [8]
-        self.repositorio.obter_por_id.return_value = {
-            "tipo_evento_id": 20,
-            "feriado_id": 3,
-        }
-        with self.assertRaises(ErroDominio):
-            self.servico.alterar(
-                CODIGO_EVENTO,
-                _dados_evento(alterar_a_recorrencia_completa=True),
-                USUARIO,
-            )
+        self.repositorio.listar_ids_da_serie.return_value = [8, 9]
+        self.repositorio.obter_por_id.side_effect = [
+            _ocorrencia(8, date(2026, 4, 3), feriado_id=3),
+            _ocorrencia(9, date(2026, 4, 10)),
+        ]
+
+        resultado = self.servico.alterar(
+            CODIGO_EVENTO,
+            _dados_evento(alterar_a_recorrencia_completa=True),
+            USUARIO,
+        )
+
+        self.assertEqual(
+            resultado[1:],
+            [
+                {
+                    "mensagem": "1 evento(s) da série alterado(s).",
+                    "sucesso": True,
+                },
+                {
+                    "mensagem": "03/04/2026 - Não é possível alterar um "
+                    "evento em aprovação, somente leitura ou gerado pelo "
+                    "sistema.",
+                    "sucesso": False,
+                },
+            ],
+        )
+        self.assertEqual(
+            [
+                chamada.args[0]
+                for chamada in self.repositorio.atualizar.call_args_list
+            ],
+            [7, 9],
+        )
 
 
 CODIGO_CALENDARIO = UUID("00000000-0000-4000-8000-000000000011")
@@ -1407,6 +1563,28 @@ class CodigosUuidTest(ServicoEventoTestCase):
         self.assertEqual(gravado["tipo_calendario_id"], 11)
         self.assertEqual(gravado["feriado_id"], 21)
         self.montar.assert_called_once_with(11, None)
+
+    def test_feriado_manual_letivo_e_recusado(self) -> None:
+        """O letivo do feriado segue a regra do motor para o tipo (CA03)."""
+        self.repositorio_tipo.obter_por_id.return_value = _tipo(
+            codigo=CodigoTipoEvento.FERIADO,
+            local_ocorrencia=LocalOcorrencia.SME,
+        )
+        self.repositorio.obter_feriado_ativo.return_value = {
+            "data_feriado": date(2026, 3, 10),
+            "tipo": 2,
+        }
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.criar(
+                self._sem_chaves(feriado_uuid=CODIGO_FERIADO, letivo=1),
+                USUARIO,
+            )
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.FERIADO_MANUAL_INVALIDO
+        )
+        self.repositorio.inserir.assert_not_called()
 
     def test_calendario_inexistente(self) -> None:
         """Código de calendário desconhecido é recusado."""

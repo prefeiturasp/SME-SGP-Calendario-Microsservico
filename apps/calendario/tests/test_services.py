@@ -92,10 +92,8 @@ class TestServicoReplicacaoEventosFeriado(TestCase):
         )
 
     def test_persiste_apenas_feriados_moveis_ausentes(self) -> None:
-        """Calcula os cinco feriados móveis e reutiliza os existentes."""
+        """Calcula os feriados móveis e reutiliza os existentes."""
         self.repositorio_feriado.existe_com_nome.side_effect = [
-            True,
-            True,
             True,
             False,
             True,

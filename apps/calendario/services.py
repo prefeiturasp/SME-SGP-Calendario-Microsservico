@@ -60,8 +60,6 @@ from apps.calendario.validators import (
 )
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
-    EventoLetivo,
-    LocalOcorrencia,
     ModalidadePedagogica,
     StatusEvento,
     TipoFeriado,
@@ -74,6 +72,9 @@ from apps.motor_dias_letivos.dominio.feriados import (
     feriados_moveis,
 )
 from apps.motor_dias_letivos.dominio.politicas_calendario import obter_politica
+from apps.motor_dias_letivos.dominio.validacao_eventos import (
+    tipo_feriado_valido,
+)
 from apps.motor_dias_letivos.services import registrar_mudanca_no_calendario
 
 
@@ -116,6 +117,8 @@ class ServicoReplicacaoEventosFeriado:
         Args:
             tipo_calendario_id: Chave interna do calendário de destino.
             ano_letivo: Ano usado nas datas dos eventos.
+            usuario: Usuário vinculado ao cadastro dos feriados móveis do
+                ano.
 
         Raises:
             TipoCalendarioError: Quando o tipo de evento Feriado não existe,
@@ -125,9 +128,9 @@ class ServicoReplicacaoEventosFeriado:
         self.repositorio_evento.bloquear_calendario(tipo_calendario_id)
         self._garantir_feriados_moveis(ano_letivo, usuario)
         tipo_evento = self._obter_tipo_evento_feriado()
-        if (
-            tipo_evento["local_ocorrencia"] != LocalOcorrencia.SME
-            or tipo_evento["letivo"] != EventoLetivo.NAO
+        if not tipo_feriado_valido(
+            cast(int, tipo_evento["local_ocorrencia"]),
+            cast(int, tipo_evento["letivo"]),
         ):
             raise TipoCalendarioError(
                 CODIGO_TIPO_EVENTO_FERIADO_INVALIDO,
