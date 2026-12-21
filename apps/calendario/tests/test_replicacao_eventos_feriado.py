@@ -12,6 +12,7 @@ from django.db import close_old_connections, connection
 from django.test import TestCase, TransactionTestCase
 
 from apps.calendario.constants import ANO_FERIADO_FIXO, AbrangenciaFeriado
+from apps.calendario.exceptions import TipoCalendarioError
 from apps.calendario.models import (
     FeriadoCalendario,
     Modalidade,
@@ -104,13 +105,11 @@ class ReplicacaoEventosFeriadoTest(TestCase):
         eventos = Evento.objects.filter(tipo_calendario=calendario).order_by(
             "data_inicio"
         )
-        self.assertEqual(eventos.count(), 6)
+        self.assertEqual(eventos.count(), 4)
         self.assertEqual(
             set(eventos.values_list("nome", "data_inicio")),
             {
                 ("Confraternização Universal", date(2027, 1, 1)),
-                ("Carnaval (segunda-feira)", date(2027, 2, 8)),
-                ("Carnaval", date(2027, 2, 9)),
                 ("Sexta-feira Santa", date(2027, 3, 26)),
                 ("Páscoa", date(2027, 3, 28)),
                 ("Corpus Christi", date(2027, 5, 27)),
@@ -126,7 +125,7 @@ class ReplicacaoEventosFeriadoTest(TestCase):
         ServicoReplicacaoEventosFeriado().replicar(calendario.id, 2027)
 
         self.assertEqual(
-            Evento.objects.filter(tipo_calendario=calendario).count(), 6
+            Evento.objects.filter(tipo_calendario=calendario).count(), 4
         )
 
     def test_reutiliza_feriado_movel_previamente_cadastrado(self) -> None:
@@ -150,8 +149,8 @@ class ReplicacaoEventosFeriadoTest(TestCase):
             1,
         )
 
-    def test_reutiliza_carnaval_do_legado_e_completa_segunda(self) -> None:
-        """Reutiliza a terça Carnaval e gera somente a segunda ausente."""
+    def test_carnaval_so_considera_quando_ja_existe(self) -> None:
+        """Não gera o Carnaval; o que já está existe vira evento."""
         terca = FeriadoCalendario.objects.create(
             nome="Carnaval",
             abrangencia=AbrangenciaFeriado.NACIONAL,
@@ -164,34 +163,22 @@ class ReplicacaoEventosFeriadoTest(TestCase):
         calendario = TipoCalendario.objects.get(
             codigo_uuid=cast(UUID, resultado["codigo_uuid"])
         )
-        ServicoReplicacaoEventosFeriado().replicar(calendario.id, 2027)
 
         self.assertEqual(
-            FeriadoCalendario.objects.filter(
-                nome__icontains="Carnaval", data_feriado__year=2027
-            ).count(),
-            2,
+            list(
+                FeriadoCalendario.objects.filter(
+                    nome__icontains="Carnaval", data_feriado__year=2027
+                )
+            ),
+            [terca],
         )
         self.assertEqual(
-            Evento.objects.filter(
-                tipo_calendario=calendario, feriado_id=terca.id
-            ).count(),
-            1,
-        )
-        self.assertEqual(
-            set(
+            list(
                 Evento.objects.filter(
                     tipo_calendario=calendario, nome__icontains="Carnaval"
-                ).values_list("nome", "data_inicio", "data_fim")
+                ).values_list("feriado_id", "data_inicio")
             ),
-            {
-                (
-                    "Carnaval (segunda-feira)",
-                    date(2027, 2, 8),
-                    date(2027, 2, 8),
-                ),
-                ("Carnaval", date(2027, 2, 9), date(2027, 2, 9)),
-            },
+            [(terca.id, date(2027, 2, 9))],
         )
 
     def test_tres_abrangencias_recebem_o_mesmo_tratamento(self) -> None:
@@ -210,9 +197,8 @@ class ReplicacaoEventosFeriadoTest(TestCase):
         eventos = Evento.objects.filter(
             tipo_calendario__codigo_uuid=cast(UUID, resultado["codigo_uuid"])
         )
-        self.assertEqual(eventos.count(), 8)
+        self.assertEqual(eventos.count(), 6)
         self.assertFalse(eventos.exclude(dre_id=None, ue_id=None).exists())
-        self.assertEqual(eventos.filter(nome__icontains="Carnaval").count(), 2)
 
     def test_configuracao_invalida_reverte_toda_a_criacao(self) -> None:
         """Tipo letivo ou fora da SME não gera um calendário parcial."""
@@ -227,8 +213,11 @@ class ReplicacaoEventosFeriadoTest(TestCase):
                 EventoTipo.objects.filter(pk=self.tipo_evento.id).update(
                     **alteracoes
                 )
-                with self.assertRaisesMessage(ValueError, "nível SME"):
+                with self.assertRaises(TipoCalendarioError) as erro:
                     ServicoTipoCalendario().inserir(self.dados)
+                self.assertEqual(
+                    erro.exception.codigo, "TIPO_EVENTO_FERIADO_INVALIDO"
+                )
                 self.assertFalse(TipoCalendario.objects.exists())
                 self.assertFalse(Evento.objects.exists())
                 self.assertFalse(
@@ -326,5 +315,5 @@ class ReplicacaoConcorrenteTest(TransactionTestCase):
             for tarefa in tarefas:
                 tarefa.result(timeout=20)
         self.assertEqual(TipoCalendario.objects.count(), 2)
-        self.assertEqual(FeriadoCalendario.objects.count(), 5)
-        self.assertEqual(Evento.objects.count(), 10)
+        self.assertEqual(FeriadoCalendario.objects.count(), 3)
+        self.assertEqual(Evento.objects.count(), 6)

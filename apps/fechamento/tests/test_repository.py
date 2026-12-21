@@ -10,7 +10,7 @@ from django.db import connection
 from django.test import SimpleTestCase, TestCase
 
 from apps.calendario.models import Dre, Modalidade, TipoCalendario, Ue
-from apps.core.constants import ModalidadeTipoCalendario
+from apps.core.constants import ModalidadeTipoCalendario, Periodo
 from apps.fechamento.constants import StatusReabertura
 from apps.fechamento.models import (
     FechamentoReabertura,
@@ -90,10 +90,13 @@ class RepositorioReaberturaBase(TestCase):
             codigo_uuid=uuid4(),
         )
         self.calendario = TipoCalendario.objects.create(
-            ano_letivo=2026, nome="Calendário de teste", modalidade=self.eja
+            ano_letivo=2026,
+            nome="Calendário de teste",
+            modalidade=self.eja,
+            periodo=Periodo.SEMESTRAL,
         )
         self.outro_calendario = TipoCalendario.objects.create(
-            ano_letivo=2026, nome="Outro calendário"
+            ano_letivo=2026, nome="Outro calendário", periodo=Periodo.ANUAL
         )
         self.dre_a = Dre.objects.create(id=1, dre_id=DRE_A, nome="DRE A")
         self.dre_b = Dre.objects.create(id=2, dre_id=DRE_B, nome="DRE B")
@@ -333,6 +336,7 @@ class ObterTest(RepositorioReaberturaBase):
         self.assertEqual(
             detalhe["modalidade_id"], ModalidadeTipoCalendario.EJA
         )
+        self.assertEqual(detalhe["periodo"], Periodo.SEMESTRAL)
         self.assertEqual(detalhe["dre_codigo"], DRE_A)
         self.assertEqual(detalhe["ue_codigo"], UE_A)
         self.assertEqual(detalhe["bimestres"], [2])
@@ -366,7 +370,7 @@ class ObterTest(RepositorioReaberturaBase):
 class ObterCalendarioTest(RepositorioReaberturaBase):
     """Confere a busca do calendário."""
 
-    def test_obtem_id_ano_e_modalidade(self) -> None:
+    def test_obtem_id_ano_modalidade_e_periodo(self) -> None:
         """Devolve o que a reabertura usa do calendário."""
         self.assertEqual(
             self.repositorio.obter_calendario(self.calendario.codigo_uuid),
@@ -374,6 +378,7 @@ class ObterCalendarioTest(RepositorioReaberturaBase):
                 "id": self.calendario.id,
                 "ano_letivo": 2026,
                 "modalidade_id": ModalidadeTipoCalendario.EJA,
+                "periodo": Periodo.SEMESTRAL,
             },
         )
 
