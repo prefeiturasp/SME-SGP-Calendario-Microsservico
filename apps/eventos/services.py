@@ -4,7 +4,6 @@ Orquestra os repositórios. Não importa do DRF nem do HTTP do Django.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
 from datetime import date
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -139,11 +138,14 @@ def _sem_o_evento(calendario: Calendario, evento_id: int) -> Calendario:
         evento_id: Evento sendo alterado.
 
     Returns:
-        O mesmo calendário, sem esse evento.
+        Cópia do calendário, sem esse evento.
     """
-    return replace(
-        calendario,
+    return Calendario(
+        tipo=calendario.tipo,
+        ue_codigo=calendario.ue_codigo,
+        bimestres=calendario.bimestres,
         eventos=tuple(e for e in calendario.eventos if e.id != evento_id),
+        feriados_fixos=calendario.feriados_fixos,
     )
 
 
