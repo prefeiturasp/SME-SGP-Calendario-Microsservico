@@ -12,6 +12,7 @@ from apps.abrangencia.constants import (
     CODIGO_ABRANGENCIA_INDISPONIVEL,
     CODIGO_FORA_DA_ABRANGENCIA,
     MENSAGEM_ABRANGENCIA_INDISPONIVEL,
+    MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA,
     TipoNivelAcesso,
 )
 from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
@@ -405,3 +406,63 @@ class TiposCalendarioAbrangenciaTest(SimpleTestCase):
         self.tipos_calendario.listar_por_busca.assert_called_once_with(
             0, 10, 2026, 1, (UUID_MODALIDADE,), "anual"
         )
+
+    def test_sme_e_dre_podem_acessar_tipo_calendario(self) -> None:
+        """Mantém para SME e DRE o acesso amplo adotado na listagem."""
+        for nivel in (TipoNivelAcesso.SME, TipoNivelAcesso.DRE):
+            with self.subTest(nivel=nivel):
+                self.cliente.buscar_nivel_acesso_vigente.return_value = {
+                    "tipo": nivel,
+                    "dres": ["DRE-1"] if nivel == TipoNivelAcesso.DRE else [],
+                    "ues": [],
+                }
+                self.servico.conferir_tipo_calendario(
+                    self.usuario, 2026, UUID_MODALIDADE
+                )
+        self.cliente.buscar_modalidades.assert_not_called()
+
+    def test_ue_pode_acessar_modalidade_atual_ou_historica(self) -> None:
+        """Autoriza o calendário quando a modalidade pertence à UE."""
+        self.cliente.buscar_modalidades.side_effect = [
+            [],
+            [{"descricao": "Fundamental", "id": 5}],
+        ]
+        self.modalidades.listar_por_modalidades_pedagogicas.return_value = [
+            {"codigo_uuid": UUID_MODALIDADE}
+        ]
+
+        self.servico.conferir_tipo_calendario(
+            self.usuario, 2026, UUID_MODALIDADE
+        )
+
+        self.modalidades.listar_por_modalidades_pedagogicas.assert_called_once_with(
+            [ModalidadePedagogica.ENSINO_FUNDAMENTAL]
+        )
+
+    def test_ue_nao_pode_acessar_modalidade_fora_da_abrangencia(self) -> None:
+        """Nega um calendário cuja modalidade não pertence à UE."""
+        self.cliente.buscar_modalidades.return_value = []
+        self.modalidades.listar_por_modalidades_pedagogicas.return_value = []
+
+        with self.assertRaises(ErroDominio) as erro:
+            self.servico.conferir_tipo_calendario(
+                self.usuario, 2026, UUID_MODALIDADE
+            )
+
+        self.assertEqual(erro.exception.codigo, CODIGO_FORA_DA_ABRANGENCIA)
+        self.assertEqual(
+            erro.exception.mensagem,
+            MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA,
+        )
+
+    def test_tipo_calendario_exige_perfil_ativo(self) -> None:
+        """Nega a operação quando o token não informa o perfil."""
+        usuario = UsuarioAuditoria("Maria", LOGIN)
+
+        with self.assertRaises(ErroDominio) as erro:
+            self.servico.conferir_tipo_calendario(
+                usuario, 2026, UUID_MODALIDADE
+            )
+
+        self.assertEqual(erro.exception.codigo, CODIGO_FORA_DA_ABRANGENCIA)
+        self.cliente.buscar_nivel_acesso_vigente.assert_not_called()

@@ -15,6 +15,9 @@ CODIGO_FORA_DA_ABRANGENCIA = "PERMISSION_DENIED"
 MENSAGEM_FORA_DA_ABRANGENCIA = (
     "O seu perfil de usuário não permite esta operação neste evento."
 )
+MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA = (
+    "O seu perfil de usuário não permite esta operação neste calendário."
+)
 
 CODIGO_ABRANGENCIA_INDISPONIVEL = "ABRANGENCIA_INDISPONIVEL"
 MENSAGEM_ABRANGENCIA_INDISPONIVEL = (

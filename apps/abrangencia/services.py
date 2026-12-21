@@ -17,6 +17,7 @@ from apps.abrangencia.constants import (
     CODIGO_ABRANGENCIA_INDISPONIVEL,
     CODIGO_FORA_DA_ABRANGENCIA,
     MENSAGEM_ABRANGENCIA_INDISPONIVEL,
+    MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA,
     TipoNivelAcesso,
 )
 from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
@@ -211,6 +212,44 @@ class ServicoAbrangencia:
             periodo,
             nome,
         )
+
+    def conferir_tipo_calendario(
+        self,
+        usuario: UsuarioAuditoria,
+        ano_letivo: int,
+        modalidade_uuid: UUID | None,
+    ) -> None:
+        """Confirma que o perfil pode acessar um tipo de calendário.
+
+        SME e DRE seguem a consulta ampla já oferecida para tipos de
+        calendário. Para UE, o calendário precisa pertencer a uma modalidade
+        atual ou histórica do perfil no ano informado.
+
+        Args:
+            usuario: Usuário autenticado com RF e perfil ativo.
+            ano_letivo: Ano do tipo de calendário.
+            modalidade_uuid: Modalidade local vinculada ao calendário.
+
+        Raises:
+            ErroDominio: Quando o calendário está fora da abrangência ou o
+                MS-Abrangência não permite confirmar o acesso.
+        """
+        if usuario.perfil is None:
+            raise ErroDominio(
+                CODIGO_FORA_DA_ABRANGENCIA,
+                MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA,
+            )
+        abrangencia = self.obter_vigente(usuario.rf, usuario.perfil)
+        if abrangencia.nivel != TipoNivelAcesso.UE:
+            return
+        permitidas = self._modalidades_para_calendarios(
+            usuario, ano_letivo, None
+        )
+        if modalidade_uuid is None or modalidade_uuid not in permitidas:
+            raise ErroDominio(
+                CODIGO_FORA_DA_ABRANGENCIA,
+                MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA,
+            )
 
     def _modalidades_solicitadas(
         self, modalidade: ModalidadePedagogica | None

@@ -408,9 +408,13 @@ class RepositorioPeriodoEscolar:
             registros = registros.select_for_update()
         return cast(
             dict[str, object],
-            registros.values("id", "codigo_uuid", "ano_letivo", "periodo").get(
-                codigo_uuid=codigo_uuid
-            ),
+            registros.values(
+                "id",
+                "codigo_uuid",
+                "ano_letivo",
+                "periodo",
+                "modalidade__codigo_uuid",
+            ).get(codigo_uuid=codigo_uuid),
         )
 
     def listar(self, tipo_calendario_id: int) -> list[dict[str, object]]:

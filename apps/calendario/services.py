@@ -650,6 +650,15 @@ class ServicoPeriodoEscolar:
         registros = self.repositorio.listar(cast(int, calendario["id"]))
         return self._formatar(calendario, registros)
 
+    def consultar_com_abrangencia(
+        self, codigo_uuid: UUID, usuario: UsuarioAuditoria
+    ) -> dict[str, object]:
+        """Consulta os bimestres após validar o perfil ativo."""
+        calendario = self._obter_calendario(codigo_uuid)
+        self._conferir_abrangencia(calendario, usuario)
+        registros = self.repositorio.listar(cast(int, calendario["id"]))
+        return self._formatar(calendario, registros)
+
     def obter_bimestres(self, codigo_uuid: UUID) -> tuple[Bimestre, ...]:
         """Retorna os bimestres cadastrados para uso por outros serviços."""
         calendario = self._obter_calendario(codigo_uuid)
@@ -695,6 +704,7 @@ class ServicoPeriodoEscolar:
         """
         with transaction.atomic():
             calendario = self._obter_calendario(codigo_uuid, bloquear=True)
+            self._conferir_abrangencia(calendario, usuario)
             tipo_id = cast(int, calendario["id"])
             politica = obter_politica(cast(int, calendario["periodo"]))
             ordenados = sorted(bimestres, key=lambda item: item.numero)
@@ -736,6 +746,22 @@ class ServicoPeriodoEscolar:
             )
             registrar_mudanca_no_calendario(None, Escopo(tipo_id, None))
         return resposta
+
+    @staticmethod
+    def _conferir_abrangencia(
+        calendario: Mapping[str, object],
+        usuario: UsuarioAuditoria | None,
+    ) -> None:
+        """Valida o acesso quando a operação veio de usuário autenticado."""
+        if usuario is None or usuario.perfil is None:
+            return
+        from apps.abrangencia.services import ServicoAbrangencia
+
+        ServicoAbrangencia().conferir_tipo_calendario(
+            usuario,
+            cast(int, calendario["ano_letivo"]),
+            cast(UUID | None, calendario["modalidade__codigo_uuid"]),
+        )
 
     @staticmethod
     def _data(valor: object) -> date:
