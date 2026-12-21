@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 from datetime import date
+from unittest.mock import patch
 
 from django.test import SimpleTestCase, override_settings
 from rest_framework.test import APIClient
@@ -168,6 +169,12 @@ class IsolamentoApiTest(PeriodosBase):
     def setUp(self) -> None:
         """Autentica o cliente e informa o usuário para auditoria."""
         super().setUp()
+        conferir = patch(
+            "apps.abrangencia.services.ServicoAbrangencia."
+            "conferir_tipo_calendario"
+        )
+        conferir.start()
+        self.addCleanup(conferir.stop)
         self.url = f"/api/v1/bimestres/calendarios/{self.uuid}"
         self.cliente = APIClient()
         autenticar_usuario(self.cliente)

@@ -651,6 +651,28 @@ class ServicoPeriodoEscolar:
         registros = self.repositorio.listar(cast(int, calendario["id"]))
         return self._formatar(calendario, registros)
 
+    def consultar_com_abrangencia(
+        self, codigo_uuid: UUID, usuario: UsuarioAuditoria
+    ) -> dict[str, object]:
+        """Consulta os bimestres após validar o perfil ativo.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de calendário.
+            usuario: Usuário autenticado e seu perfil ativo.
+
+        Returns:
+            Bimestres do calendário e seus dados de auditoria.
+
+        Raises:
+            PeriodoEscolarError: Quando o calendário não existe.
+            ErroDominio: Quando o calendário está fora da abrangência ou
+                não é possível confirmar o acesso do usuário.
+        """
+        calendario = self._obter_calendario(codigo_uuid)
+        self._conferir_abrangencia(calendario, usuario)
+        registros = self.repositorio.listar(cast(int, calendario["id"]))
+        return self._formatar(calendario, registros)
+
     def obter_bimestres(self, codigo_uuid: UUID) -> tuple[Bimestre, ...]:
         """Retorna os bimestres cadastrados para uso por outros serviços."""
         calendario = self._obter_calendario(codigo_uuid)
@@ -670,7 +692,22 @@ class ServicoPeriodoEscolar:
         bimestres: Sequence[Bimestre],
         usuario: UsuarioAuditoria,
     ) -> dict[str, object]:
-        """Cadastra todos os bimestres do calendário."""
+        """Cadastra todos os bimestres do calendário.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de calendário.
+            bimestres: Bimestres que serão cadastrados em conjunto.
+            usuario: Responsável pelo cadastro e seu perfil ativo.
+
+        Returns:
+            Bimestres cadastrados e seus dados de auditoria.
+
+        Raises:
+            PeriodoEscolarError: Quando o calendário ou os bimestres são
+                inválidos ou já estão cadastrados.
+            ErroDominio: Quando o calendário está fora da abrangência ou
+                não é possível confirmar o acesso do usuário.
+        """
         return self._salvar(codigo_uuid, bimestres, usuario, alterar=False)
 
     def alterar(
@@ -679,7 +716,22 @@ class ServicoPeriodoEscolar:
         bimestres: Sequence[Bimestre],
         usuario: UsuarioAuditoria,
     ) -> dict[str, object]:
-        """Atualiza as datas dos bimestres cadastrados."""
+        """Atualiza as datas dos bimestres cadastrados.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de calendário.
+            bimestres: Bimestres que serão alterados em conjunto.
+            usuario: Responsável pela alteração e seu perfil ativo.
+
+        Returns:
+            Bimestres alterados e seus dados de auditoria.
+
+        Raises:
+            PeriodoEscolarError: Quando o calendário, os bimestres ou o
+                conjunto persistido são inválidos.
+            ErroDominio: Quando o calendário está fora da abrangência ou
+                não é possível confirmar o acesso do usuário.
+        """
         return self._salvar(codigo_uuid, bimestres, usuario, alterar=True)
 
     def _salvar(
@@ -693,9 +745,25 @@ class ServicoPeriodoEscolar:
         """Valida e salva os bimestres em uma única transação.
 
         O bloqueio do calendário impede dois cadastros simultâneos.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de calendário.
+            bimestres: Bimestres que serão gravados em conjunto.
+            usuario: Responsável pela gravação e seu perfil ativo.
+            alterar: Indica se atualiza um conjunto já cadastrado.
+
+        Returns:
+            Bimestres persistidos e seus dados de auditoria.
+
+        Raises:
+            PeriodoEscolarError: Quando a operação viola uma regra dos
+                períodos escolares.
+            ErroDominio: Quando o calendário está fora da abrangência ou
+                não é possível confirmar o acesso do usuário.
         """
         with transaction.atomic():
             calendario = self._obter_calendario(codigo_uuid, bloquear=True)
+            self._conferir_abrangencia(calendario, usuario)
             tipo_id = cast(int, calendario["id"])
             politica = obter_politica(cast(int, calendario["periodo"]))
             ordenados = sorted(bimestres, key=lambda item: item.numero)
@@ -737,6 +805,34 @@ class ServicoPeriodoEscolar:
             )
             registrar_mudanca_no_calendario(None, Escopo(tipo_id, None))
         return resposta
+
+    @staticmethod
+    def _conferir_abrangencia(
+        calendario: Mapping[str, object],
+        usuario: UsuarioAuditoria | None,
+    ) -> None:
+        """Valida o acesso quando a operação veio de usuário autenticado.
+
+        Args:
+            calendario: Tipo de calendário da operação.
+            usuario: Usuário e perfil usados na validação, quando informados.
+
+        Returns:
+            None: A função apenas valida o acesso ao calendário.
+
+        Raises:
+            ErroDominio: Quando o calendário está fora da abrangência ou
+                não é possível confirmar o acesso do usuário.
+        """
+        if usuario is None or usuario.perfil is None:
+            return
+        from apps.abrangencia.services import ServicoAbrangencia
+
+        ServicoAbrangencia().conferir_tipo_calendario(
+            usuario,
+            cast(int, calendario["ano_letivo"]),
+            cast(UUID | None, calendario["modalidade__codigo_uuid"]),
+        )
 
     @staticmethod
     def _data(valor: object) -> date:
