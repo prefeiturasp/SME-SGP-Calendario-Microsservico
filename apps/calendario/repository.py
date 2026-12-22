@@ -10,7 +10,8 @@ from typing import cast
 from uuid import UUID, uuid4
 
 from django.db import connection, models, transaction
-from django.db.models.functions import Lower, Trim
+from django.db.models.functions import Cast, Concat, Lower, Trim
+from django.db.models.lookups import IContains
 from django.utils import timezone
 
 from apps.calendario.models import (
@@ -130,6 +131,7 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
         modalidades_por_ano: Mapping[int, Sequence[UUID]],
         periodo: int | None,
         nome: str | None = None,
+        incluir_ano_letivo_no_nome: bool = False,
     ) -> RespostaPaginada:
         """Lista tipos pelas modalidades permitidas em cada ano.
 
@@ -139,6 +141,8 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
             modalidades_por_ano: UUIDs permitidos, separados por ano letivo.
             periodo: Período usado no filtro, quando informado.
             nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+            incluir_ano_letivo_no_nome: Inclui o ano letivo antes do nome na
+                expressão usada pelo filtro.
 
         Returns:
             Itens filtrados e metadados da paginação.
@@ -158,8 +162,11 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
         )
         if periodo is not None:
             registros = registros.filter(periodo=periodo)
-        if nome:
-            registros = registros.filter(nome__icontains=nome)
+        registros = self._filtrar_por_nome(
+            registros,
+            nome,
+            incluir_ano_letivo_no_nome,
+        )
         registros = registros.order_by("-criado_em", "-id")
         return self._paginar(
             registros,
@@ -176,6 +183,7 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
         periodo: int | None,
         modalidades: Sequence[UUID] | None,
         nome: str | None = None,
+        incluir_ano_letivo_no_nome: bool = False,
     ) -> RespostaPaginada:
         """Lista tipos sem aplicar restrição de abrangência.
 
@@ -187,6 +195,8 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
             modalidades: UUIDs usados no filtro; ``None`` não restringe por
                 modalidade e uma sequência vazia não retorna registros.
             nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+            incluir_ano_letivo_no_nome: Inclui o ano letivo antes do nome na
+                expressão usada pelo filtro.
 
         Returns:
             Itens filtrados e metadados da paginação.
@@ -203,14 +213,48 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
             registros = registros.filter(
                 modalidade__codigo_uuid__in=modalidades
             )
-        if nome:
-            registros = registros.filter(nome__icontains=nome)
+        registros = self._filtrar_por_nome(
+            registros,
+            nome,
+            incluir_ano_letivo_no_nome,
+        )
         registros = registros.order_by("-criado_em", "-id")
         return self._paginar(
             registros,
             pagina_atual,
             tamanho_pagina,
             self.campos_publicos,
+        )
+
+    @staticmethod
+    def _filtrar_por_nome(
+        registros: models.QuerySet[TipoCalendario],
+        nome: str | None,
+        incluir_ano_letivo: bool,
+    ) -> models.QuerySet[TipoCalendario]:
+        """Filtra pelo nome simples ou pela descrição com ano letivo.
+
+        Args:
+            registros: Consulta de tipos de calendário.
+            nome: Texto procurado, quando informado.
+            incluir_ano_letivo: Inclui o ano no formato ``ano - nome``.
+
+        Returns:
+            Consulta com o filtro solicitado.
+        """
+        if not nome:
+            return registros
+        if not incluir_ano_letivo:
+            return registros.filter(nome__icontains=nome)
+        return registros.filter(
+            IContains(
+                Concat(
+                    Cast("ano_letivo", output_field=models.CharField()),
+                    models.Value(" - "),
+                    "nome",
+                ),
+                nome,
+            )
         )
 
     def possui_eventos_por_uuids(self, codigos_uuid: list[UUID]) -> bool:

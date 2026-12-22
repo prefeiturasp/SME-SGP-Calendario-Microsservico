@@ -199,6 +199,7 @@ class ServicoAbrangencia:
                 periodo,
                 modalidades,
                 nome,
+                incluir_ano_letivo_no_nome=True,
             )
         anos = self._anos_letivos_para_calendarios(usuario, ano_letivo)
         modalidades_por_ano = {
@@ -211,6 +212,7 @@ class ServicoAbrangencia:
             modalidades_por_ano,
             periodo,
             nome,
+            incluir_ano_letivo_no_nome=True,
         )
 
     def conferir_tipo_calendario(

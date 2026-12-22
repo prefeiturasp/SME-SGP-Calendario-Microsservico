@@ -333,6 +333,7 @@ class ServicoTipoCalendario:
         modalidades_por_ano: Mapping[int, Sequence[UUID]],
         periodo: int | None,
         nome: str | None = None,
+        incluir_ano_letivo_no_nome: bool = False,
     ) -> RespostaPaginada:
         """Lista tipos pelas modalidades permitidas em cada ano.
 
@@ -342,6 +343,8 @@ class ServicoTipoCalendario:
             modalidades_por_ano: UUIDs permitidos, separados por ano letivo.
             periodo: Período usado no filtro, quando informado.
             nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+            incluir_ano_letivo_no_nome: Inclui o ano letivo antes do nome na
+                expressão usada pelo filtro.
 
         Returns:
             Página de tipos de calendário permitidos pela abrangência.
@@ -355,6 +358,7 @@ class ServicoTipoCalendario:
             modalidades_por_ano,
             periodo,
             nome,
+            incluir_ano_letivo_no_nome,
         )
 
     def listar_por_busca(
@@ -365,6 +369,7 @@ class ServicoTipoCalendario:
         periodo: int | None,
         modalidades: Sequence[UUID] | None,
         nome: str | None = None,
+        incluir_ano_letivo_no_nome: bool = False,
     ) -> RespostaPaginada:
         """Lista tipos sem aplicar restrição de abrangência.
 
@@ -376,6 +381,8 @@ class ServicoTipoCalendario:
             modalidades: UUIDs usados no filtro; ``None`` não restringe por
                 modalidade e uma sequência vazia não retorna registros.
             nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+            incluir_ano_letivo_no_nome: Inclui o ano letivo antes do nome na
+                expressão usada pelo filtro.
 
         Returns:
             Página de tipos de calendário filtrados.
@@ -390,6 +397,7 @@ class ServicoTipoCalendario:
             periodo,
             modalidades,
             nome,
+            incluir_ano_letivo_no_nome,
         )
 
     def inserir(

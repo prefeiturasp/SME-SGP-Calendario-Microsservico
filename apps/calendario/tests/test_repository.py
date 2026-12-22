@@ -211,6 +211,56 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
             {permitido_2025.codigo_uuid, permitido_2026.codigo_uuid},
         )
 
+    def test_busca_por_nome_com_ano_letivo(self) -> None:
+        """Encontra pela descrição composta quando solicitado."""
+        esperado = TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Calendário anual",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        TipoCalendario.objects.create(
+            ano_letivo=2025,
+            nome="Calendário anual",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+
+        pagina = self.repositorio.listar_por_busca(
+            0,
+            10,
+            None,
+            None,
+            None,
+            "2026",
+            True,
+        )
+
+        self.assertEqual(pagina["total_itens"], 1)
+        self.assertEqual(
+            pagina["itens"][0]["codigo_uuid"], esperado.codigo_uuid
+        )
+
+    def test_filtro_de_nome_simples_nao_considera_ano_letivo(self) -> None:
+        """Preserva a busca simples usada fora do endpoint de abrangência."""
+        TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Calendário anual",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+
+        pagina = self.repositorio.listar_por_busca(
+            0,
+            10,
+            None,
+            None,
+            None,
+            "2026",
+        )
+
+        self.assertEqual(pagina["total_itens"], 0)
+
     def test_exclui_por_lista_de_uuids(self) -> None:
         """Marca como excluídos somente os tipos informados."""
         primeiro = TipoCalendario.objects.create(

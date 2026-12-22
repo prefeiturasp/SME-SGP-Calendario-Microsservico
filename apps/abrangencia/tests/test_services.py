@@ -296,7 +296,12 @@ class TiposCalendarioAbrangenciaTest(SimpleTestCase):
             ]
         )
         self.tipos_calendario.listar_por_abrangencia.assert_called_once_with(
-            0, 10, {2026: (UUID_MODALIDADE,)}, 1, "Anual"
+            0,
+            10,
+            {2026: (UUID_MODALIDADE,)},
+            1,
+            "Anual",
+            incluir_ano_letivo_no_nome=True,
         )
 
     def test_restringe_a_modalidade_solicitada(self) -> None:
@@ -351,6 +356,7 @@ class TiposCalendarioAbrangenciaTest(SimpleTestCase):
             },
             None,
             None,
+            incluir_ano_letivo_no_nome=True,
         )
 
     def test_sme_busca_calendarios_sem_restricao_de_abrangencia(self) -> None:
@@ -374,7 +380,13 @@ class TiposCalendarioAbrangenciaTest(SimpleTestCase):
 
         self.assertEqual(resultado, pagina)
         self.tipos_calendario.listar_por_busca.assert_called_once_with(
-            0, 10, None, None, None, "anual"
+            0,
+            10,
+            None,
+            None,
+            None,
+            "anual",
+            incluir_ano_letivo_no_nome=True,
         )
         self.cliente.buscar_anos_letivos.assert_not_called()
         self.cliente.buscar_modalidades.assert_not_called()
@@ -404,7 +416,13 @@ class TiposCalendarioAbrangenciaTest(SimpleTestCase):
             [ModalidadePedagogica.ENSINO_FUNDAMENTAL]
         )
         self.tipos_calendario.listar_por_busca.assert_called_once_with(
-            0, 10, 2026, 1, (UUID_MODALIDADE,), "anual"
+            0,
+            10,
+            2026,
+            1,
+            (UUID_MODALIDADE,),
+            "anual",
+            incluir_ano_letivo_no_nome=True,
         )
 
     def test_sme_e_dre_podem_acessar_tipo_calendario(self) -> None:

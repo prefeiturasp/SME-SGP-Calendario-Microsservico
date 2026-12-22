@@ -10,7 +10,23 @@ from apps.calendario.constants import (
     PERIODOS_CHOICES,
     TAMANHO_MAXIMO_NOME,
 )
+from apps.calendario.serializers import TipoCalendarioItemSerializer
 from apps.core.constants import ModalidadePedagogica
+
+MODALIDADES_PEDAGOGICAS_CHOICES = (
+    (ModalidadePedagogica.EDUCACAO_INFANTIL, "Educação Infantil"),
+    (
+        ModalidadePedagogica.EDUCACAO_DE_JOVENS_E_ADULTOS,
+        "Educação de Jovens e Adultos",
+    ),
+    (ModalidadePedagogica.CIEJA, "CIEJA"),
+    (ModalidadePedagogica.ENSINO_FUNDAMENTAL, "Ensino Fundamental"),
+    (ModalidadePedagogica.ENSINO_MEDIO, "Ensino Médio"),
+    (ModalidadePedagogica.CMCT, "CMCT"),
+    (ModalidadePedagogica.MOVA, "MOVA"),
+    (ModalidadePedagogica.ETEC, "ETEC"),
+    (ModalidadePedagogica.CELP, "CELP"),
+)
 
 
 class FiltroAnosLetivosSerializer(serializers.Serializer):
@@ -61,14 +77,50 @@ class FiltroCalendariosSerializer(serializers.Serializer):
         default=NUMERO_REGISTROS_PADRAO,
     )
     modalidade = serializers.ChoiceField(
-        choices=[modalidade.value for modalidade in ModalidadePedagogica],
+        choices=MODALIDADES_PEDAGOGICAS_CHOICES,
         required=False,
+        help_text="Modalidade pedagógica conforme os códigos do legado.",
     )
     periodo = serializers.ChoiceField(choices=PERIODOS_CHOICES, required=False)
     nome = serializers.CharField(
         required=False,
         allow_blank=True,
         max_length=TAMANHO_MAXIMO_NOME,
+    )
+
+
+class TipoCalendarioAbrangenciaItemSerializer(TipoCalendarioItemSerializer):
+    """Apresenta o calendário com o ano letivo antes do nome."""
+
+    def to_representation(self, instance: object) -> dict[str, object]:
+        """Compõe o nome no mesmo formato da descrição legada.
+
+        Args:
+            instance: Tipo de calendário devolvido pelo service.
+
+        Returns:
+            Dados com o nome no formato ``ano letivo - nome``.
+        """
+        dados = super().to_representation(instance)
+        dados["nome"] = f"{dados['ano_letivo']} - {dados['nome']}"
+        return dados
+
+
+class CalendariosAbrangenciaRespostaSerializer(serializers.Serializer):
+    """Documenta a página de calendários disponíveis ao perfil."""
+
+    itens = TipoCalendarioAbrangenciaItemSerializer(many=True)
+    tamanho_pagina = serializers.IntegerField(
+        min_value=0,
+        help_text="Quantidade máxima de itens da página.",
+    )
+    total_itens = serializers.IntegerField(
+        min_value=0,
+        help_text="Quantidade total de itens encontrados.",
+    )
+    pagina_atual = serializers.IntegerField(
+        min_value=0,
+        help_text="Número da página atual.",
     )
 
 
