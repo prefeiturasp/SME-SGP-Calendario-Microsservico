@@ -10,7 +10,7 @@ from django.db import connection
 from django.test import SimpleTestCase, TestCase
 
 from apps.calendario.models import Modalidade, TipoCalendario
-from apps.core.constants import ModalidadeTipoCalendario
+from apps.core.constants import ModalidadeTipoCalendario, Periodo
 from apps.fechamento.constants import StatusReabertura
 from apps.fechamento.models import (
     FechamentoReabertura,
@@ -92,7 +92,9 @@ class RepositorioReaberturaBase(TestCase):
             periodo=Periodo.SEMESTRAL,
         )
         self.outro_calendario = TipoCalendario.objects.create(
-            ano_letivo=2026, nome="Outro calendário"
+            ano_letivo=2026,
+            nome="Outro calendário",
+            periodo=Periodo.ANUAL,
         )
         self.repositorio = RepositorioReabertura()
 

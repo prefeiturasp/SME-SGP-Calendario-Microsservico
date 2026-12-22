@@ -230,9 +230,7 @@ class ListarObterTest(ServicoEventoTestCase):
 
         resposta = self.servico.listar({"tipo_calendario_id": 1})
 
-        self.assertEqual(
-            resposta["itens"][0]["descricao_dre_ue"], "DRE TESTE"
-        )
+        self.assertEqual(resposta["itens"][0]["descricao_dre_ue"], "DRE TESTE")
 
     def test_listar_usa_padroes_e_limita_o_tamanho(self) -> None:
         """Sem paginação vale o padrão; o tamanho nunca passa do máximo."""
