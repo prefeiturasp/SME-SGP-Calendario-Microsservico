@@ -71,6 +71,14 @@ class TratarErroDominioTest(SimpleTestCase):
 
         self.assertEqual(resposta.status_code, 503)
 
+    def test_institucional_indisponivel_vira_503(self) -> None:
+        """A falha na consulta institucional responde com o status 503."""
+        resposta = _tratar(
+            ErroDominio("INSTITUCIONAL_INDISPONIVEL", "Tente de novo."), {}
+        )
+
+        self.assertEqual(resposta.status_code, 503)
+
     def test_violacao_vira_item_de_erros_com_datas_iso(self) -> None:
         """Violações do motor viram itens de erro com datas em ISO."""
         violacao = Violacao(

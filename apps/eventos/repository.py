@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from apps.abrangencia.constants import TipoNivelAcesso
 from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
-from apps.calendario.models import Dre, FeriadoCalendario, TipoCalendario, Ue
+from apps.calendario.models import FeriadoCalendario, TipoCalendario
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import CodigoTipoEvento
 from apps.core.models import AcaoOutbox
@@ -409,9 +409,8 @@ class RepositorioEvento(RepositorioBase[Evento]):
         linhas = list(
             eventos.values(*CAMPOS_LISTA)[inicio : inicio + tamanho_pagina]
         )
-        nomes = self._nomes_de_dre_e_ue(linhas)
         return {
-            "itens": [self._montar_item(linha, nomes) for linha in linhas],
+            "itens": [self._montar_item(linha) for linha in linhas],
             "tamanho_pagina": tamanho_pagina,
             "total_itens": eventos.count(),
             "pagina_atual": pagina_atual,
@@ -595,44 +594,11 @@ class RepositorioEvento(RepositorioBase[Evento]):
                 visiveis |= Q(dre_id=dre, ue_id=ue)
         return eventos.filter(visiveis)
 
-    def _nomes_de_dre_e_ue(
-        self, linhas: list[dict[str, Any]]
-    ) -> dict[str, dict[str, str | None]]:
-        """Busca em lote os nomes das DREs e UEs de uma página.
-
-        Args:
-            linhas: Eventos da página.
-
-        Returns:
-            Nomes de DREs e de UEs, cada grupo indexado pelo código.
-        """
-        codigos_dre = {linha["dre_id"] for linha in linhas if linha["dre_id"]}
-        codigos_ue = {linha["ue_id"] for linha in linhas if linha["ue_id"]}
-        dres = Dre.objects.filter(dre_id__in=codigos_dre)
-        ues = Ue.objects.filter(ue_id__in=codigos_ue)
-        return {
-            "dre": {
-                codigo: nome
-                for codigo, nome in dres.values_list("dre_id", "nome")
-                if codigo is not None
-            },
-            "ue": {
-                codigo: nome
-                for codigo, nome in ues.values_list("ue_id", "nome")
-                if codigo is not None
-            },
-        }
-
-    def _montar_item(
-        self,
-        linha: dict[str, Any],
-        nomes: dict[str, dict[str, str | None]],
-    ) -> dict[str, object]:
+    def _montar_item(self, linha: dict[str, Any]) -> dict[str, object]:
         """Converte uma linha da consulta no item da lista.
 
         Args:
             linha: Evento como saiu da consulta.
-            nomes: Nomes de DREs e UEs da página.
 
         Returns:
             Item com o tipo agrupado, o código UUID do calendário e a
@@ -650,9 +616,7 @@ class RepositorioEvento(RepositorioBase[Evento]):
             "id": item["tipo_evento_id"],
             "descricao": descricao_tipo,
         }
-        item["descricao_dre_ue"] = nomes["ue"].get(item["ue_id"]) or nomes[
-            "dre"
-        ].get(item["dre_id"])
+        item["descricao_dre_ue"] = None
         return item
 
 

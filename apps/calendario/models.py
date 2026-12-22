@@ -149,48 +149,6 @@ class PeriodoFechamentoBimestre(ModeloBase):
         db_table = "periodo_fechamento_bimestre"
 
 
-class Dre(models.Model):
-    """Representa uma Diretoria Regional de Ensino (DRE)."""
-
-    id = models.BigIntegerField(primary_key=True)
-    dre_id = models.CharField(max_length=15, blank=True, null=True)
-    abreviacao = models.CharField(max_length=10, blank=True, null=True)
-    nome = models.CharField(max_length=100, null=True, blank=True)
-    data_atualizacao = models.DateTimeField(blank=True, null=True)
-    codigo_uuid = models.UUIDField(null=True, unique=True, blank=True)
-
-    class Meta:
-        """Configura o mapeamento da tabela."""
-
-        managed = False
-        db_table = "dre"
-
-
-class Ue(models.Model):
-    """Representa uma Unidade Escolar (UE)."""
-
-    id = models.BigIntegerField(primary_key=True)
-    ue_id = models.CharField(
-        max_length=15, null=True, blank=True, db_column="ue_id"
-    )
-    dre = models.ForeignKey(
-        Dre,
-        db_column="dre_id",
-        null=True,
-        on_delete=models.DO_NOTHING,
-    )
-    nome = models.CharField(max_length=200, null=True, blank=True)
-    tipo_escola = models.SmallIntegerField(null=True)
-    data_atualizacao = models.DateTimeField(blank=True, null=True)
-    codigo_uuid = models.UUIDField(null=True, unique=True)
-
-    class Meta:
-        """Configura o mapeamento da tabela."""
-
-        managed = False
-        db_table = "ue"
-
-
 class FeriadoCalendario(ModeloBase):
     """Tipo de feriado do catálogo usado nos calendários.
 

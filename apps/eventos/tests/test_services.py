@@ -47,6 +47,7 @@ from apps.eventos.exceptions import TipoEventoError
 from apps.eventos.repository import RepositorioTipoEvento
 from apps.eventos.services import ServicoEvento, ServicoTipoEvento
 from apps.eventos.validators import ValidadorTipoEvento, ViolacaoCampo
+from apps.institucional.services import ServicoInstitucional
 from apps.motor_dias_letivos.constants import CodigoViolacao
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Bimestre,
@@ -119,10 +120,17 @@ class ServicoEventoTestCase(TestCase):
         """Cria os repositórios falsos e as substituições do motor."""
         self.repositorio = MagicMock()
         self.repositorio_tipo = MagicMock()
+        self.servico_institucional = MagicMock(spec=ServicoInstitucional)
+        self.servico_institucional.consultar_dres.return_value = {}
+        self.servico_institucional.consultar_ues.return_value = {}
         self.repositorio_tipo.obter_por_id.return_value = _tipo()
         self.repositorio.inserir.return_value = {"id": 7}
         self.repositorio.originado_por_fechamento.return_value = False
-        self.servico = ServicoEvento(self.repositorio, self.repositorio_tipo)
+        self.servico = ServicoEvento(
+            self.repositorio,
+            self.repositorio_tipo,
+            self.servico_institucional,
+        )
         self.calendario = _calendario()
         self.montar = self._substituir("montar_calendario")
         self.montar.return_value = self.calendario
@@ -163,6 +171,66 @@ class ListarObterTest(ServicoEventoTestCase):
         self.repositorio.listar_filtrado.assert_called_once_with(
             {"tipo_calendario_id": 1, "abrangencia": ABRANGENCIA_SME}, 1, 30
         )
+        self.servico_institucional.consultar_dres.assert_not_called()
+        self.servico_institucional.consultar_ues.assert_not_called()
+
+    def test_listar_adiciona_nomes_institucionais_em_lote(self) -> None:
+        """Consulta códigos únicos e prioriza o nome da UE sobre a DRE."""
+        self.repositorio.listar_filtrado.return_value = {
+            "itens": [
+                {"nome": "UE", "dre_id": "108100", "ue_id": "019251"},
+                {"nome": "DRE", "dre_id": "108100", "ue_id": None},
+                {"nome": "Rede", "dre_id": None, "ue_id": None},
+            ],
+            "pagina_atual": 0,
+        }
+        self.servico_institucional.consultar_dres.return_value = {
+            "108100": {
+                "codigo": "108100",
+                "nome": "DRE TESTE",
+                "sigla": "DRE - BT",
+            }
+        }
+        self.servico_institucional.consultar_ues.return_value = {
+            "019251": {
+                "codigo": "019251",
+                "nome": "EMEF EXEMPLO",
+                "dre_codigo": "108100",
+                "dre_nome": "DRE TESTE",
+                "dre_sigla": "DRE - BT",
+            }
+        }
+
+        resposta = self.servico.listar({"tipo_calendario_id": 1})
+
+        self.assertEqual(
+            [item["descricao_dre_ue"] for item in resposta["itens"]],
+            ["EMEF EXEMPLO", "DRE TESTE", None],
+        )
+        self.servico_institucional.consultar_dres.assert_called_once_with(
+            ["108100"]
+        )
+        self.servico_institucional.consultar_ues.assert_called_once_with(
+            ["019251"]
+        )
+
+    def test_listar_usa_dre_quando_ue_nao_e_encontrada(self) -> None:
+        """Mantém o nome da DRE como alternativa para UE desconhecida."""
+        self.repositorio.listar_filtrado.return_value = {
+            "itens": [{"nome": "UE", "dre_id": "108100", "ue_id": "999999"}],
+            "pagina_atual": 0,
+        }
+        self.servico_institucional.consultar_dres.return_value = {
+            "108100": {
+                "codigo": "108100",
+                "nome": "DRE TESTE",
+                "sigla": "DRE - BT",
+            }
+        }
+
+        resposta = self.servico.listar({"tipo_calendario_id": 1})
+
+        self.assertEqual(resposta["itens"][0]["descricao_dre_ue"], "DRE TESTE")
 
     def test_listar_usa_padroes_e_limita_o_tamanho(self) -> None:
         """Sem paginação vale o padrão; o tamanho nunca passa do máximo."""

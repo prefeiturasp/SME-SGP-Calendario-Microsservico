@@ -58,6 +58,7 @@ from apps.fechamento.validators import (
     validar_periodo,
     validar_sobreposicao,
 )
+from apps.institucional.services import ServicoInstitucional
 from apps.motor_dias_letivos.dominio.dados_calendario import Escopo
 from apps.motor_dias_letivos.dominio.politicas_calendario import obter_politica
 from apps.motor_dias_letivos.services import registrar_mudanca_no_calendario
@@ -67,14 +68,20 @@ class ServicoReabertura:
     """Define os casos de uso da reabertura de fechamento."""
 
     def __init__(
-        self, repositorio: RepositorioReabertura | None = None
+        self,
+        repositorio: RepositorioReabertura | None = None,
+        servico_institucional: ServicoInstitucional | None = None,
     ) -> None:
         """Configura o repositório usado pelo serviço.
 
         Args:
             repositorio: Consultas e gravações de reabertura.
+            servico_institucional: Consulta das DREs e UEs no EOL.
         """
         self._repositorio = repositorio or RepositorioReabertura()
+        self._servico_institucional = (
+            servico_institucional or ServicoInstitucional()
+        )
 
     def listar(self, filtro: Mapping[str, Any]) -> RespostaPaginada:
         """Lista uma página das reaberturas de um escopo do calendário.
@@ -247,7 +254,7 @@ class ServicoReabertura:
                 consigo mesma.
 
         Returns:
-            Campos para gravar, com os ids internos de DRE e UE.
+            Campos para gravar, com os códigos EOL de DRE e UE.
 
         Raises:
             ErroDominio: Quando alguma regra da reabertura é violada.
@@ -278,15 +285,15 @@ class ServicoReabertura:
 
     def _escopo(
         self, dre_codigo: str | None, ue_codigo: str | None
-    ) -> tuple[int | None, int | None]:
-        """Resolve os códigos de DRE e UE nos ids internos.
+    ) -> tuple[str | None, str | None]:
+        """Valida e devolve os códigos EOL do escopo.
 
         Args:
             dre_codigo: Código da DRE, ou nulo para toda a rede.
             ue_codigo: Código da UE, ou nulo para todas as UEs.
 
         Returns:
-            Ids internos da DRE e da UE, nulos quando não informadas.
+            Códigos EOL da DRE e da UE, nulos quando não informadas.
 
         Raises:
             ErroDominio: ``UE_SEM_DRE``, ``DRE_NAO_ENCONTRADA``,
@@ -296,17 +303,17 @@ class ServicoReabertura:
             raise erro_reabertura(CodigoErroReabertura.UE_SEM_DRE)
         if not dre_codigo:
             return None, None
-        dre_id = self._repositorio.obter_dre_id(dre_codigo)
-        if dre_id is None:
+        dre = self._servico_institucional.obter_dre(dre_codigo)
+        if dre is None:
             raise erro_reabertura(CodigoErroReabertura.DRE_NAO_ENCONTRADA)
         if not ue_codigo:
-            return dre_id, None
-        ue = self._repositorio.obter_ue(ue_codigo)
+            return dre_codigo, None
+        ue = self._servico_institucional.obter_ue(ue_codigo)
         if ue is None:
             raise erro_reabertura(CodigoErroReabertura.UE_NAO_ENCONTRADA)
-        if ue["dre_id"] != dre_id:
+        if ue["dre_codigo"] != dre_codigo:
             raise erro_reabertura(CodigoErroReabertura.UE_FORA_DA_DRE)
-        return dre_id, ue["id"]
+        return dre_codigo, ue_codigo
 
     def _calendario(
         self, codigo_uuid: UUID, *, bloquear: bool = False

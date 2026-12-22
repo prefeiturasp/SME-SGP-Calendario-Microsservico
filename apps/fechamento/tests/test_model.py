@@ -33,14 +33,19 @@ class MapeamentoTest(SimpleTestCase):
 
     def test_colunas_das_chaves(self) -> None:
         """As chaves usam as colunas da tabela existente."""
-        for nome, coluna in (
-            ("tipo_calendario", "tipo_calendario_id"),
-            ("dre", "dre_id"),
-            ("ue", "ue_id"),
-        ):
+        for nome, coluna in (("tipo_calendario", "tipo_calendario_id"),):
             with self.subTest(campo=nome):
                 campo = FechamentoReabertura._meta.get_field(nome)
                 self.assertEqual(getattr(campo, "column", None), coluna)
+        for nome in ("dre_id", "ue_id"):
+            with self.subTest(campo=nome):
+                campo_codigo = cast(
+                    Any, FechamentoReabertura._meta.get_field(nome)
+                )
+                self.assertIsInstance(campo_codigo, models.CharField)
+                self.assertEqual(campo_codigo.column, nome)
+                self.assertEqual(campo_codigo.max_length, 15)
+                self.assertTrue(campo_codigo.null)
         campo = FechamentoReaberturaBimestre._meta.get_field("reabertura")
         self.assertEqual(
             getattr(campo, "column", None), "fechamento_reabertura_id"
