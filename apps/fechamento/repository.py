@@ -299,6 +299,7 @@ class RepositorioReabertura:
         Args:
             reabertura_id: Id da reabertura.
             campos: Descrição, datas e códigos de DRE e UE.
+            campos: Descrição, datas e códigos de DRE e UE.
             bimestres: Bimestres que a reabertura passa a ter.
             usuario: Quem fez a alteração.
         """
@@ -458,11 +459,15 @@ class RepositorioReabertura:
         )
         if dre_codigo:
             registros = registros.filter(dre_id=dre_codigo)
+            registros = registros.filter(dre_id=dre_codigo)
         else:
+            registros = registros.filter(dre_id__isnull=True)
             registros = registros.filter(dre_id__isnull=True)
         if ue_codigo:
             registros = registros.filter(ue_id=ue_codigo)
+            registros = registros.filter(ue_id=ue_codigo)
         else:
+            registros = registros.filter(ue_id__isnull=True)
             registros = registros.filter(ue_id__isnull=True)
         registros = registros.order_by("inicio", "fim", "id")
 
