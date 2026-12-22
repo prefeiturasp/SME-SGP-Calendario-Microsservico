@@ -24,7 +24,7 @@ class ServicoInstitucionalTest(SimpleTestCase):
         self.cliente.buscar_dres.return_value = [
             {
                 "codigoDRE": "108100",
-                "nomeDRE": "DRE BUTANTÃ",
+                "nomeDRE": "DRE TESTE",
                 "siglaDRE": "DRE - BT",
             },
             {
@@ -40,7 +40,7 @@ class ServicoInstitucionalTest(SimpleTestCase):
             resultado["108100"],
             {
                 "codigo": "108100",
-                "nome": "DRE BUTANTÃ",
+                "nome": "DRE TESTE",
                 "sigla": "DRE - BT",
             },
         )
@@ -52,7 +52,7 @@ class ServicoInstitucionalTest(SimpleTestCase):
                 "codigoEscola": "019251",
                 "nomeEscola": "EMEF EXEMPLO",
                 "codigoDRE": "108100",
-                "nomeDRE": "DRE BUTANTÃ",
+                "nomeDRE": "DRE TESTE",
                 "siglaDRE": "DRE - BT",
                 "tipoEscola": "ESCOLA MUNICIPAL DE ENSINO FUNDAMENTAL",
                 "siglaTipoEscola": "EMEF",
@@ -73,7 +73,7 @@ class ServicoInstitucionalTest(SimpleTestCase):
                 "codigo": "019251",
                 "nome": "EMEF EXEMPLO",
                 "dre_codigo": "108100",
-                "dre_nome": "DRE BUTANTÃ",
+                "dre_nome": "DRE TESTE",
                 "dre_sigla": "DRE - BT",
                 "tipo_escola": ("ESCOLA MUNICIPAL DE ENSINO FUNDAMENTAL"),
                 "sigla_tipo_escola": "EMEF",
@@ -98,7 +98,7 @@ class ServicoInstitucionalTest(SimpleTestCase):
         self.cliente.buscar_dres.return_value = [
             {
                 "codigoDRE": "108100",
-                "nomeDRE": "DRE BUTANTÃ",
+                "nomeDRE": "DRE TESTE",
                 "siglaDRE": "DRE - BT",
             }
         ]
@@ -114,7 +114,7 @@ class ServicoInstitucionalTest(SimpleTestCase):
                 "codigoEscola": "019251",
                 "nomeEscola": "EMEF EXEMPLO",
                 "codigoDRE": "108100",
-                "nomeDRE": "DRE BUTANTÃ",
+                "nomeDRE": "DRE TESTE",
                 "siglaDRE": "DRE - BT",
                 "tipoEscola": "ESCOLA MUNICIPAL DE ENSINO FUNDAMENTAL",
                 "siglaTipoEscola": "EMEF",
@@ -153,7 +153,7 @@ class ServicoInstitucionalTest(SimpleTestCase):
         """Não aceita dois registros institucionais para o mesmo código."""
         dre = {
             "codigoDRE": "108100",
-            "nomeDRE": "DRE BUTANTÃ",
+            "nomeDRE": "DRE TESTE",
             "siglaDRE": "DRE - BT",
         }
         self.cliente.buscar_dres.return_value = [dre, dre]

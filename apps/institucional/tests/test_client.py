@@ -60,7 +60,7 @@ class ClienteInstitucionalTest(SimpleTestCase):
         esperado = [
             {
                 "codigoDRE": "108100",
-                "nomeDRE": "DRE BUTANTÃ",
+                "nomeDRE": "DRE TESTE",
                 "siglaDRE": "DRE - BT",
             }
         ]
