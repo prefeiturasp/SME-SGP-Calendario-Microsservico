@@ -354,7 +354,15 @@ def gravar_visao(
 def _visao_ativa(
     tipo_calendario_id: int, ue_codigo: str | None
 ) -> VisaoCalendario | None:
-    """Retorna a visão gravada e não excluída, se existir."""
+    """Retorna a visão gravada e não excluída do calendário.
+
+    Args:
+        tipo_calendario_id: Calendário da visão.
+        ue_codigo: UE da visão; sem UE, a visão da SME.
+
+    Returns:
+        Visão encontrada, ou ``None`` quando não existe.
+    """
     return (
         _visoes(tipo_calendario_id, ue_codigo).exclude(excluido=True).first()
     )

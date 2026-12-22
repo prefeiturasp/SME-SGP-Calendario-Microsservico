@@ -40,6 +40,7 @@ from apps.eventos.api.responses_examples_docs import (
     _EXEMPLO_PARAMETROS_INVALIDOS,
     _EXEMPLO_POSSUI_EVENTOS,
     _PARAMETRO_CODIGO_UUID,
+    _PARAMETRO_DIA,
     _PARAMETRO_MES,
 )
 from apps.eventos.constants import MENSAGEM_EVENTOS_EXCLUIDOS
@@ -54,10 +55,12 @@ from apps.eventos.exceptions import TipoEventoError
 from apps.eventos.permissoes_feriado import abrangencia_para_inclusao_feriado
 from apps.eventos.serializers import (
     EventoDetalheSerializer,
+    EventoDoDiaSerializer,
     EventoEntradaSerializer,
     EventoPaginadoSerializer,
     ExclusaoEventosSerializer,
     FiltroEventosDoCalendarioSerializer,
+    FiltroEventosDoDiaSerializer,
     FiltroEventosDoMesSerializer,
     FiltroEventoSerializer,
     ResultadoSerializer,
@@ -355,11 +358,11 @@ class TiposDoMesView(ViewAutenticadaComPermissao):
         tags=TAGS,
         summary="Lista os tipos de evento por dia do mês",
         description=(
-            "Lista os dias do mês que têm evento no calendário, com os tipos "
-            "de evento de cada dia. Sem DRE, traz só os eventos da SME; com "
-            "DRE, também os da DRE; com UE, também os da UE. Os eventos da "
-            "SME só aparecem com evento_sme verdadeiro. A UE exige a DRE, e "
-            "as duas precisam estar na abrangência do usuário."
+            "Lista os dias do mês que têm evento, com os tipos de evento de "
+            "cada dia. Sem DRE, traz os eventos da SME; com DRE, inclui os "
+            "da DRE; com UE, inclui também os da UE. Com `evento_sme` falso, "
+            "os eventos da SME saem da lista. A UE exige a DRE, e as duas "
+            "precisam estar na abrangência do usuário."
         ),
         operation_id="eventos_tipos_do_mes",
         parameters=[_PARAMETRO_MES, FiltroEventosDoCalendarioSerializer],
@@ -391,6 +394,60 @@ class TiposDoMesView(ViewAutenticadaComPermissao):
             abrangencia_do_usuario(request.user),
         )
         return Response(TiposDeEventoDoDiaSerializer(dias, many=True).data)
+
+
+class EventosDoDiaView(ViewAutenticadaComPermissao):
+    """Lista os eventos de um dia do calendário."""
+
+    erros_detalhados = True
+
+    @extend_schema(
+        tags=TAGS,
+        summary="Lista os eventos do dia",
+        description=(
+            "Lista os eventos do dia, com a DRE e a UE de cada um. Sem DRE, "
+            "traz os eventos da SME; com DRE, inclui os da DRE; com UE, "
+            "inclui também os da UE. Com `evento_sme` falso, os eventos da "
+            "SME saem da lista. A data precisa existir no ano letivo do "
+            "calendário. A UE exige a DRE, e as duas precisam estar na "
+            "abrangência do usuário."
+        ),
+        operation_id="eventos_do_dia",
+        parameters=[
+            _PARAMETRO_MES,
+            _PARAMETRO_DIA,
+            FiltroEventosDoCalendarioSerializer,
+        ],
+        responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
+            200: EventoDoDiaSerializer(many=True),
+            400: RespostaErroSerializer,
+            404: RespostaErroSerializer,
+            503: RespostaErroSerializer,
+        },
+    )
+    @exige_permissao(Permissao.EVENTO_CONSULTA)
+    def get(self, request: Request, mes: int, dia: int) -> Response:
+        """Lista os eventos do dia.
+
+        Args:
+            request: Requisição HTTP com o calendário, a DRE e a UE na query.
+            mes: Mês consultado.
+            dia: Dia consultado.
+
+        Returns:
+            Resposta 200 com os eventos do dia.
+        """
+        filtro = FiltroEventosDoDiaSerializer(
+            data={**request.query_params.dict(), "mes": mes, "dia": dia}
+        )
+        filtro.is_valid(raise_exception=True)
+        eventos = ServicoEvento().listar_eventos_do_dia(
+            filtro.validated_data,
+            exigir_usuario(request),
+            abrangencia_do_usuario(request.user),
+        )
+        return Response(EventoDoDiaSerializer(eventos, many=True).data)
 
 
 class TiposDeEventoView(ViewAutenticadaComPermissao):

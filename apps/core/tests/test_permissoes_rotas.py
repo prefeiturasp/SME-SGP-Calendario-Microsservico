@@ -52,6 +52,7 @@ class MatrizPermissoesTest(SimpleTestCase):
             (eventos.TipoEventoDetalheView.put, {"87"}),
             (eventos.TiposDeEventoExcluirView.delete, {"86"}),
             (eventos.TiposDoMesView.get, {"88"}),
+            (eventos.EventosDoDiaView.get, {"88"}),
             (calendario.DiasLetivosView.get, {"10", "60"}),
         )
         for operacao, permissoes in operacoes:

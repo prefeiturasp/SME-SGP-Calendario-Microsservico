@@ -22,7 +22,7 @@ class AbrangenciaDoUsuarioTest(SimpleTestCase):
     def test_consulta_o_ms_para_o_usuario_do_token(
         self, servico: MagicMock
     ) -> None:
-        """Usuário do token recebe a abrangência do perfil ativo."""
+        """Usuário do token recebe a abrangência do perfil selecionado."""
         vigente = AbrangenciaVigente(
             TipoNivelAcesso.UE, frozenset(), frozenset({("108100", "019715")})
         )

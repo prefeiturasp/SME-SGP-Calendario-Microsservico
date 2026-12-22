@@ -30,6 +30,7 @@ AJUDA_CALENDARIO: Final = "Calendário."
 AJUDA_NOME_EVENTO: Final = "Nome do evento."
 AJUDA_CODIGO_UUID_EVENTO: Final = "Código UUID do evento."
 AJUDA_CALENDARIO_UUID: Final = "Código UUID do calendário."
+FORMATO_DATA_HORA: Final = "%Y-%m-%dT%H:%M:%S"
 MENSAGEM_CALENDARIO_OBRIGATORIO: Final = "Informe o calendário."
 
 
@@ -195,6 +196,46 @@ class FiltroEventosDoMesSerializer(FiltroEventosDoCalendarioSerializer):
 
     mes = serializers.ChoiceField(
         choices=[(mes.value, mes.name) for mes in Mes], help_text="Mês."
+    )
+
+
+class FiltroEventosDoDiaSerializer(FiltroEventosDoMesSerializer):
+    """Dia e filtros da consulta de eventos do dia."""
+
+    dia = serializers.IntegerField(
+        min_value=1, max_value=DIA_MAXIMO_DO_MES, help_text="Dia do mês."
+    )
+
+
+class EventoDoDiaSerializer(serializers.Serializer):
+    """Evento de um dia, com os nomes da DRE e da UE."""
+
+    codigo_uuid = serializers.UUIDField(help_text="Código do evento.")
+    nome = serializers.CharField(help_text=AJUDA_NOME_EVENTO)
+    tipo_evento = serializers.CharField(help_text=AJUDA_TIPO_EVENTO)
+    dre_nome = serializers.CharField(
+        allow_null=True,
+        help_text='Sigla da DRE, ou "Todas" para evento da SME.',
+    )
+    ue_tipo = serializers.IntegerField(
+        allow_null=True,
+        help_text="Código do tipo da escola; 0 para evento da SME ou da DRE.",
+    )
+    ue_nome = serializers.CharField(
+        allow_null=True,
+        help_text=(
+            'Sigla do tipo e nome da escola, ou "Todas" para evento da SME '
+            "ou da DRE."
+        ),
+    )
+    descricao = serializers.CharField(
+        allow_null=True, help_text="Descrição do evento."
+    )
+    data_inicio = serializers.DateTimeField(
+        format=FORMATO_DATA_HORA, help_text="Data de início."
+    )
+    data_fim = serializers.DateTimeField(
+        format=FORMATO_DATA_HORA, help_text="Data de fim."
     )
 
 

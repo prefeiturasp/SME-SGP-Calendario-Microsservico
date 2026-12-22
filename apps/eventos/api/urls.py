@@ -5,6 +5,7 @@ from django.urls import URLPattern, path
 from apps.eventos.api.views import (
     EventoDetalheView,
     EventoListaView,
+    EventosDoDiaView,
     TipoEventoDetalheView,
     TiposDeEventoExcluirView,
     TiposDeEventoView,
@@ -17,6 +18,11 @@ urlpatterns: list[URLPattern] = [
         "meses/<int:mes>/tipos/",
         TiposDoMesView.as_view(),
         name="eventos-tipos-do-mes",
+    ),
+    path(
+        "meses/<int:mes>/dias/<int:dia>/",
+        EventosDoDiaView.as_view(),
+        name="eventos-do-dia",
     ),
     path(
         "<uuid:codigo_uuid>/",

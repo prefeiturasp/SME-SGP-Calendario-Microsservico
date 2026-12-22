@@ -492,7 +492,7 @@ class ServicoTipoCalendario:
 
         Args:
             codigo_uuid: Identificador público do tipo de calendário.
-            abrangencia: DREs e UEs que o perfil do usuário.
+            abrangencia: DREs e UEs que o perfil selecionado do usuário.
             dre_codigo: Código da DRE consultada.
             ue_codigo: Código da UE consultada.
 

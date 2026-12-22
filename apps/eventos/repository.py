@@ -105,6 +105,12 @@ def _do_perfil(filtro: FiltroEventosDoPeriodo) -> Q:
 
     Sem DRE, entram os eventos da SME; com DRE, também os da DRE sem UE;
     com UE, também os da UE.
+
+    Args:
+        filtro: DRE, UE, pendentes e regra da Itinerância PAAI do perfil.
+
+    Returns:
+        Condição dos eventos visíveis para o perfil.
     """
     situacoes = [StatusEvento.APROVADO]
     if filtro.inclui_pendentes:
@@ -127,6 +133,12 @@ def _do_criador(filtro: FiltroEventosDoPeriodo) -> Q:
     """Seleciona os eventos pendentes criados pelo próprio usuário.
 
     Com DRE, só os dessa DRE; com UE, só os dessa UE.
+
+    Args:
+        filtro: RF do criador, DRE e UE consultadas.
+
+    Returns:
+        Condição dos pendentes do criador; sem RF, nenhum evento.
     """
     if not filtro.criador_rf:
         return Q(pk__in=[])

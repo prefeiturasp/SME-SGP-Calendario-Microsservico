@@ -9,14 +9,13 @@ from apps.core.authentication import UsuarioSGP
 
 
 def abrangencia_do_usuario(usuario: object) -> AbrangenciaVigente:
-    """Obtém as DREs e UEs do perfil ativo do usuário.
+    """Obtém as DREs e UEs do perfil selecionado do usuário.
 
     Args:
         usuario: Usuário autenticado na requisição.
 
     Returns:
-        Abrangência do perfil ativo, ou a de nível SME para a chamada de
-        serviço.
+        Abrangência do perfil selecionado, ou a de nível SME.
 
     Raises:
         ErroDominio: Quando o usuário não tem o perfil ou o MS-Abrangência

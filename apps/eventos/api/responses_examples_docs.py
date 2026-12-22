@@ -8,6 +8,7 @@ from drf_spectacular.utils import (
 
 from apps.core.api.excecoes import montar_corpo_erro
 from apps.core.constants import Mes
+from apps.eventos.constants import DIA_MAXIMO_DO_MES
 from apps.eventos.erros import (
     CODIGO_PAGINACAO_INVALIDA,
     CODIGO_TIPO_EVENTO_CAMPO_OBRIGATORIO,
@@ -33,8 +34,14 @@ _PARAMETRO_MES = OpenApiParameter(
     name="mes",
     type={"type": "integer", "enum": [mes.value for mes in Mes]},
     location=OpenApiParameter.PATH,
-    description="Mês.\n\n"
-    + "\n".join(f"* `{mes.value}` - {mes.name}" for mes in Mes),
+    description="Mês.",
+)
+
+_PARAMETRO_DIA = OpenApiParameter(
+    name="dia",
+    type={"type": "integer", "minimum": 1, "maximum": DIA_MAXIMO_DO_MES},
+    location=OpenApiParameter.PATH,
+    description="Dia do mês.",
 )
 
 _EXEMPLO_CADASTRO_INVALIDO = OpenApiExample(
