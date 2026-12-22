@@ -4,7 +4,9 @@ from typing import Any, Final
 
 from rest_framework import serializers
 
+from apps.core.constants import Mes
 from apps.core.serializers import (
+    FiltroDreUeSerializer,
     FiltroPaginacaoSerializer,
     RespostaPaginadaSerializer,
 )
@@ -172,6 +174,37 @@ class EventoPaginadoSerializer(serializers.Serializer):
     )
     pagina_atual = serializers.IntegerField(
         help_text="Número da página, iniciado em 1."
+    )
+
+
+class FiltroEventosDoCalendarioSerializer(FiltroDreUeSerializer):
+    """Calendário, DRE e UE de uma consulta de eventos por data."""
+
+    tipo_calendario_uuid = serializers.UUIDField(
+        help_text=AJUDA_CALENDARIO_UUID
+    )
+    evento_sme = serializers.BooleanField(
+        required=False,
+        default=True,
+        help_text="Inclui os eventos da SME.",
+    )
+
+
+class FiltroEventosDoMesSerializer(FiltroEventosDoCalendarioSerializer):
+    """Mês e filtros da consulta de tipos de evento por dia."""
+
+    mes = serializers.ChoiceField(
+        choices=[(mes.value, mes.name) for mes in Mes], help_text="Mês."
+    )
+
+
+class TiposDeEventoDoDiaSerializer(serializers.Serializer):
+    """Tipos de evento de um dia do mês."""
+
+    dia = serializers.IntegerField(help_text="Dia do mês.")
+    tipos_evento = serializers.ListField(
+        child=serializers.CharField(),
+        help_text="Tipos de evento do dia.",
     )
 
 

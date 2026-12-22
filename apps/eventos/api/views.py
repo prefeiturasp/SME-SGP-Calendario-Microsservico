@@ -40,6 +40,7 @@ from apps.eventos.api.responses_examples_docs import (
     _EXEMPLO_PARAMETROS_INVALIDOS,
     _EXEMPLO_POSSUI_EVENTOS,
     _PARAMETRO_CODIGO_UUID,
+    _PARAMETRO_MES,
 )
 from apps.eventos.constants import MENSAGEM_EVENTOS_EXCLUIDOS
 from apps.eventos.erros import (
@@ -56,6 +57,8 @@ from apps.eventos.serializers import (
     EventoEntradaSerializer,
     EventoPaginadoSerializer,
     ExclusaoEventosSerializer,
+    FiltroEventosDoCalendarioSerializer,
+    FiltroEventosDoMesSerializer,
     FiltroEventoSerializer,
     ResultadoSerializer,
     TipoEventoCadastroSerializer,
@@ -63,6 +66,7 @@ from apps.eventos.serializers import (
     TipoEventoFiltroSerializer,
     TipoEventoItemListaSerializer,
     TipoEventoListaSerializer,
+    TiposDeEventoDoDiaSerializer,
 )
 from apps.eventos.services import ServicoEvento, ServicoTipoEvento
 
@@ -340,6 +344,53 @@ def _primeira_mensagem(erros: dict[str, list[str]]) -> str:
     """
     campo, mensagens = next(iter(erros.items()))
     return f"{campo}: {mensagens[0]}"
+
+
+class TiposDoMesView(ViewAutenticadaComPermissao):
+    """Lista os tipos de evento de cada dia do mês."""
+
+    erros_detalhados = True
+
+    @extend_schema(
+        tags=TAGS,
+        summary="Lista os tipos de evento por dia do mês",
+        description=(
+            "Lista os dias do mês que têm evento no calendário, com os tipos "
+            "de evento de cada dia. Sem DRE, traz só os eventos da SME; com "
+            "DRE, também os da DRE; com UE, também os da UE. Os eventos da "
+            "SME só aparecem com evento_sme verdadeiro. A UE exige a DRE, e "
+            "as duas precisam estar na abrangência do usuário."
+        ),
+        operation_id="eventos_tipos_do_mes",
+        parameters=[_PARAMETRO_MES, FiltroEventosDoCalendarioSerializer],
+        responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
+            200: TiposDeEventoDoDiaSerializer(many=True),
+            400: RespostaErroSerializer,
+            404: RespostaErroSerializer,
+        },
+    )
+    @exige_permissao(Permissao.EVENTO_CONSULTA)
+    def get(self, request: Request, mes: int) -> Response:
+        """Lista os tipos de evento por dia do mês.
+
+        Args:
+            request: Requisição HTTP com o calendário, a DRE e a UE na query.
+            mes: Mês consultado.
+
+        Returns:
+            Resposta 200 com os dias e seus tipos de evento.
+        """
+        filtro = FiltroEventosDoMesSerializer(
+            data={**request.query_params.dict(), "mes": mes}
+        )
+        filtro.is_valid(raise_exception=True)
+        dias = ServicoEvento().listar_tipos_do_mes(
+            filtro.validated_data,
+            exigir_usuario(request),
+            abrangencia_do_usuario(request.user),
+        )
+        return Response(TiposDeEventoDoDiaSerializer(dias, many=True).data)
 
 
 class TiposDeEventoView(ViewAutenticadaComPermissao):

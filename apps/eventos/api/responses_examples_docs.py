@@ -7,6 +7,7 @@ from drf_spectacular.utils import (
 )
 
 from apps.core.api.excecoes import montar_corpo_erro
+from apps.core.constants import Mes
 from apps.eventos.erros import (
     CODIGO_PAGINACAO_INVALIDA,
     CODIGO_TIPO_EVENTO_CAMPO_OBRIGATORIO,
@@ -26,6 +27,14 @@ _PARAMETRO_CODIGO_UUID = OpenApiParameter(
     type=OpenApiTypes.UUID,
     location=OpenApiParameter.PATH,
     description="Código UUID do tipo de evento.",
+)
+
+_PARAMETRO_MES = OpenApiParameter(
+    name="mes",
+    type={"type": "integer", "enum": [mes.value for mes in Mes]},
+    location=OpenApiParameter.PATH,
+    description="Mês.\n\n"
+    + "\n".join(f"* `{mes.value}` - {mes.name}" for mes in Mes),
 )
 
 _EXEMPLO_CADASTRO_INVALIDO = OpenApiExample(
