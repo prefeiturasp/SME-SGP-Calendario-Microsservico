@@ -351,6 +351,47 @@ def gravar_visao(
     return _cabecalho(visao)
 
 
+def _visao_ativa(
+    tipo_calendario_id: int, ue_codigo: str | None
+) -> VisaoCalendario | None:
+    """Retorna a visão gravada e não excluída do calendário.
+
+    Args:
+        tipo_calendario_id: Calendário da visão.
+        ue_codigo: UE da visão; sem UE, a visão da SME.
+
+    Returns:
+        Visão encontrada, ou ``None`` quando não existe.
+    """
+    return (
+        _visoes(tipo_calendario_id, ue_codigo).exclude(excluido=True).first()
+    )
+
+
+def ler_totais_da_visao(
+    tipo_calendario_id: int,
+    ue_codigo: str | None,
+    dre_codigo: str | None = None,
+) -> dict[str, Any] | None:
+    """Lê os totais da visão gravada, sem os dias.
+
+    Args:
+        tipo_calendario_id: Id do tipo de calendário.
+        ue_codigo: Código da UE; nulo lê a visão da SME.
+        dre_codigo: Código da DRE da UE; a visão da UE só é lida quando
+            foi gravada com essa DRE.
+
+    Returns:
+        Total de dias letivos, mínimo e dias que faltam; nulo se a visão
+        não existe ou está marcada como excluída.
+    """
+    visoes = _visoes(tipo_calendario_id, ue_codigo).exclude(excluido=True)
+    if ue_codigo is not None:
+        visoes = visoes.filter(dre_codigo=dre_codigo)
+    visao = visoes.first()
+    return None if visao is None else _cabecalho(visao)
+
+
 def ler_visao(
     tipo_calendario_id: int, ue_codigo: str | None
 ) -> tuple[dict[str, Any], tuple[ResultadoDia, ...]] | None:
@@ -364,9 +405,7 @@ def ler_visao(
         Cabeçalho e dias em ordem de data; nulo se a visão não existe ou
         está marcada como excluída.
     """
-    visao = (
-        _visoes(tipo_calendario_id, ue_codigo).exclude(excluido=True).first()
-    )
+    visao = _visao_ativa(tipo_calendario_id, ue_codigo)
     if visao is None:
         return None
     dias = tuple(

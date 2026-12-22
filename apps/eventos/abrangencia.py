@@ -4,21 +4,28 @@ from apps.abrangencia.dominio.abrangencia_vigente import (
     ABRANGENCIA_SME,
     AbrangenciaVigente,
 )
+from apps.abrangencia.services import ServicoAbrangencia
+from apps.core.authentication import UsuarioSGP
 
 
 def abrangencia_do_usuario(usuario: object) -> AbrangenciaVigente:
-    """Obtém as DREs e UEs que o perfil ativo do usuário alcança.
-
-    Enquanto o usuário não traz a própria abrangência, vale a abrangência
-    de nível SME, que permite ver e alterar registros de qualquer DRE e UE.
+    """Obtém as DREs e UEs do perfil selecionado do usuário.
 
     Args:
         usuario: Usuário autenticado na requisição.
 
     Returns:
-        Abrangência do usuário, ou a de nível SME quando ele não a informa.
+        Abrangência do perfil selecionado, ou a de nível SME.
+
+    Raises:
+        ErroDominio: Quando o usuário não tem o perfil ou o MS-Abrangência
+            não responde.
     """
     abrangencia = getattr(usuario, "abrangencia", None)
     if isinstance(abrangencia, AbrangenciaVigente):
         return abrangencia
+    if isinstance(usuario, UsuarioSGP):
+        return ServicoAbrangencia().obter_vigente(
+            usuario.login, usuario.perfil
+        )
     return ABRANGENCIA_SME

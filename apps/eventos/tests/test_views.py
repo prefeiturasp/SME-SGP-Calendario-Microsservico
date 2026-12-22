@@ -909,3 +909,140 @@ class TestTiposDeEventoExcluirView(SimpleTestCase):
                 ],
             },
         )
+
+
+_CODIGO_CALENDARIO = "00000000-0000-4000-8000-000000000011"
+
+
+class TiposDoMesTest(ViewsEventoBase):
+    """Confere a rota dos tipos de evento de cada dia do mês."""
+
+    def test_repassa_o_filtro_e_devolve_os_dias(self) -> None:
+        """Repassa mês, filtro, usuário e abrangência; devolve os dias.
+
+        Sem o parâmetro, os eventos da SME entram.
+        """
+        self.servico.listar_tipos_do_mes.return_value = [
+            {"dia": 2, "tipos_evento": ["Feriado"]}
+        ]
+
+        resposta = self.cliente.get(
+            reverse("eventos-tipos-do-mes", args=[2]),
+            {
+                "tipo_calendario_uuid": _CODIGO_CALENDARIO,
+                "dre_codigo": "100000",
+            },
+        )
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(
+            resposta.json(), [{"dia": 2, "tipos_evento": ["Feriado"]}]
+        )
+        filtro, usuario, abrangencia = (
+            self.servico.listar_tipos_do_mes.call_args.args
+        )
+        self.assertEqual(
+            filtro,
+            {
+                "mes": 2,
+                "tipo_calendario_uuid": UUID(_CODIGO_CALENDARIO),
+                "evento_sme": True,
+                "dre_codigo": "100000",
+                "ue_codigo": None,
+            },
+        )
+        self.assertEqual(usuario.rf, USUARIO_TESTE.auditoria.rf)
+        self.assertEqual(abrangencia, ABRANGENCIA_SME)
+
+    def test_recusa_mes_e_calendario_invalidos(self) -> None:
+        """Mês fora de 1 a 12 e calendário ausente ou inválido dão 400."""
+        valido = {"tipo_calendario_uuid": _CODIGO_CALENDARIO}
+        casos: tuple[tuple[int, dict[str, str], str], ...] = (
+            (13, valido, "mes"),
+            (0, valido, "mes"),
+            (2, {}, "tipo_calendario_uuid"),
+            (2, {"tipo_calendario_uuid": "abc"}, "tipo_calendario_uuid"),
+        )
+        for mes, parametros, campo in casos:
+            with self.subTest(mes=mes, parametros=parametros):
+                resposta = self.cliente.get(
+                    reverse("eventos-tipos-do-mes", args=[mes]), parametros
+                )
+
+                self.assertEqual(resposta.status_code, 400)
+                self.assertIn(campo, resposta.content.decode())
+        self.servico.listar_tipos_do_mes.assert_not_called()
+
+
+class EventosDoDiaTest(ViewsEventoBase):
+    """Confere a rota dos eventos de um dia."""
+
+    def test_repassa_o_filtro_e_devolve_os_eventos(self) -> None:
+        """Repassa mês, dia e filtro; devolve os eventos com os nomes."""
+        evento = {
+            "codigo_uuid": UUID(_CODIGO_CALENDARIO),
+            "nome": "Reunião de pais",
+            "tipo_evento": "Reunião de Responsáveis",
+            "dre_nome": "DA",
+            "ue_tipo": 0,
+            "ue_nome": "Todas",
+            "descricao": None,
+            "data_inicio": datetime(2026, 2, 10),
+            "data_fim": datetime(2026, 2, 10),
+        }
+        self.servico.listar_eventos_do_dia.return_value = [evento]
+
+        resposta = self.cliente.get(
+            reverse("eventos-do-dia", args=[2, 10]),
+            {
+                "tipo_calendario_uuid": _CODIGO_CALENDARIO,
+                "dre_codigo": "100000",
+            },
+        )
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(
+            resposta.json(),
+            [
+                {
+                    **evento,
+                    "codigo_uuid": _CODIGO_CALENDARIO,
+                    "data_inicio": "2026-02-10T00:00:00",
+                    "data_fim": "2026-02-10T00:00:00",
+                }
+            ],
+        )
+        filtro, usuario, abrangencia = (
+            self.servico.listar_eventos_do_dia.call_args.args
+        )
+        self.assertEqual(
+            filtro,
+            {
+                "mes": 2,
+                "dia": 10,
+                "tipo_calendario_uuid": UUID(_CODIGO_CALENDARIO),
+                "evento_sme": True,
+                "dre_codigo": "100000",
+                "ue_codigo": None,
+            },
+        )
+        self.assertEqual(usuario.rf, USUARIO_TESTE.auditoria.rf)
+        self.assertEqual(abrangencia, ABRANGENCIA_SME)
+
+    def test_recusa_dia_e_calendario_invalidos(self) -> None:
+        """Invalida dia fora de 1 a 31 e calendário ausente."""
+        valido = {"tipo_calendario_uuid": _CODIGO_CALENDARIO}
+        casos: tuple[tuple[int, dict[str, str], str], ...] = (
+            (0, valido, "dia"),
+            (32, valido, "dia"),
+            (10, {}, "tipo_calendario_uuid"),
+        )
+        for dia, parametros, campo in casos:
+            with self.subTest(dia=dia, parametros=parametros):
+                resposta = self.cliente.get(
+                    reverse("eventos-do-dia", args=[2, dia]), parametros
+                )
+
+                self.assertEqual(resposta.status_code, 400)
+                self.assertIn(campo, resposta.content.decode())
+        self.servico.listar_eventos_do_dia.assert_not_called()

@@ -54,6 +54,7 @@ from apps.calendario.exceptions import (
     TipoCalendarioError,
 )
 from apps.calendario.serializers import (
+    DiasLetivosSerializer,
     ExclusaoLoteFeriadoCalendarioSerializer,
     FeriadoCalendarioCadastroSerializer,
     FeriadoCalendarioDetalheSerializer,
@@ -71,7 +72,10 @@ from apps.calendario.services import (
     ServicoModalidade,
     ServicoTipoCalendario,
 )
-from apps.core.api.excecoes import montar_corpo_erro
+from apps.core.api.excecoes import (
+    montar_corpo_erro,
+    montar_corpo_erro_detalhado,
+)
 from apps.core.api.schema import (
     ERROS_DE_AUTENTICACAO_E_PERMISSAO,
     AutoSchemaComCorpoDelete,
@@ -80,8 +84,15 @@ from apps.core.api.views import ViewAutenticada, ViewAutenticadaComPermissao
 from apps.core.excecoes import NegocioError
 from apps.core.permissoes import exige_permissao
 from apps.core.permissoes_novosgp import Permissao
-from apps.core.serializers import ErroSerializer, RespostaPaginadaSerializer
+from apps.core.serializers import (
+    ErroSerializer,
+    FiltroDreUeSerializer,
+    RespostaErroSerializer,
+    RespostaPaginadaSerializer,
+)
 from apps.core.usuario_requisicao import exigir_usuario
+from apps.eventos.abrangencia import abrangencia_do_usuario
+from apps.motor_dias_letivos.constants import MENSAGENS_ERRO, CodigoErro
 
 _TAG = "Tipos de calendário"
 _TAG_MODALIDADES = "Modalidades"
@@ -140,6 +151,16 @@ _EXEMPLO_PAGINACAO_INVALIDA = OpenApiExample(
 _EXEMPLO_NAO_ENCONTRADO = OpenApiExample(
     "Tipo de calendário não encontrado",
     value=montar_corpo_erro(CODIGO_NAO_ENCONTRADO, MENSAGEM_NAO_ENCONTRADO),
+    response_only=True,
+)
+
+_EXEMPLO_VISAO_NAO_GERADA = OpenApiExample(
+    "Visão não gerada",
+    value=montar_corpo_erro_detalhado(
+        CodigoErro.VISAO_NAO_GERADA,
+        MENSAGENS_ERRO[CodigoErro.VISAO_NAO_GERADA],
+        [],
+    ),
     response_only=True,
 )
 
@@ -1237,3 +1258,59 @@ class FeriadoCalendarioExcluirView(ViewAutenticadaComPermissao):
                 usuario=exigir_usuario(request),
             )
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class DiasLetivosView(ViewAutenticadaComPermissao):
+    """Retorna o total de dias letivos de um calendário."""
+
+    erros_detalhados = True
+
+    @extend_schema(
+        tags=[_TAG],
+        summary="Consulta o total de dias letivos",
+        description=(
+            "Obtém o total de dias letivos do tipo de calendário. Com UE, "
+            "usa o total da UE; sem UE ou sem total próprio da UE, usa o "
+            "da SME. A UE exige a DRE, e as duas precisam estar na "
+            "abrangência do usuário."
+        ),
+        operation_id="calendarios_dias_letivos",
+        parameters=[_PARAMETRO_CODIGO_UUID, FiltroDreUeSerializer],
+        responses={
+            **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
+            200: DiasLetivosSerializer,
+            400: RespostaErroSerializer,
+            404: OpenApiResponse(
+                response=RespostaErroSerializer,
+                description=(
+                    "Visão do calendário ainda não gerada, ou tipo de "
+                    "calendário inexistente ou excluído."
+                ),
+                examples=[_EXEMPLO_VISAO_NAO_GERADA, _EXEMPLO_NAO_ENCONTRADO],
+            ),
+        },
+    )
+    @exige_permissao(
+        Permissao.CALENDARIO_ESCOLAR_CONSULTA,
+        Permissao.CALENDARIO_PROFESSOR_CONSULTA,
+    )
+    def get(self, request: Request, codigo_uuid: UUID) -> Response:
+        """Consulta o total de dias letivos do calendário.
+
+        Args:
+            request: Requisição HTTP com DRE e UE na query.
+            codigo_uuid: Código UUID do tipo de calendário.
+
+        Returns:
+            Resposta com o total e se está abaixo do mínimo.
+        """
+        filtro = FiltroDreUeSerializer(data=request.query_params)
+        filtro.is_valid(raise_exception=True)
+        with _traduzir_erro_do_servico():
+            dias_letivos = ServicoTipoCalendario().consultar_dias_letivos(
+                codigo_uuid,
+                abrangencia_do_usuario(request.user),
+                filtro.validated_data["dre_codigo"],
+                filtro.validated_data["ue_codigo"],
+            )
+        return Response(DiasLetivosSerializer(dias_letivos).data)

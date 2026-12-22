@@ -27,6 +27,7 @@ class CodigoErroEvento(StrEnum):
     FERIADO_NAO_PODE_SER_EXCLUIDO = "FERIADO_NAO_PODE_SER_EXCLUIDO"
     FERIADO_MANUAL_INVALIDO = "FERIADO_MANUAL_INVALIDO"
     FERIADO_JA_CADASTRADO = "FERIADO_JA_CADASTRADO"
+    DATA_INVALIDA = "DATA_INVALIDA"
 
 
 MENSAGENS_ERRO_EVENTO = {
@@ -87,6 +88,7 @@ MENSAGENS_ERRO_EVENTO = {
     CodigoErroEvento.FERIADO_JA_CADASTRADO: (
         "Este feriado já está cadastrado no calendário."
     ),
+    CodigoErroEvento.DATA_INVALIDA: "Data inválida para o calendário.",
 }
 
 CODIGO_PAGINACAO_INVALIDA = "PAGINACAO_INVALIDA"

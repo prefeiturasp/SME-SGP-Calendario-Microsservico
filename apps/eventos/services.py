@@ -3,14 +3,17 @@
 Orquestra os repositórios. Não importa do DRF nem do HTTP do Django.
 """
 
-from collections.abc import Mapping, Sequence
-from datetime import date
+from calendar import monthrange
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import replace
+from datetime import date, datetime, time, timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 
+from apps.abrangencia.constants import TipoNivelAcesso
 from apps.abrangencia.dominio.abrangencia_vigente import (
     ABRANGENCIA_SME,
     AbrangenciaVigente,
@@ -19,6 +22,7 @@ from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
     LETIVO_INFORMATIVOS,
     PAGINA_PADRAO_PAGINACAO,
+    PERFIL_PAAI,
     QUANTIDADE_REGISTROS_MAXIMO,
     QUANTIDADE_REGISTROS_PADRAO,
     CodigoTipoEvento,
@@ -31,18 +35,25 @@ from apps.core.repository import RespostaPaginada
 from apps.eventos.constants import (
     MENSAGEM_EVENTO_ALTERADO,
     MENSAGEM_EVENTO_CADASTRADO,
+    NOME_TODAS,
+    PERFIS_GESTAO_QUE_VEEM_PENDENTES,
+    PERFIS_QUE_VEEM_ITINERANCIA_PAAI,
+    PERFIS_UE_QUE_VEEM_EVENTOS_DA_DRE,
+    TIPO_ESCOLA_NAO_INFORMADO,
     PadraoRecorrencia,
     PadraoRecorrenciaMensal,
 )
 from apps.eventos.erros import MENSAGENS_ERRO_EVENTO, CodigoErroEvento
 from apps.eventos.recorrencia import RegraRecorrencia, gerar_datas
 from apps.eventos.repository import (
+    FiltroEventosDoPeriodo,
     FiltroListagemTipoEvento,
     ItemTipoEvento,
     RepositorioEvento,
     RepositorioTipoEvento,
 )
 from apps.eventos.validators import ValidadorEvento, ValidadorTipoEvento
+from apps.institucional.contratos import DreInstitucional, UeInstitucional
 from apps.institucional.services import ServicoInstitucional
 from apps.motor_dias_letivos.constants import CodigoViolacao
 from apps.motor_dias_letivos.dominio.dados_calendario import (
@@ -172,6 +183,143 @@ def _escopo(dados: Mapping[str, Any]) -> Escopo:
         Calendário da UE do evento, ou da SME quando não há UE.
     """
     return Escopo(dados["tipo_calendario_id"], dados.get("ue_id") or None)
+
+
+def _ve_pendentes(
+    perfil: UUID | None, abrangencia: AbrangenciaVigente
+) -> bool:
+    """Indica se o perfil vê os eventos aguardando aprovação no mês.
+
+    Args:
+        perfil: Perfil selecionado do usuário.
+        abrangencia: Nível de acesso do perfil.
+
+    Returns:
+        True para perfil de nível SME ou DRE, ou da gestão da UE.
+    """
+    return (
+        abrangencia.nivel != TipoNivelAcesso.UE
+        or perfil in PERFIS_GESTAO_QUE_VEEM_PENDENTES
+    )
+
+
+def _filtro_do_periodo(
+    tipo_calendario_id: int,
+    inicio: date,
+    fim: date,
+    filtro: Mapping[str, Any],
+    usuario: UsuarioAuditoria,
+    abrangencia: AbrangenciaVigente,
+) -> FiltroEventosDoPeriodo:
+    """Monta a consulta de eventos com o que o perfil do usuário vê.
+
+    Perfil de UE só vê tipos com local DRE se for da gestão da UE. O PAAI
+    só vê a Itinerância PAAI, que fica restrita a alguns perfis.
+
+    Args:
+        tipo_calendario_id: Calendário dos eventos.
+        inicio: Primeiro dia do período.
+        fim: Último dia do período.
+        filtro: DRE, UE e se mostra os eventos da SME.
+        usuario: Usuário da requisição.
+        abrangencia: Nível de acesso do perfil.
+
+    Returns:
+        Critérios da consulta, sem os pendentes do perfil.
+    """
+    perfil = usuario.perfil
+    return FiltroEventosDoPeriodo(
+        tipo_calendario_id=tipo_calendario_id,
+        inicio=inicio,
+        fim=fim,
+        dre_codigo=filtro["dre_codigo"],
+        ue_codigo=filtro["ue_codigo"],
+        evento_sme=filtro["evento_sme"],
+        criador_rf=usuario.rf,
+        esconde_local_dre=(
+            abrangencia.nivel == TipoNivelAcesso.UE
+            and perfil not in PERFIS_UE_QUE_VEEM_EVENTOS_DA_DRE
+        ),
+        so_itinerancia_paai=perfil == PERFIL_PAAI,
+        esconde_itinerancia_paai=(
+            perfil not in PERFIS_QUE_VEEM_ITINERANCIA_PAAI
+        ),
+    )
+
+
+def _dias_no_periodo(
+    evento: Mapping[str, Any], inicio: date, fim: date
+) -> Iterator[date]:
+    """Percorre os dias do evento dentro do período.
+
+    Evento sem data de fim vale só para a data de início.
+
+    Args:
+        evento: Evento com data de início e de fim.
+        inicio: Primeiro dia do período.
+        fim: Último dia do período.
+
+    Yields:
+        Cada dia do evento que cai no período.
+    """
+    dia = max(evento["data_inicio"], inicio)
+    ultimo = min(evento["data_fim"] or evento["data_inicio"], fim)
+    while dia <= ultimo:
+        yield dia
+        dia += timedelta(days=1)
+
+
+def _com_nomes_de_dre_e_ue(
+    evento: Mapping[str, Any],
+    dres: Mapping[str, DreInstitucional],
+    ues: Mapping[str, UeInstitucional],
+) -> dict[str, object]:
+    """Monta o evento do dia com os nomes da DRE e da UE.
+
+    Evento da SME vale para todas as DREs e UEs, e o da DRE para todas as
+    UEs dela. Evento sem fim gravado termina no dia em que começa
+    como no legado.
+
+    Args:
+        evento: Evento como sai da consulta por período.
+        dres: DREs do Institucional, pelo código.
+        ues: UEs do Institucional, pelo código.
+
+    Returns:
+        Evento com sigla da DRE, nome e tipo da UE e datas com hora.
+    """
+    dre_nome: str | None = NOME_TODAS
+    ue_nome: str | None = NOME_TODAS
+    ue_tipo: int | None = TIPO_ESCOLA_NAO_INFORMADO
+    if evento["ue_id"]:
+        ue = ues.get(evento["ue_id"])
+        dre_nome = ue["dre_sigla"] if ue else None
+        ue_nome = _nome_da_ue_com_tipo(ue) if ue else None
+        ue_tipo = ue["codigo_tipo_escola"] if ue else None
+    elif evento["dre_id"]:
+        dre = dres.get(evento["dre_id"])
+        dre_nome = dre["sigla"] if dre else None
+    data_inicio = evento["data_inicio"]
+    return {
+        "codigo_uuid": evento["codigo_uuid"],
+        "nome": evento["nome"],
+        "tipo_evento": evento["tipo_evento"],
+        "dre_nome": dre_nome,
+        "ue_tipo": ue_tipo,
+        "ue_nome": ue_nome,
+        "descricao": evento["descricao"],
+        "data_inicio": datetime.combine(data_inicio, time.min),
+        "data_fim": datetime.combine(
+            evento["data_fim"] or data_inicio, time.min
+        ),
+    }
+
+
+def _nome_da_ue_com_tipo(ue: UeInstitucional) -> str:
+    """Retorna o nome da UE com a sigla do tipo na frente."""
+    if ue["codigo_tipo_escola"] == TIPO_ESCOLA_NAO_INFORMADO:
+        return ue["nome"]
+    return f"{ue['sigla_tipo_escola']} {ue['nome']}"
 
 
 class ServicoEvento:
@@ -310,6 +458,106 @@ class ServicoEvento:
             ),
             "recorrencia_eventos": None,
         }
+
+    def listar_tipos_do_mes(
+        self,
+        filtro: Mapping[str, Any],
+        usuario: UsuarioAuditoria,
+        abrangencia: AbrangenciaVigente = ABRANGENCIA_SME,
+    ) -> list[dict[str, object]]:
+        """Lista os tipos de evento de cada dia do mês.
+
+        Um evento entra em todos os seus dias dentro do mês.
+
+        Args:
+            filtro: Mês, código UUID do calendário, DRE, UE e se mostra os
+                eventos da SME.
+            usuario: Usuário da requisição, que vê também os próprios
+                eventos pendentes.
+            abrangencia: DREs e UEs que o usuário vê.
+
+        Returns:
+            Dias com evento, em ordem crescente, com os tipos sem repetição.
+
+        Raises:
+            ErroDominio: Quando o calendário não existe ou a DRE ou a UE
+                está fora da abrangência.
+        """
+        abrangencia.conferir_visao(filtro["dre_codigo"], filtro["ue_codigo"])
+        tipo_calendario_id, ano = self._id_e_ano_do_calendario(
+            filtro["tipo_calendario_uuid"]
+        )
+        mes = filtro["mes"]
+        inicio = date(ano, mes, 1)
+        fim = date(ano, mes, monthrange(ano, mes)[1])
+        criterios = replace(
+            _filtro_do_periodo(
+                tipo_calendario_id, inicio, fim, filtro, usuario, abrangencia
+            ),
+            inclui_pendentes=_ve_pendentes(usuario.perfil, abrangencia),
+        )
+        tipos_por_dia: dict[int, dict[str, None]] = {}
+        for evento in self._repositorio.listar_do_periodo(criterios):
+            for dia in _dias_no_periodo(evento, inicio, fim):
+                tipos_por_dia.setdefault(dia.day, {})[
+                    evento["tipo_evento"]
+                ] = None
+        return [
+            {"dia": dia, "tipos_evento": list(tipos)}
+            for dia, tipos in sorted(tipos_por_dia.items())
+        ]
+
+    def listar_eventos_do_dia(
+        self,
+        filtro: Mapping[str, Any],
+        usuario: UsuarioAuditoria,
+        abrangencia: AbrangenciaVigente = ABRANGENCIA_SME,
+    ) -> list[dict[str, object]]:
+        """Lista os eventos de um dia, com os nomes da DRE e da UE.
+
+        Args:
+            filtro: Mês, dia, código UUID do calendário, DRE, UE e se mostra
+                os eventos da SME.
+            usuario: Usuário da requisição, que vê também os próprios
+                eventos pendentes.
+            abrangencia: DREs e UEs que o usuário vê.
+
+        Returns:
+            Eventos que cobrem o dia no ano letivo do calendário.
+
+        Raises:
+            ErroDominio: Quando o calendário não existe, a data não existe
+                no ano dele, a DRE ou a UE está fora da abrangência ou o
+                Institucional não responde.
+        """
+        abrangencia.conferir_visao(filtro["dre_codigo"], filtro["ue_codigo"])
+        tipo_calendario_id, ano = self._id_e_ano_do_calendario(
+            filtro["tipo_calendario_uuid"]
+        )
+        try:
+            data = date(ano, filtro["mes"], filtro["dia"])
+        except ValueError:
+            raise _erro(CodigoErroEvento.DATA_INVALIDA) from None
+        eventos = self._repositorio.listar_do_periodo(
+            _filtro_do_periodo(
+                tipo_calendario_id, data, data, filtro, usuario, abrangencia
+            )
+        )
+        ues = self._servico_institucional.consultar_ues(
+            sorted({evento["ue_id"] for evento in eventos if evento["ue_id"]})
+        )
+        dres = self._servico_institucional.consultar_dres(
+            sorted(
+                {
+                    evento["dre_id"]
+                    for evento in eventos
+                    if evento["dre_id"] and not evento["ue_id"]
+                }
+            )
+        )
+        return [
+            _com_nomes_de_dre_e_ue(evento, dres, ues) for evento in eventos
+        ]
 
     def criar(
         self,
@@ -490,6 +738,23 @@ class ServicoEvento:
         """
         try:
             return self._repositorio.id_do_calendario(codigo_uuid)
+        except ObjectDoesNotExist:
+            raise _erro(CodigoErroEvento.CALENDARIO_NAO_ENCONTRADO) from None
+
+    def _id_e_ano_do_calendario(self, codigo_uuid: UUID) -> tuple[int, int]:
+        """Obtém a chave interna e o ano letivo do calendário.
+
+        Args:
+            codigo_uuid: Código UUID do tipo de calendário.
+
+        Returns:
+            Identificador e ano letivo do tipo de calendário.
+
+        Raises:
+            ErroDominio: Quando o calendário não existe ou foi excluído.
+        """
+        try:
+            return self._repositorio.id_e_ano_do_calendario(codigo_uuid)
         except ObjectDoesNotExist:
             raise _erro(CodigoErroEvento.CALENDARIO_NAO_ENCONTRADO) from None
 

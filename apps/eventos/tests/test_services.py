@@ -1,8 +1,8 @@
 """Testes dos services do app eventos."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from typing import Any, cast
 from unittest.mock import MagicMock, call, create_autospec, patch
 from uuid import UUID, uuid4
@@ -18,6 +18,10 @@ from apps.abrangencia.dominio.abrangencia_vigente import (
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
     PAGINA_PADRAO_PAGINACAO,
+    PERFIL_ADMIN_UE,
+    PERFIL_COORDENADOR_POLO_FORMACAO,
+    PERFIL_DIRETOR,
+    PERFIL_PAAI,
     QUANTIDADE_REGISTROS_MAXIMO,
     QUANTIDADE_REGISTROS_PADRAO,
     CodigoTipoEvento,
@@ -44,7 +48,11 @@ from apps.eventos.erros import (
     CodigoErroEvento,
 )
 from apps.eventos.exceptions import TipoEventoError
-from apps.eventos.repository import RepositorioTipoEvento
+from apps.eventos.repository import (
+    FiltroEventosDoPeriodo,
+    RepositorioEvento,
+    RepositorioTipoEvento,
+)
 from apps.eventos.services import ServicoEvento, ServicoTipoEvento
 from apps.eventos.validators import ValidadorTipoEvento, ViolacaoCampo
 from apps.institucional.services import ServicoInstitucional
@@ -2225,3 +2233,320 @@ class TestExcluir(ServicoTestCase):
             ["invalido"],
         )
         self.repositorio.possui_eventos.assert_not_called()
+
+
+def _linha(tipo: str, inicio: str, fim: str | None = None) -> dict[str, Any]:
+    """Monta um evento como sai da consulta por período."""
+    return {
+        "tipo_evento": tipo,
+        "data_inicio": date.fromisoformat(inicio),
+        "data_fim": date.fromisoformat(fim) if fim else None,
+    }
+
+
+ABRANGENCIA_UE = AbrangenciaVigente(
+    TipoNivelAcesso.UE, frozenset(), frozenset()
+)
+PERFIL_PROFESSOR = UUID("40e1e074-37d6-e911-abd6-f81654fe895d")
+
+
+class ListarTiposDoMesTest(SimpleTestCase):
+    """Confere os tipos de evento de cada dia do mês."""
+
+    def setUp(self) -> None:
+        """Prepara o serviço com o repositório de eventos falso."""
+        self.repositorio = create_autospec(RepositorioEvento, instance=True)
+        self.repositorio.id_e_ano_do_calendario.return_value = (11, 2026)
+        self.repositorio.listar_do_periodo.return_value = []
+        self.servico = ServicoEvento(self.repositorio, MagicMock())
+
+    def _listar(
+        self,
+        usuario: UsuarioAuditoria = USUARIO,
+        abrangencia: AbrangenciaVigente = ABRANGENCIA_SME,
+        **filtro: Any,
+    ) -> list[dict[str, object]]:
+        """Consulta fevereiro com o filtro informado."""
+        valores: dict[str, Any] = {
+            "mes": 2,
+            "tipo_calendario_uuid": CODIGO_CALENDARIO,
+            "evento_sme": False,
+            "dre_codigo": None,
+            "ue_codigo": None,
+        }
+        valores.update(filtro)
+        return self.servico.listar_tipos_do_mes(valores, usuario, abrangencia)
+
+    def _filtro_consultado(self) -> FiltroEventosDoPeriodo:
+        """Devolve o filtro que o serviço passou ao repositório."""
+        return cast(
+            FiltroEventosDoPeriodo,
+            self.repositorio.listar_do_periodo.call_args.args[0],
+        )
+
+    def test_agrupa_os_tipos_por_dia_do_mes(self) -> None:
+        """Cada dia do evento no mês aparece uma vez, sem tipo repetido."""
+        self.repositorio.listar_do_periodo.return_value = [
+            _linha("Feriado", "2026-02-02"),
+            _linha("Reunião", "2026-02-02"),
+            _linha("Feriado", "2026-02-02"),
+            _linha("Sondagem", "2026-01-28", "2026-02-03"),
+            _linha("Conselho", "2026-02-27", "2026-03-05"),
+        ]
+
+        dias = self._listar()
+
+        self.assertEqual([dia["dia"] for dia in dias], [1, 2, 3, 27, 28])
+        self.assertEqual(
+            {
+                cast(int, dia["dia"]): sorted(
+                    cast(list[str], dia["tipos_evento"])
+                )
+                for dia in dias
+            },
+            {
+                1: ["Sondagem"],
+                2: ["Feriado", "Reunião", "Sondagem"],
+                3: ["Sondagem"],
+                27: ["Conselho"],
+                28: ["Conselho"],
+            },
+        )
+
+    def test_consulta_o_mes_no_ano_letivo_do_calendario(self) -> None:
+        """O período é o mês inteiro no ano do calendário; sem eventos, []."""
+        dias = self._listar(
+            mes=2, dre_codigo="100000", ue_codigo="900001", evento_sme=True
+        )
+
+        self.assertEqual(dias, [])
+        self.repositorio.id_e_ano_do_calendario.assert_called_once_with(
+            CODIGO_CALENDARIO
+        )
+        filtro = self._filtro_consultado()
+        self.assertEqual(
+            (filtro.tipo_calendario_id, filtro.inicio, filtro.fim),
+            (11, date(2026, 2, 1), date(2026, 2, 28)),
+        )
+        self.assertEqual(
+            (filtro.dre_codigo, filtro.ue_codigo, filtro.evento_sme),
+            ("100000", "900001", True),
+        )
+        self.assertEqual(filtro.criador_rf, USUARIO.rf)
+
+    def test_o_que_cada_perfil_ve(self) -> None:
+        """Pendentes, local DRE e Itinerância PAAI dependem do perfil."""
+        casos = (
+            (ABRANGENCIA_SME, None, (True, False, False, True)),
+            (ABRANGENCIA_DRE_A, PERFIL_PAAI, (True, False, True, False)),
+            (ABRANGENCIA_UE, PERFIL_PROFESSOR, (False, True, False, True)),
+            (ABRANGENCIA_UE, PERFIL_DIRETOR, (True, False, False, False)),
+            (ABRANGENCIA_UE, PERFIL_ADMIN_UE, (False, False, False, True)),
+            (
+                ABRANGENCIA_UE,
+                PERFIL_COORDENADOR_POLO_FORMACAO,
+                (True, True, False, True),
+            ),
+        )
+        for abrangencia, perfil, esperado in casos:
+            with self.subTest(nivel=abrangencia.nivel, perfil=perfil):
+                self._listar(replace(USUARIO, perfil=perfil), abrangencia)
+
+                filtro = self._filtro_consultado()
+                self.assertEqual(
+                    (
+                        filtro.inclui_pendentes,
+                        filtro.esconde_local_dre,
+                        filtro.so_itinerancia_paai,
+                        filtro.esconde_itinerancia_paai,
+                    ),
+                    esperado,
+                )
+
+    def test_calendario_inexistente(self) -> None:
+        """Calendário que não existe responde CALENDARIO_NAO_ENCONTRADO."""
+        self.repositorio.id_e_ano_do_calendario.side_effect = (
+            ObjectDoesNotExist
+        )
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self._listar()
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.CALENDARIO_NAO_ENCONTRADO
+        )
+
+    def test_dre_fora_da_abrangencia(self) -> None:
+        """DRE que o perfil não alcança é recusada antes da consulta."""
+        with self.assertRaises(ErroDominio) as ctx:
+            self._listar(abrangencia=ABRANGENCIA_DRE_A, dre_codigo="100001")
+
+        self.assertEqual(ctx.exception.codigo, "PERMISSION_DENIED")
+        self.repositorio.listar_do_periodo.assert_not_called()
+
+
+def _evento_do_dia(
+    dre: str | None = None, ue: str | None = None
+) -> dict[str, Any]:
+    """Monta um evento de um só dia igual da consulta por período."""
+    return {
+        "codigo_uuid": CODIGO_EVENTO,
+        "nome": "Reunião de pais",
+        "descricao": None,
+        "data_inicio": date(2026, 2, 10),
+        "data_fim": None,
+        "dre_id": dre,
+        "ue_id": ue,
+        "tipo_evento": "Reunião de Responsáveis",
+    }
+
+
+def _nomes(evento: Mapping[str, object]) -> tuple[object, ...]:
+    """Separa os nomes de DRE e UE de um evento do dia."""
+    return (evento["dre_nome"], evento["ue_nome"], evento["ue_tipo"])
+
+
+class ListarEventosDoDiaTest(SimpleTestCase):
+    """Confere os eventos de um dia do calendário."""
+
+    def setUp(self) -> None:
+        """Prepara o serviço com repositório e Institucional falsos."""
+        self.repositorio = create_autospec(RepositorioEvento, instance=True)
+        self.repositorio.id_e_ano_do_calendario.return_value = (11, 2026)
+        self.repositorio.listar_do_periodo.return_value = []
+        self.institucional = MagicMock(spec=ServicoInstitucional)
+        self.institucional.consultar_dres.return_value = {}
+        self.institucional.consultar_ues.return_value = {}
+        self.servico = ServicoEvento(
+            self.repositorio, MagicMock(), self.institucional
+        )
+
+    def _listar(
+        self,
+        usuario: UsuarioAuditoria = USUARIO,
+        abrangencia: AbrangenciaVigente = ABRANGENCIA_SME,
+        **filtro: Any,
+    ) -> list[dict[str, object]]:
+        """Consulta 10 de fevereiro com o filtro informado."""
+        valores: dict[str, Any] = {
+            "mes": 2,
+            "dia": 10,
+            "tipo_calendario_uuid": CODIGO_CALENDARIO,
+            "evento_sme": True,
+            "dre_codigo": None,
+            "ue_codigo": None,
+        }
+        valores.update(filtro)
+        return self.servico.listar_eventos_do_dia(
+            valores, usuario, abrangencia
+        )
+
+    def test_nomes_de_dre_e_ue_pelo_nivel_do_evento(self) -> None:
+        """SME é "Todas"; DRE usa a sigla; UE usa tipo e nome com sigla."""
+        self.repositorio.listar_do_periodo.return_value = [
+            _evento_do_dia(),
+            _evento_do_dia("100000"),
+            _evento_do_dia("100000", "000001"),
+            _evento_do_dia("100000", "000002"),
+        ]
+        self.institucional.consultar_dres.return_value = {
+            "100000": {"codigo": "100000", "nome": "DRE A", "sigla": "DA"}
+        }
+        self.institucional.consultar_ues.return_value = {
+            "000001": {
+                "nome": "ESCOLA A",
+                "dre_sigla": "DA",
+                "sigla_tipo_escola": "EMEF",
+                "codigo_tipo_escola": 1,
+            },
+            "000002": {
+                "nome": "ESCOLA B",
+                "dre_sigla": "DA",
+                "sigla_tipo_escola": "NA",
+                "codigo_tipo_escola": 0,
+            },
+        }
+
+        eventos = self._listar()
+
+        self.assertEqual(
+            [_nomes(evento) for evento in eventos],
+            [
+                ("Todas", "Todas", 0),
+                ("DA", "Todas", 0),
+                ("DA", "EMEF ESCOLA A", 1),
+                ("DA", "ESCOLA B", 0),
+            ],
+        )
+        self.assertEqual(
+            {chave: eventos[0][chave] for chave in ("nome", "tipo_evento")},
+            {
+                "nome": "Reunião de pais",
+                "tipo_evento": "Reunião de Responsáveis",
+            },
+        )
+        self.institucional.consultar_ues.assert_called_once_with(
+            ["000001", "000002"]
+        )
+        self.institucional.consultar_dres.assert_called_once_with(["100000"])
+
+    def test_datas_com_hora_e_fim_igual_ao_inicio(self) -> None:
+        """Evento sem fim gravado termina no mesmo dia em que começa."""
+        self.repositorio.listar_do_periodo.return_value = [_evento_do_dia()]
+
+        evento = self._listar()[0]
+
+        self.assertEqual(
+            (evento["data_inicio"], evento["data_fim"]),
+            (datetime(2026, 2, 10), datetime(2026, 2, 10)),
+        )
+
+    def test_codigo_sem_cadastro_no_institucional_fica_sem_nome(self) -> None:
+        """DRE ou UE que o Institucional não devolve fica com nome nulo."""
+        self.repositorio.listar_do_periodo.return_value = [
+            _evento_do_dia("100000"),
+            _evento_do_dia("100000", "000001"),
+        ]
+
+        eventos = self._listar()
+
+        self.assertEqual(
+            [_nomes(evento) for evento in eventos],
+            [(None, "Todas", 0), (None, None, None)],
+        )
+
+    def test_consulta_so_o_dia_sem_os_pendentes_do_perfil(self) -> None:
+        """O dia não traz pendentes do perfil, só os do criador."""
+        self._listar(
+            replace(USUARIO, perfil=PERFIL_DIRETOR),
+            ABRANGENCIA_UE,
+        )
+
+        filtro = cast(
+            FiltroEventosDoPeriodo,
+            self.repositorio.listar_do_periodo.call_args.args[0],
+        )
+        self.assertEqual(
+            (filtro.inicio, filtro.fim, filtro.inclui_pendentes),
+            (date(2026, 2, 10), date(2026, 2, 10), False),
+        )
+        self.assertEqual(filtro.criador_rf, USUARIO.rf)
+
+    def test_data_inexistente_no_ano_do_calendario(self) -> None:
+        """Dia que o mês não tem responde DATA_INVALIDA."""
+        with self.assertRaises(ErroDominio) as ctx:
+            self._listar(mes=2, dia=30)
+
+        self.assertEqual(ctx.exception.codigo, CodigoErroEvento.DATA_INVALIDA)
+        self.assertEqual(
+            ctx.exception.mensagem, "Data inválida para o calendário."
+        )
+        self.repositorio.listar_do_periodo.assert_not_called()
+
+    def test_dre_fora_da_abrangencia(self) -> None:
+        """DRE que o perfil não alcança é recusada antes da consulta."""
+        with self.assertRaises(ErroDominio) as ctx:
+            self._listar(abrangencia=ABRANGENCIA_DRE_A, dre_codigo="100001")
+
+        self.assertEqual(ctx.exception.codigo, "PERMISSION_DENIED")
+        self.repositorio.listar_do_periodo.assert_not_called()
