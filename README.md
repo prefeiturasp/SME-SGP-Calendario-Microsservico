@@ -46,6 +46,8 @@ cp .env.example .env
 | `PORT_WEB`, `PORT_DEBUGPY` | Portas expostas no host em desenvolvimento. |
 | `ABRANGENCIA_API_URL` | URL base do MS-Abrangência, já com `/api/abrangencia`. |
 | `ABRANGENCIA_API_KEY` | Chave enviada ao MS-Abrangência no header `X-API-Key`. |
+| `INSTITUCIONAL_API_URL` | URL base do MS Institucional, já com `/api/v1/institucional`. |
+| `INSTITUCIONAL_API_KEY` | Chave enviada ao MS Institucional no header `X-API-Key`. |
 
 As variáveis `SME_*` configuram o SDK Sidecar, que cuida de logs, traces,
 timeout, retry e circuit breaker. O SDK lê os valores do ambiente e do

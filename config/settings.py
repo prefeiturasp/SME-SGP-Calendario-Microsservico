@@ -58,6 +58,10 @@ APIS_EXTERNAS = {
         "URL": os.environ.get("ABRANGENCIA_API_URL", ""),
         "API_KEY": os.environ.get("ABRANGENCIA_API_KEY", ""),
     },
+    "institucional": {
+        "URL": os.environ.get("INSTITUCIONAL_API_URL", ""),
+        "API_KEY": os.environ.get("INSTITUCIONAL_API_KEY", ""),
+    },
 }
 
 RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
@@ -111,6 +115,7 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "apps.core",
     "apps.abrangencia",
+    "apps.institucional",
     "apps.calendario",
     "apps.eventos",
     "apps.motor_dias_letivos",

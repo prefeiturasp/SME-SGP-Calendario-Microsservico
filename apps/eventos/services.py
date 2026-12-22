@@ -43,6 +43,7 @@ from apps.eventos.repository import (
     RepositorioTipoEvento,
 )
 from apps.eventos.validators import ValidadorEvento, ValidadorTipoEvento
+from apps.institucional.services import ServicoInstitucional
 from apps.motor_dias_letivos.constants import CodigoViolacao
 from apps.motor_dias_letivos.dominio.dados_calendario import (
     Calendario,
@@ -180,15 +181,20 @@ class ServicoEvento:
         self,
         repositorio: RepositorioEvento | None = None,
         repositorio_tipo: RepositorioTipoEvento | None = None,
+        servico_institucional: ServicoInstitucional | None = None,
     ) -> None:
         """Configura os repositórios usados pelo serviço.
 
         Args:
             repositorio: Persistência de eventos.
             repositorio_tipo: Persistência de tipos de evento.
+            servico_institucional: Consulta dos nomes de DRE e UE.
         """
         self._repositorio = repositorio or RepositorioEvento()
         self._repositorio_tipo = repositorio_tipo or RepositorioTipoEvento()
+        self._servico_institucional = (
+            servico_institucional or ServicoInstitucional()
+        )
 
     def eh_feriado(self, dados: Mapping[str, Any]) -> bool:
         """Identifica o cadastro de feriado pelo vínculo ou pelo tipo.
@@ -235,7 +241,36 @@ class ServicoEvento:
         resposta = self._repositorio.listar_filtrado(
             criterios, pagina - 1, tamanho
         )
-        return {**resposta, "pagina_atual": pagina}
+        itens = cast(list[dict[str, object]], resposta["itens"])
+        self._adicionar_descricoes_institucionais(itens)
+        return {**resposta, "itens": itens, "pagina_atual": pagina}
+
+    def _adicionar_descricoes_institucionais(
+        self, itens: list[dict[str, object]]
+    ) -> None:
+        """Adiciona em lote os nomes das UEs e DREs aos eventos."""
+        codigos_dre = sorted(
+            {str(item["dre_id"]) for item in itens if item.get("dre_id")}
+        )
+        codigos_ue = sorted(
+            {str(item["ue_id"]) for item in itens if item.get("ue_id")}
+        )
+        dres = (
+            self._servico_institucional.consultar_dres(codigos_dre)
+            if codigos_dre
+            else {}
+        )
+        ues = (
+            self._servico_institucional.consultar_ues(codigos_ue)
+            if codigos_ue
+            else {}
+        )
+        for item in itens:
+            dre = dres.get(str(item.get("dre_id") or ""))
+            ue = ues.get(str(item.get("ue_id") or ""))
+            item["descricao_dre_ue"] = (
+                ue["nome"] if ue else dre["nome"] if dre else None
+            )
 
     def obter(
         self,

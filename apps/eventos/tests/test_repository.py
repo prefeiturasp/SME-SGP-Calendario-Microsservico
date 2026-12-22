@@ -5,7 +5,6 @@ from typing import cast
 from uuid import UUID, uuid4
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.db import connection
 from django.test import SimpleTestCase, TestCase
 
 from apps.abrangencia.constants import TipoNivelAcesso
@@ -14,14 +13,12 @@ from apps.abrangencia.dominio.abrangencia_vigente import (
     AbrangenciaVigente,
 )
 from apps.calendario.models import (
-    Dre,
     FeriadoCalendario,
     Modalidade,
     PeriodoEscolar,
     PeriodoFechamento,
     PeriodoFechamentoBimestre,
     TipoCalendario,
-    Ue,
 )
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
@@ -82,23 +79,7 @@ class RepositorioTipoEventoTest(TestCase):
 
 
 class RepositorioEventoBase(TestCase):
-    """Prepara calendário, tipos e tabelas de DRE e UE."""
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        """Cria as tabelas de DRE e UE, que o projeto não gerencia."""
-        with connection.schema_editor() as editor:
-            editor.create_model(Dre)
-            editor.create_model(Ue)
-        super().setUpClass()
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        """Remove as tabelas de DRE e UE."""
-        super().tearDownClass()
-        with connection.schema_editor() as editor:
-            editor.delete_model(Ue)
-            editor.delete_model(Dre)
+    """Prepara calendário e tipos para persistir eventos."""
 
     def setUp(self) -> None:
         """Cria o calendário e dois tipos de evento."""
@@ -359,9 +340,7 @@ class ListarFiltradoTest(RepositorioEventoBase):
                 self._listar(pagina=pagina, tamanho=tamanho)
 
     def test_monta_o_item(self) -> None:
-        """O item traz o tipo agrupado e a descrição da UE."""
-        Dre.objects.create(id=1, dre_id=DRE_A, nome="DRE FICTICIA")
-        Ue.objects.create(id=1, ue_id=UE_A, nome="UE FICTICIA")
+        """O item traz o tipo agrupado e aguarda descrição institucional."""
         evento = self._evento("Com UE", "2026-03-01", dre_id=DRE_A, ue_id=UE_A)
 
         item = self._listar()["itens"][0]
@@ -376,12 +355,11 @@ class ListarFiltradoTest(RepositorioEventoBase):
         self.assertEqual(
             item["tipo_calendario_uuid"], self.calendario.codigo_uuid
         )
-        self.assertEqual(item["descricao_dre_ue"], "UE FICTICIA")
+        self.assertIsNone(item["descricao_dre_ue"])
         self.assertEqual(item["status"], 1)
 
     def test_descricao_da_dre_e_vazia_na_rede(self) -> None:
-        """Evento de DRE usa o nome da DRE; evento de rede fica sem nome."""
-        Dre.objects.create(id=1, dre_id=DRE_A, nome="DRE FICTICIA")
+        """Repository não consulta nomes de DRE nem de UE."""
         self._evento("Da DRE", "2026-03-01", dre_id=DRE_A)
         self._evento("Da rede", "2026-03-02")
 
@@ -389,19 +367,17 @@ class ListarFiltradoTest(RepositorioEventoBase):
 
         self.assertEqual(
             {item["nome"]: item["descricao_dre_ue"] for item in itens},
-            {"Da DRE": "DRE FICTICIA", "Da rede": None},
+            {"Da DRE": None, "Da rede": None},
         )
 
-    def test_nao_faz_consulta_por_item(self) -> None:
-        """O número de consultas não cresce com o tamanho da página."""
-        Dre.objects.create(id=1, dre_id=DRE_A, nome="DRE FICTICIA")
-        Ue.objects.create(id=1, ue_id=UE_A, nome="UE FICTICIA")
+    def test_nao_consulta_tabelas_institucionais(self) -> None:
+        """A listagem usa somente os eventos e a contagem da página."""
         for dia in range(1, 6):
             self._evento(
                 f"Evento {dia}", f"2026-03-0{dia}", dre_id=DRE_A, ue_id=UE_A
             )
 
-        with self.assertNumQueries(4):
+        with self.assertNumQueries(2):
             self._listar()
 
 

@@ -2,6 +2,7 @@
 
 from datetime import date, datetime
 from typing import Any
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 from django.db import connection
@@ -36,6 +37,7 @@ from apps.fechamento.tests.test_repository import (
     RepositorioReaberturaBase,
     _local,
 )
+from apps.institucional.services import ServicoInstitucional
 
 USUARIO = UsuarioAuditoria(nome="Pessoa de Teste", rf="000123")
 OUTRO_USUARIO = UsuarioAuditoria(nome="Outra Pessoa", rf="000456")
@@ -47,7 +49,32 @@ class EscritaBase(RepositorioReaberturaBase):
     def setUp(self) -> None:
         """Cria o serviço."""
         super().setUp()
-        self.servico = ServicoReabertura(self.repositorio)
+        self.servico_institucional = MagicMock(spec=ServicoInstitucional)
+        self.servico_institucional.obter_dre.side_effect = self._obter_dre
+        self.servico_institucional.obter_ue.side_effect = self._obter_ue
+        self.servico = ServicoReabertura(
+            self.repositorio, self.servico_institucional
+        )
+
+    @staticmethod
+    def _obter_dre(codigo: str) -> dict[str, str] | None:
+        """Devolve uma DRE fictícia para códigos conhecidos."""
+        if codigo not in (DRE_A, DRE_B):
+            return None
+        return {"codigo": codigo, "nome": f"DRE {codigo}", "sigla": codigo}
+
+    @staticmethod
+    def _obter_ue(codigo: str) -> dict[str, str] | None:
+        """Devolve uma UE fictícia vinculada à DRE A."""
+        if codigo not in (UE_A, UE_B):
+            return None
+        return {
+            "codigo": codigo,
+            "nome": f"UE {codigo}",
+            "dre_codigo": DRE_A,
+            "dre_nome": "DRE A",
+            "dre_sigla": "DRE-A",
+        }
 
     def _dados(self, **campos: Any) -> dict[str, Any]:
         """Monta os dados de uma reabertura da rede no calendário EJA."""
@@ -86,8 +113,8 @@ class CadastrarTest(EscritaBase):
         self.assertEqual(reabertura.aplicacao, APLICACAO_SGP)
         self.assertIs(reabertura.migrado, False)
         self.assertIs(reabertura.excluido, False)
-        self.assertEqual(reabertura.dre_id, self.dre_a.id)
-        self.assertEqual(reabertura.ue_id, self.ue_a.id)
+        self.assertEqual(reabertura.dre_id, DRE_A)
+        self.assertEqual(reabertura.ue_id, UE_A)
         self.assertEqual(reabertura.inicio, _local(2026, 7, 4))
         self.assertEqual(reabertura.fim, _local(2026, 9, 14))
         self.assertEqual(reabertura.criado_por, "Pessoa de Teste")
@@ -226,8 +253,8 @@ class AprovacaoTest(EscritaBase):
     def test_alteracao_de_ue_em_outro_ano_fica_aprovada(self) -> None:
         """A alteração de UE fora do ano atual grava aprovada."""
         reabertura = self._reabertura(
-            dre=self.dre_a,
-            ue=self.ue_a,
+            dre_id=DRE_A,
+            ue_id=UE_A,
             status=StatusReabertura.AGUARDANDO_APROVACAO,
         )
         self._calendario_do_ano(2025)
@@ -252,8 +279,8 @@ class SobreposicaoTest(EscritaBase):
         inicio = _local(2026, 8, 10)
         fim = _local(2026, 8, 20)
         self.rede = self._reabertura(inicio=inicio, fim=fim)
-        self._reabertura(dre=self.dre_a, inicio=inicio, fim=fim)
-        self._reabertura(dre=self.dre_a, ue=self.ue_a, inicio=inicio, fim=fim)
+        self._reabertura(dre_id=DRE_A, inicio=inicio, fim=fim)
+        self._reabertura(dre_id=DRE_A, ue_id=UE_A, inicio=inicio, fim=fim)
 
     def test_cruzamentos_sao_recusados_em_cada_escopo(self) -> None:
         """Total, parcial, contida e bordas cruzam, nos três escopos."""
@@ -312,7 +339,7 @@ class SobreposicaoTest(EscritaBase):
     def test_aguardando_aprovacao_conta(self) -> None:
         """Reabertura aguardando aprovação também ocupa o período."""
         self._reabertura(
-            dre=self.dre_b,
+            dre_id=DRE_B,
             inicio=_local(2026, 10, 1),
             fim=_local(2026, 10, 5),
             status=StatusReabertura.AGUARDANDO_APROVACAO,
@@ -333,8 +360,8 @@ class SobreposicaoTest(EscritaBase):
 
     def test_registro_sem_datas_nao_conflita(self) -> None:
         """Registros carregados sem início ou fim ficam de fora."""
-        self._reabertura(dre=self.dre_b)
-        FechamentoReabertura.objects.filter(dre=self.dre_b).update(inicio=None)
+        self._reabertura(dre_id=DRE_B)
+        FechamentoReabertura.objects.filter(dre_id=DRE_B).update(inicio=None)
 
         self.servico.cadastrar(self._dados(dre_codigo=DRE_B), USUARIO)
 
@@ -346,7 +373,7 @@ class AlterarTest(EscritaBase):
         """Cria uma reabertura de DRE com os bimestres 1 e 2."""
         super().setUp()
         self.reabertura = self._reabertura(
-            dre=self.dre_a,
+            dre_id=DRE_A,
             bimestres=(1, 2),
             criado_por="Pessoa de Teste",
             criado_rf="000123",
@@ -391,7 +418,7 @@ class AlterarTest(EscritaBase):
 
         reabertura = FechamentoReabertura.objects.get(id=self.reabertura.id)
         self.assertEqual(reabertura.descricao, "Nova descrição")
-        self.assertEqual(reabertura.ue_id, self.ue_a.id)
+        self.assertEqual(reabertura.ue_id, UE_A)
         self.assertEqual(reabertura.inicio, _local(2026, 7, 10))
         self.assertEqual(reabertura.fim, _local(2026, 7, 20))
         self.assertEqual(reabertura.status, StatusReabertura.APROVADA)
@@ -439,7 +466,7 @@ class AlterarTest(EscritaBase):
     def test_conflita_com_outra_do_mesmo_escopo(self) -> None:
         """Outra reabertura da DRE impede o novo período."""
         self._reabertura(
-            dre=self.dre_a,
+            dre_id=DRE_A,
             inicio=_local(2026, 10, 1),
             fim=_local(2026, 10, 10),
         )
@@ -585,7 +612,9 @@ class OutboxTest(EscritaBase):
 
     def test_cadastro_insere_reabertura_e_bimestres(self) -> None:
         """A reabertura e cada bimestre geram uma inserção."""
-        detalhe = self.servico.cadastrar(self._dados(), USUARIO)
+        detalhe = self.servico.cadastrar(
+            self._dados(dre_codigo=DRE_A, ue_codigo=UE_A), USUARIO
+        )
 
         reabertura = FechamentoReabertura.objects.get(
             codigo_uuid=detalhe["codigo_uuid"]
@@ -609,11 +638,13 @@ class OutboxTest(EscritaBase):
         self.assertEqual(mensagem.codigo_uuid, reabertura.codigo_uuid)
         self.assertEqual(mensagem.payload["descricao"], "Reabertura de teste")
         self.assertEqual(mensagem.payload["criado_rf"], "000123")
+        self.assertEqual(mensagem.payload["dre_id"], DRE_A)
+        self.assertEqual(mensagem.payload["ue_id"], UE_A)
 
     def test_alteracao_sincroniza_bimestres(self) -> None:
         """Retirado gera exclusão, novo gera inserção e mantido nada."""
         reabertura = self._reabertura(
-            dre=self.dre_a,
+            dre_id=DRE_A,
             bimestres=(1, 2),
             tipo_calendario=self.outro_calendario,
         )
@@ -644,6 +675,8 @@ class OutboxTest(EscritaBase):
         )
         alteracao = Outbox.objects.get(tabela=self.TABELA)
         self.assertEqual(alteracao.payload["alterado_rf"], "000456")
+        self.assertEqual(alteracao.payload["dre_id"], DRE_A)
+        self.assertIsNone(alteracao.payload["ue_id"])
         exclusao = Outbox.objects.get(acao=AcaoOutbox.EXCLUIR)
         self.assertEqual(exclusao.codigo_uuid, retirado.codigo_uuid)
         self.assertEqual(exclusao.payload["bimestre"], 1)
@@ -676,7 +709,7 @@ class OutboxTest(EscritaBase):
 
     def test_erro_de_validacao_nao_gera_mensagem(self) -> None:
         """Cadastro, alteração e exclusão recusados não gravam na outbox."""
-        reabertura = self._reabertura(dre=self.dre_a, bimestres=(1, 2))
+        reabertura = self._reabertura(dre_id=DRE_A, bimestres=(1, 2))
 
         self._erro(self.servico.cadastrar, self._dados(bimestres=[5]), USUARIO)
         self._erro(
