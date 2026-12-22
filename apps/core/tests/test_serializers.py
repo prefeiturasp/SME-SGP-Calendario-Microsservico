@@ -3,6 +3,7 @@
 from django.test import SimpleTestCase
 
 from apps.core.serializers import (
+    FiltroDreUeSerializer,
     RespostaErroSerializer,
     RespostaPaginadaSerializer,
 )
@@ -72,3 +73,35 @@ class TestRespostaErroSerializer(SimpleTestCase):
 
         self.assertFalse(serializer.is_valid())
         self.assertEqual(set(serializer.errors), {"codigo", "mensagem"})
+
+
+class FiltroDreUeSerializerTest(SimpleTestCase):
+    """Valida os códigos de DRE e UE nas consultas do calendário."""
+
+    def test_aceita_sem_codigos_so_dre_ou_dre_e_ue(self) -> None:
+        """Sem código vale a SME; com DRE, a UE é opcional."""
+        casos: tuple[tuple[dict[str, str], dict[str, str | None]], ...] = (
+            ({}, {"dre_codigo": None, "ue_codigo": None}),
+            (
+                {"dre_codigo": "108100"},
+                {"dre_codigo": "108100", "ue_codigo": None},
+            ),
+            (
+                {"dre_codigo": "108100", "ue_codigo": "019715"},
+                {"dre_codigo": "108100", "ue_codigo": "019715"},
+            ),
+        )
+        for dados, esperado in casos:
+            with self.subTest(dados=dados):
+                serializer = FiltroDreUeSerializer(data=dados)
+                self.assertTrue(serializer.is_valid(), serializer.errors)
+                self.assertEqual(serializer.validated_data, esperado)
+
+    def test_recusa_ue_sem_dre(self) -> None:
+        """Pede a DRE quando só a UE é informada."""
+        serializer = FiltroDreUeSerializer(data={"ue_codigo": "019715"})
+
+        self.assertFalse(serializer.is_valid())
+        self.assertEqual(
+            serializer.errors["dre_codigo"], ["Informe a DRE da UE."]
+        )

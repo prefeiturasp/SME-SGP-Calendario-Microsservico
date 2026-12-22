@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 
+from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
 from apps.calendario.constants import AbrangenciaFeriado
 from apps.calendario.erros import (
     BIMESTRES_INVALIDOS,
@@ -75,7 +76,10 @@ from apps.motor_dias_letivos.dominio.politicas_calendario import obter_politica
 from apps.motor_dias_letivos.dominio.validacao_eventos import (
     tipo_feriado_valido,
 )
-from apps.motor_dias_letivos.services import registrar_mudanca_no_calendario
+from apps.motor_dias_letivos.services import (
+    ServicoVisaoCalendario,
+    registrar_mudanca_no_calendario,
+)
 
 
 class ServicoReplicacaoEventosFeriado:
@@ -251,6 +255,7 @@ class ServicoTipoCalendario:
         repositorio_modalidade: RepositorioModalidade | None = None,
         validador: ValidadorTipoCalendario | None = None,
         servico_replicacao: ServicoReplicacaoEventosFeriado | None = None,
+        servico_visao: ServicoVisaoCalendario | None = None,
     ) -> None:
         """Configura os repositórios usados pelos casos de uso.
 
@@ -259,6 +264,7 @@ class ServicoTipoCalendario:
             repositorio_modalidade: Consulta das modalidades disponíveis.
             validador: Validação dos campos do tipo de calendário.
             servico_replicacao: Replicação dos eventos de feriado.
+            servico_visao: Leitura da visão de dias letivos.
         """
         self.repositorio = repositorio or RepositorioTipoCalendario()
         self.repositorio_modalidade = (
@@ -268,6 +274,7 @@ class ServicoTipoCalendario:
         self.servico_replicacao = (
             servico_replicacao or ServicoReplicacaoEventosFeriado()
         )
+        self.servico_visao = servico_visao or ServicoVisaoCalendario()
 
     def listar(
         self,
@@ -473,6 +480,43 @@ class ServicoTipoCalendario:
                 CODIGO_NAO_ENCONTRADO,
                 MENSAGEM_NAO_ENCONTRADO,
             ) from erro
+
+    def consultar_dias_letivos(
+        self,
+        codigo_uuid: UUID,
+        abrangencia: AbrangenciaVigente,
+        dre_codigo: str | None = None,
+        ue_codigo: str | None = None,
+    ) -> dict[str, int | bool]:
+        """Retorna o total de dias letivos de um tipo de calendário ativo.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de calendário.
+            abrangencia: DREs e UEs que o perfil do usuário.
+            dre_codigo: Código da DRE consultada.
+            ue_codigo: Código da UE consultada.
+
+        Returns:
+            Total de dias letivos e se ele está abaixo do mínimo.
+
+        Raises:
+            TipoCalendarioError: Quando o registro não existe ou está
+                excluído logicamente.
+            ErroDominio: ``PERMISSION_DENIED`` fora da abrangência ou
+                ``VISAO_NAO_GERADA``.
+        """
+        try:
+            tipo_calendario_id = self.repositorio.obter_id_por_uuid(
+                codigo_uuid
+            )
+        except ObjectDoesNotExist as erro:
+            raise TipoCalendarioError(
+                CODIGO_NAO_ENCONTRADO,
+                MENSAGEM_NAO_ENCONTRADO,
+            ) from erro
+        return self.servico_visao.consultar_dias_letivos(
+            tipo_calendario_id, abrangencia, dre_codigo, ue_codigo
+        )
 
     def atualizar(
         self,

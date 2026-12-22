@@ -5,10 +5,11 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
+from apps.abrangencia.constants import TipoNivelAcesso
 from apps.calendario.constants import (
     PAGINACAO_INVALIDA,
     TIPO_CALENDARIO_INVALIDO,
@@ -657,3 +658,78 @@ class TestModalidadesView(SimpleTestCase):
         self.assertEqual(resposta.status_code, 400)
         self.assertEqual(resposta.json()["codigo"], PAGINACAO_INVALIDA)
         servico.return_value.listar.assert_not_called()
+
+
+@override_settings(API_KEY="chave-de-teste", API_KEY_HEADER="X-API-Key")
+class ViewsDiasLetivosBase(SimpleTestCase):
+    """Testa o cliente autenticado e o serviço substituído."""
+
+    def setUp(self) -> None:
+        """Autentica o cliente e substitui o serviço."""
+        self.cliente = APIClient()
+        autenticar_usuario(self.cliente)
+        patcher = patch(_SERVICO)
+        self.addCleanup(patcher.stop)
+        self.servico: MagicMock = patcher.start().return_value
+
+
+class DiasLetivosTest(ViewsDiasLetivosBase):
+    """Valida a rota do total de dias letivos."""
+
+    def test_devolve_total_com_abrangencia_e_codigos(self) -> None:
+        """Retorna calendário, abrangência, DRE e UE e retorna o total."""
+        autenticar_usuario(
+            self.cliente, nivel_acesso=TipoNivelAcesso.DRE, dres=("108100",)
+        )
+        self.servico.consultar_dias_letivos.return_value = {
+            "dias": 198,
+            "esta_abaixo_permitido": True,
+        }
+
+        resposta = self.cliente.get(
+            reverse("tipo-calendario-dias-letivos", args=[_CODIGO_TIPO]),
+            {"dre_codigo": "108100", "ue_codigo": "019715"},
+        )
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(
+            resposta.json(), {"dias": 198, "esta_abaixo_permitido": True}
+        )
+        codigo, abrangencia, dre, ue = (
+            self.servico.consultar_dias_letivos.call_args.args
+        )
+        self.assertEqual(codigo, UUID(_CODIGO_TIPO))
+        self.assertEqual(abrangencia.dres, frozenset({"108100"}))
+        self.assertEqual((dre, ue), ("108100", "019715"))
+
+    def test_ue_sem_dre(self) -> None:
+        """Pede a DRE quando só a UE é informada."""
+        resposta = self.cliente.get(
+            reverse("tipo-calendario-dias-letivos", args=[_CODIGO_TIPO]),
+            {"ue_codigo": "019715"},
+        )
+
+        self.assertEqual(resposta.status_code, 400)
+        self.assertEqual(
+            resposta.json()["erros"][0]["mensagem"], "Informe a DRE da UE."
+        )
+        self.servico.consultar_dias_letivos.assert_not_called()
+
+    def test_calendario_inexistente(self) -> None:
+        """Converte o erro de não encontrado."""
+        self.servico.consultar_dias_letivos.side_effect = TipoCalendarioError(
+            CODIGO_NAO_ENCONTRADO, MENSAGEM_NAO_ENCONTRADO
+        )
+
+        resposta = self.cliente.get(
+            reverse("tipo-calendario-dias-letivos", args=[_CODIGO_TIPO])
+        )
+
+        self.assertEqual(resposta.status_code, 404)
+        self.assertEqual(
+            resposta.json(),
+            {
+                "codigo": CODIGO_NAO_ENCONTRADO,
+                "mensagens": [MENSAGEM_NAO_ENCONTRADO],
+            },
+        )

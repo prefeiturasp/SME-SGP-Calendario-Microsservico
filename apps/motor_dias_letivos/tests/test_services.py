@@ -6,6 +6,14 @@ from unittest.mock import MagicMock, patch
 
 from django.db import connection
 
+from apps.abrangencia.constants import (
+    CODIGO_FORA_DA_ABRANGENCIA,
+    TipoNivelAcesso,
+)
+from apps.abrangencia.dominio.abrangencia_vigente import (
+    ABRANGENCIA_SME,
+    AbrangenciaVigente,
+)
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import EventoLetivo, LocalOcorrencia, Periodo
 from apps.core.excecoes import ErroDominio
@@ -23,6 +31,7 @@ from apps.motor_dias_letivos.tests.base import BancoSimulado, VisaoTestCase
 UE = "094765"
 DRE = "108100"
 OUTRA_UE = "019262"
+OUTRA_DRE = "108200"
 ESCOPO_SME = Escopo(tipo_calendario_id=95, ue_codigo=None)
 ESCOPO_UE = Escopo(tipo_calendario_id=95, ue_codigo=UE)
 CABECALHO_SME = {
@@ -263,6 +272,91 @@ class ConsultarTest(VisaoTestCase):
             contexto.exception.mensagem,
             "A visão deste calendário ainda não foi gerada.",
         )
+
+
+class ConsultarDiasLetivosTest(VisaoTestCase):
+    """Valida o total de dias letivos lido da visão gravada."""
+
+    def setUp(self) -> None:
+        """Gera a visão da SME do calendário."""
+        super().setUp()
+        self.servico = ServicoVisaoCalendario()
+        self.servico.gerar(95)
+
+    def test_sme_ue_sem_visao_e_so_dre_recebem_a_visao_da_sme(self) -> None:
+        """Sem visão própria da UE, e só com DRE, vale a visão da SME."""
+        casos = ((None, None), (DRE, None), (DRE, UE))
+        for dre, ue in casos:
+            with self.subTest(dre=dre, ue=ue):
+                self.assertEqual(
+                    self.servico.consultar_dias_letivos(
+                        95, ABRANGENCIA_SME, dre, ue
+                    ),
+                    {"dias": 216, "esta_abaixo_permitido": False},
+                )
+
+    def test_ue_com_visao_propria(self) -> None:
+        """Usa a visão da UE quando ela existe."""
+        self.banco = BancoSimulado(
+            eventos=[nao_letivo(UE)], dre_da_ue=[(DRE,)]
+        )
+        self.servico.gerar(95, UE)
+
+        self.assertEqual(
+            self.servico.consultar_dias_letivos(95, ABRANGENCIA_SME, DRE, UE),
+            {"dias": 215, "esta_abaixo_permitido": False},
+        )
+
+    def test_ue_de_outra_dre_recebe_a_visao_da_sme(self) -> None:
+        """Com a DRE que não é a da UE, a visão da UE não é usada."""
+        self.banco = BancoSimulado(
+            eventos=[nao_letivo(UE)], dre_da_ue=[(DRE,)]
+        )
+        self.servico.gerar(95, UE)
+
+        self.assertEqual(
+            self.servico.consultar_dias_letivos(
+                95, ABRANGENCIA_SME, OUTRA_DRE, UE
+            ),
+            {"dias": 216, "esta_abaixo_permitido": False},
+        )
+
+    def test_abaixo_do_minimo(self) -> None:
+        """Indica quando faltam dias para o mínimo do calendário."""
+        self.banco = BancoSimulado(
+            bimestres=[
+                (1, date(2026, 2, 4), date(2026, 4, 30)),
+                (2, date(2026, 5, 4), date(2026, 7, 4)),
+                (3, date(2026, 7, 18), date(2026, 9, 30)),
+                (4, date(2026, 10, 1), date(2026, 10, 30)),
+            ]
+        )
+        self.servico.gerar(95)
+
+        resposta = self.servico.consultar_dias_letivos(95, ABRANGENCIA_SME)
+
+        self.assertTrue(resposta["esta_abaixo_permitido"])
+        self.assertLess(resposta["dias"], 200)
+
+    def test_visao_nao_gerada(self) -> None:
+        """Recusa calendário sem visão da SME nem da UE."""
+        with self.assertRaises(ErroDominio) as contexto:
+            self.servico.consultar_dias_letivos(96, ABRANGENCIA_SME, DRE, UE)
+
+        self.assertEqual(
+            contexto.exception.codigo, CodigoErro.VISAO_NAO_GERADA
+        )
+
+    def test_recusa_ue_fora_da_abrangencia(self) -> None:
+        """A DRE e a UE pedidas precisam estar na abrangência do perfil."""
+        abrangencia = AbrangenciaVigente(
+            TipoNivelAcesso.UE, frozenset(), frozenset({(DRE, OUTRA_UE)})
+        )
+
+        with self.assertRaises(ErroDominio) as contexto:
+            self.servico.consultar_dias_letivos(95, abrangencia, DRE, UE)
+
+        self.assertEqual(contexto.exception.codigo, CODIGO_FORA_DA_ABRANGENCIA)
 
 
 @patch.object(ServicoVisaoCalendario, "gerar", autospec=True)
