@@ -7,6 +7,8 @@ from uuid import UUID
 from django.core.exceptions import ObjectDoesNotExist
 from django.test import SimpleTestCase, TestCase
 
+from apps.abrangencia.dominio.abrangencia_vigente import ABRANGENCIA_SME
+from apps.calendario.erros import CODIGO_NAO_ENCONTRADO
 from apps.calendario.exceptions import TipoCalendarioError
 from apps.calendario.repository import (
     RepositorioFeriadoCalendario,
@@ -26,6 +28,7 @@ from apps.core.constants import (
     TipoFeriado,
 )
 from apps.eventos.repository import RepositorioEvento, RepositorioTipoEvento
+from apps.motor_dias_letivos.services import ServicoVisaoCalendario
 
 UUID_TIPO = UUID("e7412d9c-e17d-481a-9726-c1a531f42a3f")
 UUID_MODALIDADE = UUID("a7412d9c-e17d-481a-9726-c1a531f42a3f")
@@ -487,6 +490,47 @@ class TestServicoTipoCalendarioConsulta(SimpleTestCase):
             "TIPO_CALENDARIO_UUID_INVALIDO",
         )
         self.repositorio.obter_por_uuid.assert_not_called()
+
+
+class TestServicoTipoCalendarioDiasLetivos(SimpleTestCase):
+    """Valida a consulta do total de dias letivos."""
+
+    def setUp(self) -> None:
+        """Isola o repository e a leitura da visão."""
+        self.repositorio = create_autospec(
+            RepositorioTipoCalendario, instance=True
+        )
+        self.servico_visao = create_autospec(
+            ServicoVisaoCalendario, instance=True
+        )
+        self.servico = ServicoTipoCalendario(
+            repositorio=self.repositorio, servico_visao=self.servico_visao
+        )
+
+    def test_consulta_a_visao_pelo_id_do_calendario(self) -> None:
+        """Converte o código UUID no id e devolve o total da visão."""
+        self.repositorio.obter_id_por_uuid.return_value = 95
+        total = {"dias": 198, "esta_abaixo_permitido": True}
+        self.servico_visao.consultar_dias_letivos.return_value = total
+
+        resultado = self.servico.consultar_dias_letivos(
+            UUID_TIPO, ABRANGENCIA_SME, "108100", "019715"
+        )
+
+        self.assertEqual(resultado, total)
+        self.servico_visao.consultar_dias_letivos.assert_called_once_with(
+            95, ABRANGENCIA_SME, "108100", "019715"
+        )
+
+    def test_calendario_inexistente(self) -> None:
+        """Recusa código de calendário inexistente ou excluído."""
+        self.repositorio.obter_id_por_uuid.side_effect = ObjectDoesNotExist
+
+        with self.assertRaises(TipoCalendarioError) as contexto:
+            self.servico.consultar_dias_letivos(UUID_TIPO, ABRANGENCIA_SME)
+
+        self.assertEqual(contexto.exception.codigo, CODIGO_NAO_ENCONTRADO)
+        self.servico_visao.consultar_dias_letivos.assert_not_called()
 
 
 class TestServicoTipoCalendarioAtualizar(SimpleTestCase):
