@@ -187,7 +187,7 @@ class ListarObterTest(ServicoEventoTestCase):
         self.servico_institucional.consultar_dres.return_value = {
             "108100": {
                 "codigo": "108100",
-                "nome": "DRE BUTANTÃ",
+                "nome": "DRE TESTE",
                 "sigla": "DRE - BT",
             }
         }
@@ -196,7 +196,7 @@ class ListarObterTest(ServicoEventoTestCase):
                 "codigo": "019251",
                 "nome": "EMEF EXEMPLO",
                 "dre_codigo": "108100",
-                "dre_nome": "DRE BUTANTÃ",
+                "dre_nome": "DRE TESTE",
                 "dre_sigla": "DRE - BT",
             }
         }
@@ -205,7 +205,7 @@ class ListarObterTest(ServicoEventoTestCase):
 
         self.assertEqual(
             [item["descricao_dre_ue"] for item in resposta["itens"]],
-            ["EMEF EXEMPLO", "DRE BUTANTÃ", None],
+            ["EMEF EXEMPLO", "DRE TESTE", None],
         )
         self.servico_institucional.consultar_dres.assert_called_once_with(
             ["108100"]
@@ -223,7 +223,7 @@ class ListarObterTest(ServicoEventoTestCase):
         self.servico_institucional.consultar_dres.return_value = {
             "108100": {
                 "codigo": "108100",
-                "nome": "DRE BUTANTÃ",
+                "nome": "DRE TESTE",
                 "sigla": "DRE - BT",
             }
         }
@@ -231,7 +231,7 @@ class ListarObterTest(ServicoEventoTestCase):
         resposta = self.servico.listar({"tipo_calendario_id": 1})
 
         self.assertEqual(
-            resposta["itens"][0]["descricao_dre_ue"], "DRE BUTANTÃ"
+            resposta["itens"][0]["descricao_dre_ue"], "DRE TESTE"
         )
 
     def test_listar_usa_padroes_e_limita_o_tamanho(self) -> None:
