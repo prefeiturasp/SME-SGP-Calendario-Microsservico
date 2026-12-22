@@ -8,6 +8,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.abrangencia.serializers import (
+    CalendariosAbrangenciaRespostaSerializer,
     DreAbrangenciaSerializer,
     FiltroAnosLetivosSerializer,
     FiltroCalendariosSerializer,
@@ -16,12 +17,11 @@ from apps.abrangencia.serializers import (
     UeConsultaAbrangenciaSerializer,
 )
 from apps.abrangencia.services import ServicoAbrangencia
-from apps.calendario.serializers import TipoCalendarioItemSerializer
 from apps.core.api.schema import ERROS_DE_AUTENTICACAO_E_PERMISSAO
 from apps.core.api.views import ViewAutenticada
 from apps.core.authentication import UsuarioSGP
 from apps.core.constants import ModalidadePedagogica
-from apps.core.serializers import ErroSerializer, RespostaPaginadaSerializer
+from apps.core.serializers import ErroSerializer
 from apps.core.usuario_requisicao import exigir_usuario
 
 
@@ -200,7 +200,7 @@ class CalendariosAbrangenciaView(ViewAutenticada):
         responses={
             **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: OpenApiResponse(
-                response=RespostaPaginadaSerializer,
+                response=CalendariosAbrangenciaRespostaSerializer,
                 description="Calendários disponíveis para o perfil.",
             ),
             400: OpenApiResponse(
@@ -235,8 +235,7 @@ class CalendariosAbrangenciaView(ViewAutenticada):
             dados.get("periodo"),
             dados.get("nome") or None,
         )
-        itens = TipoCalendarioItemSerializer(pagina["itens"], many=True).data
-        resposta = RespostaPaginadaSerializer(
-            {**pagina, "itens": itens, "pagina_atual": pagina_atual}
+        resposta = CalendariosAbrangenciaRespostaSerializer(
+            {**pagina, "pagina_atual": pagina_atual}
         )
         return Response(resposta.data)

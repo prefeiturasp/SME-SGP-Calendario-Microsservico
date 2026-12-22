@@ -453,7 +453,7 @@ class TestServicoTipoCalendarioConsulta(SimpleTestCase):
 
         self.assertEqual(resultado, pagina)
         self.repositorio.listar_por_abrangencia.assert_called_once_with(
-            0, 10, modalidades_por_ano, 1, "Anual"
+            0, 10, modalidades_por_ano, 1, "Anual", False
         )
 
     def test_obter_por_uuid_retorna_registro_encontrado(self) -> None:

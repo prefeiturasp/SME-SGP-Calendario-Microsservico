@@ -293,7 +293,8 @@ class TestCalendariosAbrangenciaView(SimpleTestCase):
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(resposta.json()["pagina_atual"], 2)
         self.assertEqual(
-            resposta.json()["itens"][0]["nome"], "Calendário anual"
+            resposta.json()["itens"][0]["nome"],
+            "2026 - Calendário anual",
         )
         servico.return_value.listar_tipos_calendario.assert_called_once_with(
             USUARIO_TESTE.auditoria,
