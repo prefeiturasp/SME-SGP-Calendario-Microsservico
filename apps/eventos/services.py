@@ -268,9 +268,12 @@ class ServicoEvento:
         for item in itens:
             dre = dres.get(str(item.get("dre_id") or ""))
             ue = ues.get(str(item.get("ue_id") or ""))
-            item["descricao_dre_ue"] = (
-                ue["nome"] if ue else dre["nome"] if dre else None
-            )
+            descricao = None
+            if ue:
+                descricao = ue["nome"]
+            elif dre:
+                descricao = dre["nome"]
+            item["descricao_dre_ue"] = descricao
 
     def obter(
         self,
