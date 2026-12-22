@@ -3,6 +3,13 @@
 from enum import IntEnum
 
 from apps.core.constants import (
+    PERFIL_AD,
+    PERFIL_ADMIN_UE,
+    PERFIL_CEFAI,
+    PERFIL_COORDENADOR_POLO_FORMACAO,
+    PERFIL_CP,
+    PERFIL_DIRETOR,
+    PERFIL_PAAI,
     CodigoTipoEvento,
     EventoLetivo,
     LocalOcorrencia,
@@ -46,7 +53,6 @@ TIPOS_DESCRICAO_OBRIGATORIA = frozenset(
     }
 )
 
-# Tipos de evento que exigem ao menos um bimestre vinculado.
 TIPOS_BIMESTRE_OBRIGATORIO = frozenset({CodigoTipoEvento.FECHAMENTO_BIMESTRE})
 
 TAMANHO_MAXIMO_TIPO_EVENTO_DESCRICAO = 200
@@ -65,4 +71,14 @@ TIPO_EVENTO_LOCAL_OCORRENCIA_CHOICES = [
 TIPO_EVENTO_TIPO_DATA = (
     (TipoData.UNICO.value, "Único"),
     (TipoData.INICIO_FIM.value, "Início e Fim"),
+)
+
+PERFIS_UE_QUE_VEEM_EVENTOS_DA_DRE = frozenset(
+    {PERFIL_DIRETOR, PERFIL_AD, PERFIL_CP, PERFIL_ADMIN_UE}
+)
+PERFIS_GESTAO_QUE_VEEM_PENDENTES = frozenset(
+    {PERFIL_DIRETOR, PERFIL_AD, PERFIL_CP, PERFIL_COORDENADOR_POLO_FORMACAO}
+)
+PERFIS_QUE_VEEM_ITINERANCIA_PAAI = frozenset(
+    {PERFIL_PAAI, PERFIL_CEFAI, PERFIL_CP, PERFIL_AD, PERFIL_DIRETOR}
 )

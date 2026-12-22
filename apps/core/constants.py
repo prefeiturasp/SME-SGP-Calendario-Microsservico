@@ -1,6 +1,7 @@
 """Códigos de domínio compartilhados entre os apps do calendário."""
 
 from enum import IntEnum
+from uuid import UUID
 
 PAGINA_PADRAO_PAGINACAO = 1
 QUANTIDADE_REGISTROS_PADRAO = 10
@@ -120,3 +121,29 @@ class CodigoTipoEvento(IntEnum):
     PALESTRA = 26
     REUNIAO = 27
     ITINERANCIA_PAAI = 28
+
+
+class Mes(IntEnum):
+    """Mês do ano."""
+
+    JAN = 1
+    FEV = 2
+    MAR = 3
+    ABR = 4
+    MAI = 5
+    JUN = 6
+    JUL = 7
+    AGO = 8
+    SET = 9
+    OUT = 10
+    NOV = 11
+    DEZ = 12
+
+
+PERFIL_DIRETOR = UUID("46e1e074-37d6-e911-abd6-f81654fe895d")
+PERFIL_AD = UUID("45e1e074-37d6-e911-abd6-f81654fe895d")
+PERFIL_CP = UUID("44e1e074-37d6-e911-abd6-f81654fe895d")
+PERFIL_ADMIN_UE = UUID("42e1e074-37d6-e911-abd6-f81654fe895d")
+PERFIL_PAAI = UUID("4ae1e074-37d6-e911-abd6-f81654fe895d")
+PERFIL_CEFAI = UUID("4be1e074-37d6-e911-abd6-f81654fe895d")
+PERFIL_COORDENADOR_POLO_FORMACAO = UUID("32c01a4f-b251-4a0f-933d-5b61c8b5ddbf")

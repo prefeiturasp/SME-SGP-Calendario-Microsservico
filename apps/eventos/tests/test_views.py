@@ -909,3 +909,66 @@ class TestTiposDeEventoExcluirView(SimpleTestCase):
                 ],
             },
         )
+
+
+_CODIGO_CALENDARIO = "00000000-0000-4000-8000-000000000011"
+
+
+class TiposDoMesTest(ViewsEventoBase):
+    """Confere a rota dos tipos de evento de cada dia do mês."""
+
+    def test_repassa_o_filtro_e_devolve_os_dias(self) -> None:
+        """Repassa mês, filtro, usuário e abrangência; devolve os dias.
+
+        Sem o parâmetro, os eventos da SME entram.
+        """
+        self.servico.listar_tipos_do_mes.return_value = [
+            {"dia": 2, "tipos_evento": ["Feriado"]}
+        ]
+
+        resposta = self.cliente.get(
+            reverse("eventos-tipos-do-mes", args=[2]),
+            {
+                "tipo_calendario_uuid": _CODIGO_CALENDARIO,
+                "dre_codigo": "100000",
+            },
+        )
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(
+            resposta.json(), [{"dia": 2, "tipos_evento": ["Feriado"]}]
+        )
+        filtro, usuario, abrangencia = (
+            self.servico.listar_tipos_do_mes.call_args.args
+        )
+        self.assertEqual(
+            filtro,
+            {
+                "mes": 2,
+                "tipo_calendario_uuid": UUID(_CODIGO_CALENDARIO),
+                "evento_sme": True,
+                "dre_codigo": "100000",
+                "ue_codigo": None,
+            },
+        )
+        self.assertEqual(usuario.rf, USUARIO_TESTE.auditoria.rf)
+        self.assertEqual(abrangencia, ABRANGENCIA_SME)
+
+    def test_recusa_mes_e_calendario_invalidos(self) -> None:
+        """Mês fora de 1 a 12 e calendário ausente ou inválido dão 400."""
+        valido = {"tipo_calendario_uuid": _CODIGO_CALENDARIO}
+        casos: tuple[tuple[int, dict[str, str], str], ...] = (
+            (13, valido, "mes"),
+            (0, valido, "mes"),
+            (2, {}, "tipo_calendario_uuid"),
+            (2, {"tipo_calendario_uuid": "abc"}, "tipo_calendario_uuid"),
+        )
+        for mes, parametros, campo in casos:
+            with self.subTest(mes=mes, parametros=parametros):
+                resposta = self.cliente.get(
+                    reverse("eventos-tipos-do-mes", args=[mes]), parametros
+                )
+
+                self.assertEqual(resposta.status_code, 400)
+                self.assertIn(campo, resposta.content.decode())
+        self.servico.listar_tipos_do_mes.assert_not_called()
