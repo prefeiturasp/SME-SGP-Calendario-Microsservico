@@ -8,10 +8,16 @@ from apps.eventos.api.views import (
     TipoEventoDetalheView,
     TiposDeEventoExcluirView,
     TiposDeEventoView,
+    TiposDoMesView,
 )
 
 urlpatterns: list[URLPattern] = [
     path("", EventoListaView.as_view(), name="eventos-lista"),
+    path(
+        "meses/<int:mes>/tipos/",
+        TiposDoMesView.as_view(),
+        name="eventos-tipos-do-mes",
+    ),
     path(
         "<uuid:codigo_uuid>/",
         EventoDetalheView.as_view(),

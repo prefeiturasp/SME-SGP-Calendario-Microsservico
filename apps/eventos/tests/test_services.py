@@ -18,6 +18,10 @@ from apps.abrangencia.dominio.abrangencia_vigente import (
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
     PAGINA_PADRAO_PAGINACAO,
+    PERFIL_ADMIN_UE,
+    PERFIL_COORDENADOR_POLO_FORMACAO,
+    PERFIL_DIRETOR,
+    PERFIL_PAAI,
     QUANTIDADE_REGISTROS_MAXIMO,
     QUANTIDADE_REGISTROS_PADRAO,
     CodigoTipoEvento,
@@ -44,7 +48,11 @@ from apps.eventos.erros import (
     CodigoErroEvento,
 )
 from apps.eventos.exceptions import TipoEventoError
-from apps.eventos.repository import RepositorioTipoEvento
+from apps.eventos.repository import (
+    FiltroEventosDoPeriodo,
+    RepositorioEvento,
+    RepositorioTipoEvento,
+)
 from apps.eventos.services import ServicoEvento, ServicoTipoEvento
 from apps.eventos.validators import ValidadorTipoEvento, ViolacaoCampo
 from apps.motor_dias_letivos.constants import CodigoViolacao
@@ -2157,3 +2165,153 @@ class TestExcluir(ServicoTestCase):
             ["invalido"],
         )
         self.repositorio.possui_eventos.assert_not_called()
+
+
+def _linha(tipo: str, inicio: str, fim: str | None = None) -> dict[str, Any]:
+    """Monta um evento como sai da consulta por período."""
+    return {
+        "tipo_evento": tipo,
+        "data_inicio": date.fromisoformat(inicio),
+        "data_fim": date.fromisoformat(fim) if fim else None,
+    }
+
+
+ABRANGENCIA_UE = AbrangenciaVigente(
+    TipoNivelAcesso.UE, frozenset(), frozenset()
+)
+PERFIL_PROFESSOR = UUID("40e1e074-37d6-e911-abd6-f81654fe895d")
+
+
+class ListarTiposDoMesTest(SimpleTestCase):
+    """Confere os tipos de evento de cada dia do mês."""
+
+    def setUp(self) -> None:
+        """Prepara o serviço com o repositório de eventos falso."""
+        self.repositorio = create_autospec(RepositorioEvento, instance=True)
+        self.repositorio.id_e_ano_do_calendario.return_value = (11, 2026)
+        self.repositorio.listar_do_periodo.return_value = []
+        self.servico = ServicoEvento(self.repositorio, MagicMock())
+
+    def _listar(
+        self,
+        usuario: UsuarioAuditoria = USUARIO,
+        abrangencia: AbrangenciaVigente = ABRANGENCIA_SME,
+        **filtro: Any,
+    ) -> list[dict[str, object]]:
+        """Consulta fevereiro com o filtro informado."""
+        valores: dict[str, Any] = {
+            "mes": 2,
+            "tipo_calendario_uuid": CODIGO_CALENDARIO,
+            "evento_sme": False,
+            "dre_codigo": None,
+            "ue_codigo": None,
+        }
+        valores.update(filtro)
+        return self.servico.listar_tipos_do_mes(valores, usuario, abrangencia)
+
+    def _filtro_consultado(self) -> FiltroEventosDoPeriodo:
+        """Devolve o filtro que o serviço passou ao repositório."""
+        return cast(
+            FiltroEventosDoPeriodo,
+            self.repositorio.listar_do_periodo.call_args.args[0],
+        )
+
+    def test_agrupa_os_tipos_por_dia_do_mes(self) -> None:
+        """Cada dia do evento no mês aparece uma vez, sem tipo repetido."""
+        self.repositorio.listar_do_periodo.return_value = [
+            _linha("Feriado", "2026-02-02"),
+            _linha("Reunião", "2026-02-02"),
+            _linha("Feriado", "2026-02-02"),
+            _linha("Sondagem", "2026-01-28", "2026-02-03"),
+            _linha("Conselho", "2026-02-27", "2026-03-05"),
+        ]
+
+        dias = self._listar()
+
+        self.assertEqual([dia["dia"] for dia in dias], [1, 2, 3, 27, 28])
+        self.assertEqual(
+            {
+                cast(int, dia["dia"]): sorted(
+                    cast(list[str], dia["tipos_evento"])
+                )
+                for dia in dias
+            },
+            {
+                1: ["Sondagem"],
+                2: ["Feriado", "Reunião", "Sondagem"],
+                3: ["Sondagem"],
+                27: ["Conselho"],
+                28: ["Conselho"],
+            },
+        )
+
+    def test_consulta_o_mes_no_ano_letivo_do_calendario(self) -> None:
+        """O período é o mês inteiro no ano do calendário; sem eventos, []."""
+        dias = self._listar(
+            mes=2, dre_codigo="100000", ue_codigo="900001", evento_sme=True
+        )
+
+        self.assertEqual(dias, [])
+        self.repositorio.id_e_ano_do_calendario.assert_called_once_with(
+            CODIGO_CALENDARIO
+        )
+        filtro = self._filtro_consultado()
+        self.assertEqual(
+            (filtro.tipo_calendario_id, filtro.inicio, filtro.fim),
+            (11, date(2026, 2, 1), date(2026, 2, 28)),
+        )
+        self.assertEqual(
+            (filtro.dre_codigo, filtro.ue_codigo, filtro.evento_sme),
+            ("100000", "900001", True),
+        )
+        self.assertEqual(filtro.criador_rf, USUARIO.rf)
+
+    def test_o_que_cada_perfil_ve(self) -> None:
+        """Pendentes, local DRE e Itinerância PAAI dependem do perfil."""
+        casos = (
+            (ABRANGENCIA_SME, None, (True, False, False, True)),
+            (ABRANGENCIA_DRE_A, PERFIL_PAAI, (True, False, True, False)),
+            (ABRANGENCIA_UE, PERFIL_PROFESSOR, (False, True, False, True)),
+            (ABRANGENCIA_UE, PERFIL_DIRETOR, (True, False, False, False)),
+            (ABRANGENCIA_UE, PERFIL_ADMIN_UE, (False, False, False, True)),
+            (
+                ABRANGENCIA_UE,
+                PERFIL_COORDENADOR_POLO_FORMACAO,
+                (True, True, False, True),
+            ),
+        )
+        for abrangencia, perfil, esperado in casos:
+            with self.subTest(nivel=abrangencia.nivel, perfil=perfil):
+                self._listar(replace(USUARIO, perfil=perfil), abrangencia)
+
+                filtro = self._filtro_consultado()
+                self.assertEqual(
+                    (
+                        filtro.inclui_pendentes,
+                        filtro.esconde_local_dre,
+                        filtro.so_itinerancia_paai,
+                        filtro.esconde_itinerancia_paai,
+                    ),
+                    esperado,
+                )
+
+    def test_calendario_inexistente(self) -> None:
+        """Calendário que não existe responde CALENDARIO_NAO_ENCONTRADO."""
+        self.repositorio.id_e_ano_do_calendario.side_effect = (
+            ObjectDoesNotExist
+        )
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self._listar()
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.CALENDARIO_NAO_ENCONTRADO
+        )
+
+    def test_dre_fora_da_abrangencia(self) -> None:
+        """DRE que o perfil não alcança é recusada antes da consulta."""
+        with self.assertRaises(ErroDominio) as ctx:
+            self._listar(abrangencia=ABRANGENCIA_DRE_A, dre_codigo="100001")
+
+        self.assertEqual(ctx.exception.codigo, "PERMISSION_DENIED")
+        self.repositorio.listar_do_periodo.assert_not_called()

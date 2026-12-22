@@ -1,7 +1,7 @@
 """Testes do repository do app eventos."""
 
 from datetime import UTC, date, datetime, timedelta
-from typing import cast
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 from django.core.exceptions import ObjectDoesNotExist
@@ -28,6 +28,7 @@ from apps.core.constants import (
     CodigoTipoEvento,
     EventoLetivo,
     LocalOcorrencia,
+    StatusEvento,
     TipoData,
     TipoFeriado,
 )
@@ -35,6 +36,7 @@ from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento, EventoFechamento, EventoTipo
 from apps.eventos.repository import (
     CAMPOS_PUBLICOS_TIPO_EVENTO,
+    FiltroEventosDoPeriodo,
     RepositorioEvento,
     RepositorioEventoFechamento,
     RepositorioTipoEvento,
@@ -610,17 +612,31 @@ class ChavesInternasTest(RepositorioEventoBase):
             self.calendario.id,
         )
 
+    def test_id_e_ano_do_calendario(self) -> None:
+        """Encontra o calendário ativo e o ano letivo dele."""
+        self.assertEqual(
+            self.repositorio.id_e_ano_do_calendario(
+                self.calendario.codigo_uuid
+            ),
+            (self.calendario.id, 2026),
+        )
+
     def test_calendario_inexistente_ou_excluido(self) -> None:
-        """Calendário inexistente ou excluído levanta erro."""
+        """Calendário inexistente ou excluído retorna erro."""
         excluido = TipoCalendario.objects.create(
             ano_letivo=2026, nome="Excluído", excluido=True
         )
-        for codigo in (uuid4(), excluido.codigo_uuid):
-            with (
-                self.subTest(codigo=codigo),
-                self.assertRaises(ObjectDoesNotExist),
-            ):
-                self.repositorio.id_do_calendario(codigo)
+        consultas = (
+            self.repositorio.id_do_calendario,
+            self.repositorio.id_e_ano_do_calendario,
+        )
+        for consulta in consultas:
+            for codigo in (uuid4(), excluido.codigo_uuid):
+                with (
+                    self.subTest(consulta=consulta.__name__, codigo=codigo),
+                    self.assertRaises(ObjectDoesNotExist),
+                ):
+                    consulta(codigo)
 
     def test_id_do_feriado(self) -> None:
         """Encontra o feriado ativo pelo código UUID."""
@@ -997,3 +1013,219 @@ class TestPossuiEventos(RepositorioTestCase):
                 [sem_evento.codigo_uuid, com_evento.codigo_uuid]
             )
         )
+
+
+PENDENTE = StatusEvento.AGUARDANDO_APROVACAO
+RF_CRIADOR = "0000123"
+
+
+class ListarDoPeriodoTest(RepositorioEventoBase):
+    """Valida a consulta de eventos de um mês ou de um dia."""
+
+    def _filtro(self, **campos: Any) -> FiltroEventosDoPeriodo:
+        """Monta o filtro com os eventos da SME."""
+        valores: dict[str, Any] = {
+            "tipo_calendario_id": self.calendario.id,
+            "inicio": date(2026, 2, 1),
+            "fim": date(2026, 2, 28),
+        }
+        valores.update(campos)
+        return FiltroEventosDoPeriodo(**valores)
+
+    def _nomes_do_periodo(self, **campos: Any) -> set[str]:
+        """Devolve só os nomes dos eventos encontrados."""
+        eventos = self.repositorio.listar_do_periodo(self._filtro(**campos))
+        return {evento["nome"] for evento in eventos}
+
+    def test_traz_eventos_que_cruzam_o_periodo(self) -> None:
+        """Entra o evento com algum dia no período; sem fim, vale o início."""
+        self._evento("Atravessa", "2026-01-28", "2026-02-03")
+        self._evento("Dentro", "2026-02-10")
+        self._evento("Sem fim", "2026-02-20", data_fim=None)
+        self._evento("Antes", "2026-01-10", "2026-01-31")
+        self._evento("Sem fim antes", "2026-01-31", data_fim=None)
+        self._evento("Depois", "2026-03-01")
+
+        self.assertEqual(
+            self._nomes_do_periodo(), {"Atravessa", "Dentro", "Sem fim"}
+        )
+
+    def test_devolve_os_dados_do_evento(self) -> None:
+        """Datas, códigos, textos e o tipo do evento."""
+        evento = self._evento(
+            "Reunião",
+            "2026-02-10",
+            dre_id=DRE_A,
+            ue_id=UE_A,
+            descricao="Pauta",
+        )
+
+        eventos = self.repositorio.listar_do_periodo(
+            self._filtro(dre_codigo=DRE_A, ue_codigo=UE_A)
+        )
+
+        self.assertEqual(
+            eventos,
+            [
+                {
+                    "codigo_uuid": evento.codigo_uuid,
+                    "nome": "Reunião",
+                    "descricao": "Pauta",
+                    "data_inicio": date(2026, 2, 10),
+                    "data_fim": date(2026, 2, 10),
+                    "dre_id": DRE_A,
+                    "ue_id": UE_A,
+                    "tipo_evento": "Tipo A",
+                }
+            ],
+        )
+
+    def test_nivel_dos_eventos_pelos_codigos_informados(self) -> None:
+        """Sem DRE, só SME; com DRE, também a DRE; com UE, também a UE."""
+        self._evento("SME", "2026-02-10")
+        self._evento("DRE A", "2026-02-10", dre_id=DRE_A)
+        self._evento("UE A", "2026-02-10", dre_id=DRE_A, ue_id=UE_A)
+        self._evento("UE B", "2026-02-10", dre_id=DRE_A, ue_id=UE_B)
+        self._evento("DRE B", "2026-02-10", dre_id=DRE_B)
+        casos: tuple[tuple[dict[str, Any], set[str]], ...] = (
+            ({}, {"SME"}),
+            ({"dre_codigo": DRE_A}, {"SME", "DRE A"}),
+            (
+                {"dre_codigo": DRE_A, "ue_codigo": UE_A},
+                {"SME", "DRE A", "UE A"},
+            ),
+            (
+                {"dre_codigo": DRE_A, "ue_codigo": UE_A, "evento_sme": False},
+                {"DRE A", "UE A"},
+            ),
+        )
+        for campos, esperados in casos:
+            with self.subTest(**campos):
+                self.assertEqual(self._nomes_do_periodo(**campos), esperados)
+
+    def test_so_eventos_aprovados_e_de_tipo_ativo(self) -> None:
+        """Ficam de fora pendentes, recusados, excluídos e tipos inativos."""
+        self._evento("Aprovado", "2026-02-10")
+        self._evento("Pendente", "2026-02-10", status=PENDENTE)
+        self._evento("Recusado", "2026-02-10", status=StatusEvento.RECUSADO)
+        self._evento("Excluído", "2026-02-10", excluido=True)
+        self._evento(
+            "Outro calendário",
+            "2026-02-10",
+            tipo_calendario=self.outro_calendario,
+        )
+        self._evento(
+            "Tipo inativo",
+            "2026-02-10",
+            tipo_evento=_tipo("Inativo", ativo=False),
+        )
+        self._evento(
+            "Tipo excluído",
+            "2026-02-10",
+            tipo_evento=_tipo("Excluído", excluido=True),
+        )
+
+        self.assertEqual(self._nomes_do_periodo(), {"Aprovado"})
+
+    def test_inclui_pendentes_quando_o_perfil_ve(self) -> None:
+        """Com o critério ligado, entram também os que aguardam aprovação."""
+        self._evento("Aprovado", "2026-02-10")
+        self._evento("Pendente", "2026-02-10", status=PENDENTE)
+        self._evento("Recusado", "2026-02-10", status=StatusEvento.RECUSADO)
+
+        self.assertEqual(
+            self._nomes_do_periodo(inclui_pendentes=True),
+            {"Aprovado", "Pendente"},
+        )
+
+    def test_pendentes_do_criador_pelos_codigos_informados(self) -> None:
+        """Sem DRE, todos do criador; com DRE, os dela; com UE, os da UE."""
+        do_criador: dict[str, Any] = {
+            "status": PENDENTE,
+            "criado_rf": RF_CRIADOR,
+        }
+        self._evento("SME", "2026-02-10", **do_criador)
+        self._evento("DRE A", "2026-02-10", dre_id=DRE_A, **do_criador)
+        self._evento(
+            "UE A", "2026-02-10", dre_id=DRE_A, ue_id=UE_A, **do_criador
+        )
+        self._evento(
+            "UE B", "2026-02-10", dre_id=DRE_A, ue_id=UE_B, **do_criador
+        )
+        self._evento(
+            "Outro criador",
+            "2026-02-10",
+            dre_id=DRE_A,
+            status=PENDENTE,
+            criado_rf="0000999",
+        )
+        casos: tuple[tuple[dict[str, Any], set[str]], ...] = (
+            ({}, {"SME", "DRE A", "UE A", "UE B"}),
+            ({"evento_sme": False}, {"DRE A", "UE A", "UE B"}),
+            ({"dre_codigo": DRE_A}, {"DRE A", "UE A", "UE B"}),
+            ({"dre_codigo": DRE_A, "ue_codigo": UE_A}, {"UE A"}),
+        )
+        for campos, esperados in casos:
+            with self.subTest(**campos):
+                self.assertEqual(
+                    self._nomes_do_periodo(criador_rf=RF_CRIADOR, **campos),
+                    esperados,
+                )
+
+    def test_pendente_do_criador_aparece_uma_vez(self) -> None:
+        """O evento que atende o perfil e o criador não se repete."""
+        self._evento(
+            "Pendente", "2026-02-10", status=PENDENTE, criado_rf=RF_CRIADOR
+        )
+
+        eventos = self.repositorio.listar_do_periodo(
+            self._filtro(inclui_pendentes=True, criador_rf=RF_CRIADOR)
+        )
+
+        self.assertEqual(len(eventos), 1)
+
+    def test_esconde_tipo_com_local_dre(self) -> None:
+        """Sai o tipo de local DRE, inclusive dos pendentes do criador."""
+        local_dre = _tipo("Local DRE", local_ocorrencia=LocalOcorrencia.DRE)
+        self._evento("Local DRE", "2026-02-10", tipo_evento=local_dre)
+        self._evento(
+            "Local DRE do criador",
+            "2026-02-10",
+            tipo_evento=local_dre,
+            status=PENDENTE,
+            criado_rf=RF_CRIADOR,
+        )
+        self._evento("Outro local", "2026-02-10")
+
+        self.assertEqual(
+            self._nomes_do_periodo(
+                esconde_local_dre=True, criador_rf=RF_CRIADOR
+            ),
+            {"Outro local"},
+        )
+
+    def test_itinerancia_paai_pelo_perfil(self) -> None:
+        """O PAAI só vê a Itinerância; a regra não vale para o criador."""
+        itinerancia = _tipo(
+            "Itinerância", codigo=CodigoTipoEvento.ITINERANCIA_PAAI
+        )
+        self._evento("Itinerância", "2026-02-10", tipo_evento=itinerancia)
+        self._evento("Outro tipo", "2026-02-10")
+        self._evento(
+            "Itinerância do criador",
+            "2026-02-10",
+            tipo_evento=itinerancia,
+            status=PENDENTE,
+            criado_rf=RF_CRIADOR,
+        )
+        casos: tuple[tuple[dict[str, Any], set[str]], ...] = (
+            ({"so_itinerancia_paai": True}, {"Itinerância"}),
+            ({"esconde_itinerancia_paai": True}, {"Outro tipo"}),
+            (
+                {"esconde_itinerancia_paai": True, "criador_rf": RF_CRIADOR},
+                {"Outro tipo", "Itinerância do criador"},
+            ),
+        )
+        for campos, esperados in casos:
+            with self.subTest(**campos):
+                self.assertEqual(self._nomes_do_periodo(**campos), esperados)
