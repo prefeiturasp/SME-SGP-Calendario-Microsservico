@@ -449,7 +449,7 @@ class RepositorioPeriodoEscolar:
         """Busca o calendário e permite bloquear o registro para gravação."""
         registros = TipoCalendario.objects.filter(excluido=False)
         if bloquear:
-            registros = registros.select_for_update()
+            registros = registros.select_for_update(of=("self",))
         return cast(
             dict[str, object],
             registros.values(
