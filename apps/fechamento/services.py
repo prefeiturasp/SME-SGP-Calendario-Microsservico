@@ -184,8 +184,6 @@ class ServicoReabertura:
         Raises:
             ErroDominio: Quando alguma regra da reabertura é violada.
         """
-        # Os outros serviços respondem antes da trava do calendário; dentro
-        # dela, a abrangência é conferida com as listas já obtidas.
         self._abrangencia.conferir_escrita(
             self._calendario(dados["tipo_calendario_uuid"]),
             *_escopo_informado(dados),
@@ -223,7 +221,6 @@ class ServicoReabertura:
                 quando o escopo atual ou o novo está fora da abrangência
                 do usuário, ou outra regra da reabertura violada.
         """
-        # Como no cadastro, os outros serviços respondem antes das travas.
         atual = self._para_alteracao(codigo_uuid, dados)
         calendario = self._calendario(atual["tipo_calendario__codigo_uuid"])
         self._abrangencia.conferir_escrita(

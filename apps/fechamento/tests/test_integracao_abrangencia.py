@@ -116,7 +116,6 @@ class IntegracaoAbrangenciaBase(RepositorioReaberturaBase):
         )
         institucional.start()
         self.addCleanup(institucional.stop)
-        # O filtro por interseção de array só existe no PostgreSQL.
         modalidades = patch.object(
             RepositorioModalidade,
             "listar_por_modalidades_pedagogicas",
