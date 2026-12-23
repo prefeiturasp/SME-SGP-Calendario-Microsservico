@@ -35,7 +35,32 @@ A DRE e a UE informadas definem o alcance da reabertura:
      - informada
 
 Uma UE sem DRE é recusada (``UE_SEM_DRE``), e a UE precisa pertencer à
-DRE informada (``UE_FORA_DA_DRE``).
+DRE informada (``UE_FORA_DA_DRE``). O MS Institucional informa se elas
+existem.
+
+O perfil ativo precisa ter o escopo na sua abrangência, com os vínculos
+atuais e os históricos do MS-Abrangência:
+
+.. list-table::
+   :header-rows: 1
+   :widths: auto
+
+   * - Perfil
+     - Grava
+     - Consulta
+     - Calendário
+   * - SME
+     - tudo
+     - tudo
+     - qualquer um
+   * - DRE
+     - as suas DREs e as UEs delas
+     - o que grava e a rede
+     - qualquer um
+   * - UE
+     - as suas UEs
+     - o que grava, a rede e a sua DRE
+     - só das suas modalidades no ano
 
 Bimestres do calendário
 -----------------------
@@ -152,6 +177,9 @@ Todo erro traz ``codigo``, ``mensagem`` e a lista ``erros``.
    * - ``VALIDACAO``
      - 400
      - Campo ausente ou em formato inválido.
+   * - ``PERMISSION_DENIED``
+     - 403
+     - Escopo ou calendário fora da abrangência do perfil.
    * - ``REABERTURA_NAO_ENCONTRADA``
      - 404
      - Reabertura inexistente, excluída ou recusada.
@@ -185,6 +213,12 @@ Todo erro traz ``codigo``, ``mensagem`` e a lista ``erros``.
    * - ``EXCLUSAO_SEM_REGISTROS``
      - 400
      - Algum código do lote não é de uma reabertura ativa.
+   * - ``ABRANGENCIA_INDISPONIVEL``
+     - 503
+     - MS-Abrangência sem resposta. Nada é gravado.
+   * - ``INSTITUCIONAL_INDISPONIVEL``
+     - 503
+     - MS Institucional sem resposta. Nada é gravado.
 
 Legado
 ------

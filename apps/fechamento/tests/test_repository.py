@@ -2,11 +2,13 @@
 
 from datetime import date, datetime
 from typing import Any
+from unittest.mock import patch
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import connection
+from django.db.models import QuerySet
 from django.test import SimpleTestCase, TestCase
 
 from apps.calendario.models import Modalidade, TipoCalendario
@@ -383,3 +385,70 @@ class ObterCalendarioTest(RepositorioReaberturaBase):
                 self.assertRaises(ObjectDoesNotExist),
             ):
                 self.repositorio.obter_calendario(codigo)
+
+
+class ReaberturaParaAlteracaoTest(RepositorioReaberturaBase):
+    """Confere a leitura do escopo gravado e a trava da alteração."""
+
+    def test_obtem_o_calendario_e_o_escopo_gravados(self) -> None:
+        """Devolve o que a alteração confere antes de gravar."""
+        reabertura = self._reabertura(dre_id=DRE_A, ue_id=UE_A)
+
+        self.assertEqual(
+            self.repositorio.obter_para_alteracao(reabertura.codigo_uuid),
+            {
+                "id": reabertura.id,
+                "tipo_calendario__codigo_uuid": self.calendario.codigo_uuid,
+                "dre_id": DRE_A,
+                "ue_id": UE_A,
+            },
+        )
+
+    def test_trava_so_quando_pedido(self) -> None:
+        """A conferência antes da gravação lê sem travar."""
+        reabertura = self._reabertura()
+        original = QuerySet.select_for_update
+        with patch.object(
+            QuerySet,
+            "select_for_update",
+            autospec=True,
+            side_effect=original,
+        ) as trava:
+            self.repositorio.obter_para_alteracao(
+                reabertura.codigo_uuid, bloquear=True
+            )
+            self.repositorio.obter_para_alteracao(reabertura.codigo_uuid)
+
+        trava.assert_called_once()
+
+
+class ListarAtivasTest(RepositorioReaberturaBase):
+    """Confere as reaberturas conferidas na exclusão em lote."""
+
+    def test_lista_o_escopo_na_ordem_do_cadastro(self) -> None:
+        """A ordem não depende de como o banco devolve as linhas."""
+        da_ue = self._reabertura(dre_id=DRE_A, ue_id=UE_A)
+        da_dre = self._reabertura(dre_id=DRE_B)
+        calendario = {"ano_letivo": 2026, "modalidade_id": self.eja.id}
+
+        ativas = self.repositorio.listar_ativas(
+            [da_dre.codigo_uuid, da_ue.codigo_uuid]
+        )
+
+        self.assertEqual(
+            ativas,
+            [
+                {
+                    "id": da_ue.id,
+                    **calendario,
+                    "dre_codigo": DRE_A,
+                    "ue_codigo": UE_A,
+                },
+                {
+                    "id": da_dre.id,
+                    **calendario,
+                    "dre_codigo": DRE_B,
+                    "ue_codigo": None,
+                },
+            ],
+        )

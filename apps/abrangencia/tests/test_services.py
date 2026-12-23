@@ -299,6 +299,40 @@ class TiposCalendarioAbrangenciaTest(SimpleTestCase):
             0, 10, {2026: (UUID_MODALIDADE,)}, 1, "Anual"
         )
 
+    def test_lista_modalidades_locais_do_ano(self) -> None:
+        """Junta atuais e históricas e devolve as modalidades locais."""
+        self.cliente.buscar_modalidades.side_effect = [
+            [{"descricao": "EJA", "id": 3}],
+            [
+                {"descricao": "EJA", "id": 3},
+                {"descricao": "CIEJA", "id": 4},
+            ],
+        ]
+        locais = [{"id": 2, "codigo_uuid": UUID_MODALIDADE}]
+        self.modalidades.listar_por_modalidades_pedagogicas.return_value = (
+            locais
+        )
+
+        resultado = self.servico.listar_modalidades_de_calendario(
+            LOGIN, PERFIL, 2025
+        )
+
+        self.assertEqual(resultado, locais)
+        self.assertEqual(
+            self.cliente.buscar_modalidades.call_args_list,
+            [
+                call(LOGIN, PERFIL, 2025, False, False),
+                call(LOGIN, PERFIL, 2025, True, False),
+            ],
+        )
+        self.modalidades.listar_por_modalidades_pedagogicas.assert_called_once_with(
+            [
+                ModalidadePedagogica.EDUCACAO_DE_JOVENS_E_ADULTOS,
+                ModalidadePedagogica.CIEJA,
+            ]
+        )
+        self.cliente.buscar_nivel_acesso_vigente.assert_not_called()
+
     def test_restringe_a_modalidade_solicitada(self) -> None:
         """Mantém a modalidade solicitada somente quando ela é permitida."""
         self.cliente.buscar_modalidades.return_value = [
