@@ -8,10 +8,10 @@ from uuid import UUID, uuid4
 from django.core.exceptions import ObjectDoesNotExist
 from django.test import SimpleTestCase, TestCase
 
+from apps.abrangencia.conferencia import ConferenciaAbrangencia
 from apps.core.auditoria import UsuarioAuditoria
 from apps.core.constants import Aplicacao, ModalidadeTipoCalendario, Periodo
 from apps.core.excecoes import ErroDominio
-from apps.fechamento.abrangencia import AbrangenciaReabertura
 from apps.fechamento.constants import Abrangencia
 from apps.fechamento.erros import PeriodoFechamentoError
 from apps.fechamento.services import (
@@ -49,7 +49,7 @@ class ServicoReaberturaBase(SimpleTestCase):
             "periodo": Periodo.ANUAL,
         }
         self.repositorio.listar_por_escopo.return_value = _pagina([])
-        self.abrangencia = MagicMock(spec=AbrangenciaReabertura)
+        self.abrangencia = MagicMock(spec=ConferenciaAbrangencia)
         self.servico = ServicoReabertura(
             self.repositorio, abrangencia=self.abrangencia
         )
@@ -276,7 +276,7 @@ class BimestresDaReaberturaTest(TestCase):
         }
         self.servico = ServicoReabertura(
             self.repositorio,
-            abrangencia=MagicMock(spec=AbrangenciaReabertura),
+            abrangencia=MagicMock(spec=ConferenciaAbrangencia),
         )
 
     def _usar_calendario(self, modalidade: int, periodo: Periodo) -> None:

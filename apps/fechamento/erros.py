@@ -3,7 +3,6 @@
 from enum import StrEnum
 from typing import Final
 
-from apps.abrangencia.constants import CODIGO_FORA_DA_ABRANGENCIA
 from apps.core.excecoes import ErroDominio
 
 
@@ -148,18 +147,3 @@ def erro_reabertura(
 MENSAGEM_REABERTURA_FORA_DA_ABRANGENCIA: Final = (
     "O seu perfil de usuário não permite esta operação nesta reabertura."
 )
-
-
-def erro_fora_da_abrangencia(mensagem: str) -> ErroDominio:
-    """Cria o erro de quem atua fora da própria abrangência.
-
-    Usa o mesmo código das demais recusas por abrangência, respondido
-    com 403.
-
-    Args:
-        mensagem: Texto que diz o que ficou fora da abrangência.
-
-    Returns:
-        Erro pronto para ser levantado.
-    """
-    return ErroDominio(CODIGO_FORA_DA_ABRANGENCIA, mensagem)

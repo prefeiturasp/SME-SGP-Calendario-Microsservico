@@ -1,4 +1,4 @@
-"""Testes da abrangência aplicada à reabertura de fechamento."""
+"""Testes da conferência de calendário, DRE e UE pela abrangência."""
 
 from typing import Any
 from unittest.mock import MagicMock, call
@@ -6,6 +6,7 @@ from uuid import UUID
 
 from django.test import SimpleTestCase
 
+from apps.abrangencia.conferencia import ConferenciaAbrangencia
 from apps.abrangencia.constants import (
     CODIGO_ABRANGENCIA_INDISPONIVEL,
     CODIGO_FORA_DA_ABRANGENCIA,
@@ -17,10 +18,9 @@ from apps.abrangencia.services import ServicoAbrangencia
 from apps.core.auditoria import UsuarioAuditoria
 from apps.core.excecoes import ErroDominio
 from apps.core.tests.usuarios import USUARIO_TESTE
-from apps.fechamento.abrangencia import AbrangenciaReabertura
-from apps.fechamento.erros import MENSAGEM_REABERTURA_FORA_DA_ABRANGENCIA
 
 LOGIN = "7777777"
+MENSAGEM = "O seu perfil não permite esta operação neste registro."
 PERFIL = UUID("40e1e074-37d6-e911-abd6-f81654fe895d")
 CALENDARIO = {"id": 7, "ano_letivo": 2025, "modalidade_id": 1}
 DRE_ATUAL = "108100"
@@ -47,7 +47,7 @@ def _ues(*codigos: str | None) -> list[dict[str, Any]]:
     ]
 
 
-class AbrangenciaReaberturaBase(SimpleTestCase):
+class ConferenciaAbrangenciaBase(SimpleTestCase):
     """Prepara o serviço de abrangência substituído."""
 
     def setUp(self) -> None:
@@ -81,24 +81,22 @@ class AbrangenciaReaberturaBase(SimpleTestCase):
             _ues(UE_HISTORICA) if considera_historico else _ues(UE_ATUAL, None)
         )
 
-    def abrangencia(self, nivel: TipoNivelAcesso) -> AbrangenciaReabertura:
+    def abrangencia(self, nivel: TipoNivelAcesso) -> ConferenciaAbrangencia:
         """Cria a abrangência de um perfil do nível informado."""
         self.servico.obter_vigente.return_value = AbrangenciaVigente(
             nivel, frozenset(), frozenset()
         )
-        return AbrangenciaReabertura(LOGIN, PERFIL, self.servico)
+        return ConferenciaAbrangencia(LOGIN, PERFIL, MENSAGEM, self.servico)
 
     def assert_fora(self, conferir: Any, *args: Any) -> None:
         """Confere a recusa por abrangência, respondida com 403."""
         with self.assertRaises(ErroDominio) as erro:
             conferir(*args)
         self.assertEqual(erro.exception.codigo, CODIGO_FORA_DA_ABRANGENCIA)
-        self.assertEqual(
-            erro.exception.mensagem, MENSAGEM_REABERTURA_FORA_DA_ABRANGENCIA
-        )
+        self.assertEqual(erro.exception.mensagem, MENSAGEM)
 
 
-class EscritaTest(AbrangenciaReaberturaBase):
+class EscritaTest(ConferenciaAbrangenciaBase):
     """Confere quem grava reabertura em cada escopo."""
 
     def test_sme_grava_em_qualquer_escopo_sem_consultar_listas(self) -> None:
@@ -212,7 +210,9 @@ class EscritaTest(AbrangenciaReaberturaBase):
             CODIGO_ABRANGENCIA_INDISPONIVEL, "fora do ar"
         )
         self.servico.obter_vigente.side_effect = indisponivel
-        abrangencia = AbrangenciaReabertura(LOGIN, PERFIL, self.servico)
+        abrangencia = ConferenciaAbrangencia(
+            LOGIN, PERFIL, MENSAGEM, self.servico
+        )
 
         with self.assertRaises(ErroDominio) as erro:
             abrangencia.conferir_escrita(CALENDARIO, DRE_ATUAL, UE_ATUAL)
@@ -220,7 +220,7 @@ class EscritaTest(AbrangenciaReaberturaBase):
         self.assertIs(erro.exception, indisponivel)
 
 
-class VisaoTest(AbrangenciaReaberturaBase):
+class VisaoTest(ConferenciaAbrangenciaBase):
     """Confere quem consulta reabertura em cada escopo."""
 
     def test_todos_veem_as_reaberturas_da_rede(self) -> None:
@@ -252,7 +252,7 @@ class VisaoTest(AbrangenciaReaberturaBase):
                 )
 
 
-class CalendarioTest(AbrangenciaReaberturaBase):
+class CalendarioTest(ConferenciaAbrangenciaBase):
     """Confere o calendário pelas modalidades do perfil de UE."""
 
     def assert_calendario_fora(self, conferir: Any, *args: Any) -> None:
@@ -336,7 +336,9 @@ class DoUsuarioTest(SimpleTestCase):
             TipoNivelAcesso.SME, frozenset(), frozenset()
         )
 
-        abrangencia = AbrangenciaReabertura.do_usuario(USUARIO_TESTE, servico)
+        abrangencia = ConferenciaAbrangencia.do_usuario(
+            USUARIO_TESTE, MENSAGEM, servico
+        )
         abrangencia.conferir_escrita(CALENDARIO, None, None)
 
         servico.obter_vigente.assert_called_once_with(
@@ -348,7 +350,8 @@ class DoUsuarioTest(SimpleTestCase):
         for usuario in (None, UsuarioAuditoria(nome="Sistema", rf="0")):
             with self.subTest(usuario=usuario):
                 with self.assertRaises(ErroDominio) as erro:
-                    AbrangenciaReabertura.do_usuario(usuario)
+                    ConferenciaAbrangencia.do_usuario(usuario, MENSAGEM)
                 self.assertEqual(
                     erro.exception.codigo, CODIGO_FORA_DA_ABRANGENCIA
                 )
+                self.assertEqual(erro.exception.mensagem, MENSAGEM)

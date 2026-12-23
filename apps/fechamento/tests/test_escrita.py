@@ -8,6 +8,7 @@ from uuid import uuid4
 from django.db import connection
 from django.test import TestCase, override_settings
 
+from apps.abrangencia.conferencia import ConferenciaAbrangencia
 from apps.abrangencia.constants import TipoNivelAcesso
 from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
 from apps.abrangencia.services import ServicoAbrangencia
@@ -22,7 +23,6 @@ from apps.core.constants import Aplicacao, StatusEvento
 from apps.core.excecoes import ErroDominio
 from apps.core.models import AcaoOutbox, Outbox
 from apps.eventos.models import Evento, EventoFechamento
-from apps.fechamento.abrangencia import AbrangenciaReabertura
 from apps.fechamento.constants import APLICACAO_SGP, StatusReabertura
 from apps.fechamento.models import (
     FechamentoReabertura,
@@ -55,7 +55,7 @@ class EscritaBase(RepositorioReaberturaBase):
         self.servico_institucional = MagicMock(spec=ServicoInstitucional)
         self.servico_institucional.obter_dre.side_effect = self._obter_dre
         self.servico_institucional.obter_ue.side_effect = self._obter_ue
-        self.abrangencia = MagicMock(spec=AbrangenciaReabertura)
+        self.abrangencia = MagicMock(spec=ConferenciaAbrangencia)
         self.servico = ServicoReabertura(
             self.repositorio,
             self.servico_institucional,
@@ -746,7 +746,9 @@ class AbrangenciaEscritaTest(EscritaBase):
         return ServicoReabertura(
             self.repositorio,
             self.servico_institucional,
-            abrangencia=AbrangenciaReabertura("login", uuid4(), self.ms),
+            abrangencia=ConferenciaAbrangencia(
+                "login", uuid4(), "Fora da abrangência.", self.ms
+            ),
         )
 
     def test_sem_resposta_do_ms_nada_e_gravado(self) -> None:

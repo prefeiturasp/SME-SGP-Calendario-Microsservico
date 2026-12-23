@@ -1,4 +1,4 @@
-"""Abrangência do perfil ativo aplicada à reabertura de fechamento."""
+"""Conferência de calendário, DRE e UE pela abrangência do perfil ativo."""
 
 from collections.abc import Mapping
 from functools import cached_property
@@ -6,18 +6,16 @@ from typing import Any, Self
 from uuid import UUID
 
 from apps.abrangencia.constants import (
+    CODIGO_FORA_DA_ABRANGENCIA,
     MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA,
     TipoNivelAcesso,
 )
 from apps.abrangencia.services import ServicoAbrangencia
 from apps.core.authentication import UsuarioSGP
-from apps.fechamento.erros import (
-    MENSAGEM_REABERTURA_FORA_DA_ABRANGENCIA,
-    erro_fora_da_abrangencia,
-)
+from apps.core.excecoes import ErroDominio
 
 
-class AbrangenciaReabertura:
+class ConferenciaAbrangencia:
     """Confere se o perfil ativo alcança o calendário, a DRE e a UE.
 
     Usa as listas que a tela oferece, com os vínculos atuais e os
@@ -33,43 +31,50 @@ class AbrangenciaReabertura:
         self,
         login: str,
         perfil: UUID,
+        mensagem: str,
         servico: ServicoAbrangencia | None = None,
     ) -> None:
-        """Guarda o usuário e o serviço consultado.
+        """Guarda o usuário, a mensagem da recusa e o serviço consultado.
 
         Args:
             login: Login do usuário no NOVO-SGP.
             perfil: Perfil ativo do usuário.
+            mensagem: Texto da recusa quando a DRE ou a UE está fora da
+                abrangência.
             servico: Serviço de abrangência, informado nos testes.
         """
         self._login = login
         self._perfil = perfil
+        self._mensagem = mensagem
         self._servico = servico or ServicoAbrangencia()
         self._ues_por_dre: dict[tuple[str, int], frozenset[str]] = {}
         self._modalidades_por_ano: dict[int, frozenset[object]] = {}
 
     @classmethod
     def do_usuario(
-        cls, usuario: object, servico: ServicoAbrangencia | None = None
+        cls,
+        usuario: object,
+        mensagem: str,
+        servico: ServicoAbrangencia | None = None,
     ) -> Self:
-        """Cria a abrangência do usuário autenticado na requisição.
+        """Cria a conferência do usuário autenticado na requisição.
 
         Args:
             usuario: Usuário autenticado.
+            mensagem: Texto da recusa quando a DRE ou a UE está fora da
+                abrangência.
             servico: Serviço de abrangência, informado nos testes.
 
         Returns:
-            Abrangência do login e do perfil ativo do usuário.
+            Conferência com o login e o perfil ativo do usuário.
 
         Raises:
             ErroDominio: ``PERMISSION_DENIED`` quando o usuário não é do
                 NOVO-SGP e não tem login e perfil.
         """
         if not isinstance(usuario, UsuarioSGP):
-            raise erro_fora_da_abrangencia(
-                MENSAGEM_REABERTURA_FORA_DA_ABRANGENCIA
-            )
-        return cls(usuario.login, usuario.perfil, servico)
+            raise ErroDominio(CODIGO_FORA_DA_ABRANGENCIA, mensagem)
+        return cls(usuario.login, usuario.perfil, mensagem, servico)
 
     def conferir_visao(
         self,
@@ -77,14 +82,14 @@ class AbrangenciaReabertura:
         dre_codigo: str | None,
         ue_codigo: str | None,
     ) -> None:
-        """Garante que o usuário consulta reaberturas do escopo.
+        """Garante que o usuário consulta registros do escopo.
 
-        As reaberturas da rede valem para todos, e as de uma DRE inteira,
+        Os registros da rede valem para todos, e os de uma DRE inteira,
         para quem tem a DRE na abrangência; com UE, vale a regra da
         gravação. O calendário segue sempre a regra da gravação.
 
         Args:
-            calendario: Calendário da reabertura, com ``ano_letivo`` e
+            calendario: Calendário do registro, com ``ano_letivo`` e
                 ``modalidade_id``.
             dre_codigo: Código da DRE, ou nulo para toda a rede.
             ue_codigo: Código da UE, ou nulo para todas as UEs.
@@ -101,9 +106,7 @@ class AbrangenciaReabertura:
         elif (
             self._nivel != TipoNivelAcesso.SME and dre_codigo not in self._dres
         ):
-            raise erro_fora_da_abrangencia(
-                MENSAGEM_REABERTURA_FORA_DA_ABRANGENCIA
-            )
+            raise ErroDominio(CODIGO_FORA_DA_ABRANGENCIA, self._mensagem)
 
     def conferir_escrita(
         self,
@@ -111,10 +114,10 @@ class AbrangenciaReabertura:
         dre_codigo: str | None,
         ue_codigo: str | None,
     ) -> None:
-        """Garante que o usuário grava ou exclui reaberturas do escopo.
+        """Garante que o usuário grava ou exclui registros do escopo.
 
         Args:
-            calendario: Calendário da reabertura, com ``ano_letivo`` e
+            calendario: Calendário do registro, com ``ano_letivo`` e
                 ``modalidade_id``.
             dre_codigo: Código da DRE, ou nulo para toda a rede.
             ue_codigo: Código da UE, ou nulo para todas as UEs.
@@ -131,8 +134,9 @@ class AbrangenciaReabertura:
             return
         modalidades = self._modalidades(calendario["ano_letivo"])
         if calendario["modalidade_id"] not in modalidades:
-            raise erro_fora_da_abrangencia(
-                MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA
+            raise ErroDominio(
+                CODIGO_FORA_DA_ABRANGENCIA,
+                MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA,
             )
 
     def _conferir_escopo(
@@ -142,9 +146,7 @@ class AbrangenciaReabertura:
         ue_codigo: str | None,
     ) -> None:
         if not self._alcanca(calendario["ano_letivo"], dre_codigo, ue_codigo):
-            raise erro_fora_da_abrangencia(
-                MENSAGEM_REABERTURA_FORA_DA_ABRANGENCIA
-            )
+            raise ErroDominio(CODIGO_FORA_DA_ABRANGENCIA, self._mensagem)
 
     def _alcanca(
         self, ano_letivo: int, dre_codigo: str | None, ue_codigo: str | None

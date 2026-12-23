@@ -9,6 +9,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 from django.utils import timezone
 
+from apps.abrangencia.conferencia import ConferenciaAbrangencia
 from apps.abrangencia.constants import TipoNivelAcesso
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
@@ -25,7 +26,6 @@ from apps.eventos.repository import (
     RepositorioEventoFechamento,
     RepositorioTipoEvento,
 )
-from apps.fechamento.abrangencia import AbrangenciaReabertura
 from apps.fechamento.erros import (
     MENSAGEM_APLICACAO_INVALIDA,
     MENSAGEM_BIMESTRES_AUSENTES,
@@ -80,7 +80,7 @@ class ServicoReabertura:
         repositorio: RepositorioReabertura | None = None,
         servico_institucional: ServicoInstitucional | None = None,
         *,
-        abrangencia: AbrangenciaReabertura,
+        abrangencia: ConferenciaAbrangencia,
     ) -> None:
         """Configura o repositório e a abrangência do usuário.
 

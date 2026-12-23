@@ -13,6 +13,7 @@ from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from apps.abrangencia.conferencia import ConferenciaAbrangencia
 from apps.core.api.schema import ERROS_DE_AUTENTICACAO_E_PERMISSAO
 from apps.core.api.views import ViewAutenticadaComPermissao
 from apps.core.excecoes import NegocioError
@@ -20,8 +21,8 @@ from apps.core.permissoes import exige_permissao
 from apps.core.permissoes_novosgp import Permissao
 from apps.core.serializers import ErroSerializer, RespostaErroSerializer
 from apps.core.usuario_requisicao import exigir_usuario
-from apps.fechamento.abrangencia import AbrangenciaReabertura
 from apps.fechamento.erros import (
+    MENSAGEM_REABERTURA_FORA_DA_ABRANGENCIA,
     PERIODO_FECHAMENTO_CALENDARIO_NAO_ENCONTRADO,
     PERIODO_FECHAMENTO_PERIODOS_NAO_ENCONTRADOS,
     PeriodoFechamentoError,
@@ -59,7 +60,9 @@ def _servico_reabertura(request: Request) -> ServicoReabertura:
         Serviço que confere a abrangência do usuário.
     """
     return ServicoReabertura(
-        abrangencia=AbrangenciaReabertura.do_usuario(request.user)
+        abrangencia=ConferenciaAbrangencia.do_usuario(
+            request.user, MENSAGEM_REABERTURA_FORA_DA_ABRANGENCIA
+        )
     )
 
 
