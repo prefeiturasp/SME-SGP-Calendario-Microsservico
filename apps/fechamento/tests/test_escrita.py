@@ -8,7 +8,10 @@ from uuid import uuid4
 from django.db import connection
 from django.test import TestCase, override_settings
 
+from apps.abrangencia.conferencia import ConferenciaAbrangencia
 from apps.abrangencia.constants import TipoNivelAcesso
+from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
+from apps.abrangencia.services import ServicoAbrangencia
 from apps.calendario.models import (
     PeriodoEscolar,
     PeriodoFechamento,
@@ -52,8 +55,11 @@ class EscritaBase(RepositorioReaberturaBase):
         self.servico_institucional = MagicMock(spec=ServicoInstitucional)
         self.servico_institucional.obter_dre.side_effect = self._obter_dre
         self.servico_institucional.obter_ue.side_effect = self._obter_ue
+        self.abrangencia = MagicMock(spec=ConferenciaAbrangencia)
         self.servico = ServicoReabertura(
-            self.repositorio, self.servico_institucional
+            self.repositorio,
+            self.servico_institucional,
+            abrangencia=self.abrangencia,
         )
 
     @staticmethod
@@ -594,6 +600,173 @@ class ExcluirTest(EscritaBase):
         self.assertIs(
             FechamentoReabertura.objects.get(id=reabertura.id).excluido, True
         )
+
+
+class AbrangenciaEscritaTest(EscritaBase):
+    """Confere que a escrita fora da abrangência não grava nada."""
+
+    def setUp(self) -> None:
+        """Usa um perfil de UE que alcança só a UE A da DRE A."""
+        super().setUp()
+        self.ms = MagicMock(spec=ServicoAbrangencia)
+        self.ms.obter_vigente.return_value = AbrangenciaVigente(
+            TipoNivelAcesso.UE, frozenset(), frozenset()
+        )
+        self.ms.listar_ues.side_effect = (
+            lambda login, perfil, dre, historico, *, ano_letivo: (
+                [{"codigo": UE_A, "id": 1, "nome": "UE A"}]
+                if dre == DRE_A and not historico
+                else []
+            )
+        )
+        self.ms.listar_modalidades_de_calendario.return_value = [
+            {"id": self.eja.id, "codigo_uuid": self.eja.codigo_uuid}
+        ]
+        self.servico = self._novo_servico()
+
+    def _assert_fora(self, chamada: Any, *args: Any) -> None:
+        """Confere a recusa e que nenhuma mensagem foi para a outbox."""
+        self.assertEqual(self._erro(chamada, *args), "PERMISSION_DENIED")
+        self.assertFalse(Outbox.objects.exists())
+
+    def test_cadastra_so_na_propria_ue(self) -> None:
+        """A UE fora da lista é recusada; a da lista é gravada."""
+        self._assert_fora(
+            self.servico.cadastrar,
+            self._dados(dre_codigo=DRE_A, ue_codigo=UE_B),
+            USUARIO,
+        )
+        self._assert_fora(
+            self.servico.cadastrar, self._dados(dre_codigo=DRE_A), USUARIO
+        )
+        self.assertFalse(FechamentoReabertura.objects.exists())
+
+        detalhe = self.servico.cadastrar(
+            self._dados(dre_codigo=DRE_A, ue_codigo=UE_A), USUARIO
+        )
+
+        self.assertEqual(detalhe["ue_codigo"], UE_A)
+
+    def test_altera_so_dentro_da_abrangencia(self) -> None:
+        """O escopo atual e o novo precisam estar na abrangência."""
+        de_outra_ue = self._reabertura(dre_id=DRE_A, ue_id=UE_B)
+        da_propria_ue = self._reabertura(
+            dre_id=DRE_A,
+            ue_id=UE_A,
+            inicio=_local(2026, 10, 1),
+            fim=_local(2026, 10, 9),
+        )
+
+        self._assert_fora(
+            self.servico.alterar,
+            de_outra_ue.codigo_uuid,
+            self._dados(dre_codigo=DRE_A, ue_codigo=UE_A),
+            OUTRO_USUARIO,
+        )
+        self._assert_fora(
+            self.servico.alterar,
+            da_propria_ue.codigo_uuid,
+            self._dados(dre_codigo=DRE_A, ue_codigo=UE_B),
+            OUTRO_USUARIO,
+        )
+
+        self.assertFalse(
+            FechamentoReabertura.objects.filter(
+                alterado_rf=OUTRO_USUARIO.rf
+            ).exists()
+        )
+
+    def test_exclusao_com_uma_fora_nao_exclui_o_lote(self) -> None:
+        """Uma reabertura de outra UE impede excluir as demais."""
+        da_propria_ue = self._reabertura(dre_id=DRE_A, ue_id=UE_A)
+        da_rede = self._reabertura(
+            inicio=_local(2026, 10, 1), fim=_local(2026, 10, 9)
+        )
+
+        self._assert_fora(
+            self.servico.excluir,
+            [da_propria_ue.codigo_uuid, da_rede.codigo_uuid],
+            USUARIO,
+        )
+
+        self.assertFalse(
+            FechamentoReabertura.objects.filter(excluido=True).exists()
+        )
+
+    def test_consulta_os_ms_antes_de_travar_o_calendario(self) -> None:
+        """A espera pelos outros serviços não segura a trava."""
+        fora_da_gravacao = len(connection.atomic_blocks)
+        profundidades: list[int] = []
+
+        def registrar(resposta: Any) -> Any:
+            def consultar(*args: Any, **kwargs: Any) -> Any:
+                profundidades.append(len(connection.atomic_blocks))
+                if callable(resposta):
+                    return resposta(*args, **kwargs)
+                return resposta
+
+            return consultar
+
+        for consulta in (
+            self.ms.obter_vigente,
+            self.ms.listar_ues,
+            self.ms.listar_modalidades_de_calendario,
+            self.servico_institucional.obter_dre,
+            self.servico_institucional.obter_ue,
+        ):
+            consulta.side_effect = registrar(
+                consulta.side_effect or consulta.return_value
+            )
+        reabertura = self._reabertura(
+            dre_id=DRE_A,
+            ue_id=UE_A,
+            inicio=_local(2026, 10, 1),
+            fim=_local(2026, 10, 9),
+        )
+
+        self._novo_servico().cadastrar(
+            self._dados(dre_codigo=DRE_A, ue_codigo=UE_A), USUARIO
+        )
+        self._novo_servico().alterar(
+            reabertura.codigo_uuid,
+            self._dados(
+                dre_codigo=DRE_A,
+                ue_codigo=UE_A,
+                data_inicio=date(2026, 10, 1),
+                data_fim=date(2026, 10, 9),
+            ),
+            OUTRO_USUARIO,
+        )
+
+        self.assertEqual(self.servico_institucional.obter_ue.call_count, 2)
+        self.assertEqual(set(profundidades), {fora_da_gravacao})
+
+    def _novo_servico(self) -> ServicoReabertura:
+        """Cria o serviço de uma nova requisição, sem as listas guardadas."""
+        return ServicoReabertura(
+            self.repositorio,
+            self.servico_institucional,
+            abrangencia=ConferenciaAbrangencia(
+                "login", uuid4(), "Fora da abrangência.", self.ms
+            ),
+        )
+
+    def test_sem_resposta_do_ms_nada_e_gravado(self) -> None:
+        """A falha da abrangência desfaz a gravação."""
+        self.ms.listar_ues.side_effect = ErroDominio(
+            "ABRANGENCIA_INDISPONIVEL", "Fora do ar."
+        )
+
+        self.assertEqual(
+            self._erro(
+                self.servico.cadastrar,
+                self._dados(dre_codigo=DRE_A, ue_codigo=UE_A),
+                USUARIO,
+            ),
+            "ABRANGENCIA_INDISPONIVEL",
+        )
+        self.assertFalse(FechamentoReabertura.objects.exists())
+        self.assertFalse(Outbox.objects.exists())
 
 
 class OutboxTest(EscritaBase):

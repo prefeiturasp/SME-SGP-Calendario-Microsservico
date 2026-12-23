@@ -187,25 +187,34 @@ class RepositorioReabertura:
             ).get(codigo_uuid=codigo_uuid),
         )
 
-    def obter_para_alteracao(self, codigo_uuid: UUID) -> dict[str, Any]:
-        """Obtém a reabertura ativa e a bloqueia até o fim da transação.
+    def obter_para_alteracao(
+        self, codigo_uuid: UUID, *, bloquear: bool = False
+    ) -> dict[str, Any]:
+        """Obtém a reabertura ativa com o escopo gravado.
 
         Args:
             codigo_uuid: Código UUID da reabertura.
+            bloquear: Bloqueia a reabertura até o fim da transação.
 
         Returns:
-            Id da reabertura e código UUID do seu calendário.
+            Id da reabertura, código UUID do seu calendário e códigos da
+            DRE e da UE gravadas.
 
         Raises:
             ObjectDoesNotExist: Quando a reabertura não existe, foi
                 excluída ou recusada.
         """
+        registros = self._ativas()
+        if bloquear:
+            registros = registros.select_for_update()
         return cast(
             dict[str, Any],
-            self._ativas()
-            .select_for_update()
-            .values("id", "tipo_calendario__codigo_uuid")
-            .get(codigo_uuid=codigo_uuid),
+            registros.values(
+                "id",
+                "tipo_calendario__codigo_uuid",
+                "dre_id",
+                "ue_id",
+            ).get(codigo_uuid=codigo_uuid),
         )
 
     def listar_periodos_do_escopo(
@@ -330,23 +339,41 @@ class RepositorioReabertura:
             usuario,
         )
 
-    def listar_ids_ativos(
+    def listar_ativas(
         self, codigos_uuid: Sequence[UUID]
-    ) -> dict[UUID, int]:
-        """Obtém o id das reaberturas ativas entre os códigos.
+    ) -> list[dict[str, Any]]:
+        """Obtém o escopo das reaberturas ativas entre os códigos.
 
         Args:
             codigos_uuid: Códigos UUID das reaberturas.
 
         Returns:
-            Id interno por código UUID; códigos de reaberturas
+            Id, ano letivo e modalidade do calendário e códigos da DRE e
+            da UE de cada reabertura, na ordem do cadastro; as
             inexistentes, excluídas ou recusadas ficam de fora.
         """
-        return dict(
+        linhas = (
             self._ativas()
             .filter(codigo_uuid__in=list(codigos_uuid))
-            .values_list("codigo_uuid", "id")
+            .order_by("id")
+            .values(
+                "id",
+                "tipo_calendario__ano_letivo",
+                "tipo_calendario__modalidade_id",
+                "dre_id",
+                "ue_id",
+            )
         )
+        return [
+            {
+                "id": linha["id"],
+                "ano_letivo": linha["tipo_calendario__ano_letivo"],
+                "modalidade_id": linha["tipo_calendario__modalidade_id"],
+                "dre_codigo": linha["dre_id"],
+                "ue_codigo": linha["ue_id"],
+            }
+            for linha in linhas
+        ]
 
     def excluir(self, ids: Sequence[int], usuario: UsuarioAuditoria) -> int:
         """Exclui logicamente as reaberturas e os seus bimestres.

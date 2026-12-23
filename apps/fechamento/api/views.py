@@ -13,6 +13,7 @@ from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from apps.abrangencia.conferencia import ConferenciaAbrangencia
 from apps.core.api.schema import ERROS_DE_AUTENTICACAO_E_PERMISSAO
 from apps.core.api.views import ViewAutenticadaComPermissao
 from apps.core.excecoes import NegocioError
@@ -21,6 +22,7 @@ from apps.core.permissoes_novosgp import Permissao
 from apps.core.serializers import ErroSerializer, RespostaErroSerializer
 from apps.core.usuario_requisicao import exigir_usuario
 from apps.fechamento.erros import (
+    MENSAGEM_REABERTURA_FORA_DA_ABRANGENCIA,
     PERIODO_FECHAMENTO_CALENDARIO_NAO_ENCONTRADO,
     PERIODO_FECHAMENTO_PERIODOS_NAO_ENCONTRADOS,
     PeriodoFechamentoError,
@@ -41,6 +43,27 @@ from apps.fechamento.services import (
 )
 
 TAGS = ["Reaberturas"]
+DESCRICAO_ABRANGENCIA = (
+    " O escopo precisa estar na abrangência do perfil ativo, com os "
+    "vínculos atuais e os históricos: fora dela, responde 403; sem "
+    "resposta do MS-Abrangência, 503."
+)
+
+
+def _servico_reabertura(request: Request) -> ServicoReabertura:
+    """Cria o serviço com a abrangência do usuário da requisição.
+
+    Args:
+        request: Requisição autenticada pelo token do NOVO-SGP.
+
+    Returns:
+        Serviço que confere a abrangência do usuário.
+    """
+    return ServicoReabertura(
+        abrangencia=ConferenciaAbrangencia.do_usuario(
+            request.user, MENSAGEM_REABERTURA_FORA_DA_ABRANGENCIA
+        )
+    )
 
 
 class ReaberturasView(ViewAutenticadaComPermissao):
@@ -56,6 +79,7 @@ class ReaberturasView(ViewAutenticadaComPermissao):
             "Lista as reaberturas de exatamente um escopo do calendário: "
             "sem DRE, as de toda a rede; com DRE, as da DRE; com DRE e "
             "UE, as da UE. Ordena por início, fim e cadastro."
+            + DESCRICAO_ABRANGENCIA
         ),
         operation_id="reaberturas_listar",
         parameters=[FiltroListagemSerializer],
@@ -64,6 +88,7 @@ class ReaberturasView(ViewAutenticadaComPermissao):
             200: ReaberturaPaginadaSerializer,
             400: RespostaErroSerializer,
             404: RespostaErroSerializer,
+            503: RespostaErroSerializer,
         },
     )
     @exige_permissao(Permissao.PERIODO_FECHAMENTO_REABERTURA_CONSULTA)
@@ -78,7 +103,7 @@ class ReaberturasView(ViewAutenticadaComPermissao):
         """
         filtro = FiltroListagemSerializer(data=request.query_params)
         filtro.is_valid(raise_exception=True)
-        pagina = ServicoReabertura().listar(filtro.validated_data)
+        pagina = _servico_reabertura(request).listar(filtro.validated_data)
         return Response(ReaberturaPaginadaSerializer(pagina).data)
 
     @extend_schema(
@@ -90,6 +115,7 @@ class ReaberturasView(ViewAutenticadaComPermissao):
             "com outra reabertura do mesmo calendário e escopo, e "
             "reabertura de UE em calendário de outro ano, que depende de "
             "aprovação. O token identifica quem fez o cadastro."
+            + DESCRICAO_ABRANGENCIA
         ),
         operation_id="reaberturas_cadastrar",
         request=ReaberturaEntradaSerializer,
@@ -98,6 +124,7 @@ class ReaberturasView(ViewAutenticadaComPermissao):
             201: ReaberturaDetalheSerializer,
             400: RespostaErroSerializer,
             404: RespostaErroSerializer,
+            503: RespostaErroSerializer,
         },
     )
     @exige_permissao(Permissao.PERIODO_FECHAMENTO_REABERTURA_INCLUSAO)
@@ -112,7 +139,7 @@ class ReaberturasView(ViewAutenticadaComPermissao):
         """
         entrada = ReaberturaEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
-        reabertura = ServicoReabertura().cadastrar(
+        reabertura = _servico_reabertura(request).cadastrar(
             entrada.validated_data, exigir_usuario(request)
         )
         return Response(
@@ -125,7 +152,8 @@ class ReaberturasView(ViewAutenticadaComPermissao):
         summary="Exclui reaberturas",
         description=(
             "Exclui logicamente as reaberturas informadas. O lote não é "
-            "excluído se algum código não for de uma reabertura ativa."
+            "excluído se algum código não for de uma reabertura ativa "
+            "ou estiver fora da abrangência." + DESCRICAO_ABRANGENCIA
         ),
         operation_id="reaberturas_excluir",
         request=ExclusaoReaberturasSerializer,
@@ -133,6 +161,7 @@ class ReaberturasView(ViewAutenticadaComPermissao):
             **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             204: OpenApiResponse(description="Reaberturas excluídas."),
             400: RespostaErroSerializer,
+            503: RespostaErroSerializer,
         },
     )
     @exige_permissao(Permissao.PERIODO_FECHAMENTO_REABERTURA_EXCLUSAO)
@@ -147,7 +176,7 @@ class ReaberturasView(ViewAutenticadaComPermissao):
         """
         entrada = ExclusaoReaberturasSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
-        ServicoReabertura().excluir(
+        _servico_reabertura(request).excluir(
             entrada.validated_data["codigos_uuid"], exigir_usuario(request)
         )
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -161,11 +190,13 @@ class ReaberturaDetalheView(ViewAutenticadaComPermissao):
     @extend_schema(
         tags=TAGS,
         summary="Consulta reabertura",
+        description=DESCRICAO_ABRANGENCIA.strip(),
         operation_id="reaberturas_obter",
         responses={
             **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: ReaberturaDetalheSerializer,
             404: RespostaErroSerializer,
+            503: RespostaErroSerializer,
         },
     )
     @exige_permissao(Permissao.PERIODO_FECHAMENTO_REABERTURA_CONSULTA)
@@ -179,7 +210,7 @@ class ReaberturaDetalheView(ViewAutenticadaComPermissao):
         Returns:
             Resposta 200 com os dados da reabertura.
         """
-        reabertura = ServicoReabertura().obter(codigo_uuid)
+        reabertura = _servico_reabertura(request).obter(codigo_uuid)
         return Response(ReaberturaDetalheSerializer(reabertura).data)
 
     @extend_schema(
@@ -188,7 +219,8 @@ class ReaberturaDetalheView(ViewAutenticadaComPermissao):
         description=(
             "Altera descrição, período, escopo e bimestres. O calendário "
             "não muda: informe o calendário atual da reabertura. Aplica as "
-            "mesmas regras do cadastro."
+            "mesmas regras do cadastro, no escopo atual e no novo."
+            + DESCRICAO_ABRANGENCIA
         ),
         operation_id="reaberturas_alterar",
         request=ReaberturaEntradaSerializer,
@@ -197,6 +229,7 @@ class ReaberturaDetalheView(ViewAutenticadaComPermissao):
             200: ReaberturaDetalheSerializer,
             400: RespostaErroSerializer,
             404: RespostaErroSerializer,
+            503: RespostaErroSerializer,
         },
     )
     @exige_permissao(Permissao.PERIODO_FECHAMENTO_REABERTURA_ALTERACAO)
@@ -212,7 +245,7 @@ class ReaberturaDetalheView(ViewAutenticadaComPermissao):
         """
         entrada = ReaberturaEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
-        reabertura = ServicoReabertura().alterar(
+        reabertura = _servico_reabertura(request).alterar(
             codigo_uuid, entrada.validated_data, exigir_usuario(request)
         )
         return Response(ReaberturaDetalheSerializer(reabertura).data)

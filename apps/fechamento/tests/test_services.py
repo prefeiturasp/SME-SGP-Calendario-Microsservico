@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from django.core.exceptions import ObjectDoesNotExist
 from django.test import SimpleTestCase, TestCase
 
+from apps.abrangencia.conferencia import ConferenciaAbrangencia
 from apps.core.auditoria import UsuarioAuditoria
 from apps.core.constants import Aplicacao, ModalidadeTipoCalendario, Periodo
 from apps.core.excecoes import ErroDominio
@@ -22,6 +23,7 @@ from apps.fechamento.tests.base_periodos import PeriodoFechamentoApiBase
 CALENDARIO = UUID("00000000-0000-0000-0000-000000000001")
 REABERTURA = UUID("00000000-0000-0000-0000-000000000002")
 USUARIO = UsuarioAuditoria(nome="Pessoa de Teste", rf="000123")
+FORA_DA_ABRANGENCIA = ErroDominio("PERMISSION_DENIED", "Fora da abrangência.")
 
 
 def _pagina(itens: list[dict[str, Any]]) -> dict[str, Any]:
@@ -47,7 +49,10 @@ class ServicoReaberturaBase(SimpleTestCase):
             "periodo": Periodo.ANUAL,
         }
         self.repositorio.listar_por_escopo.return_value = _pagina([])
-        self.servico = ServicoReabertura(self.repositorio)
+        self.abrangencia = MagicMock(spec=ConferenciaAbrangencia)
+        self.servico = ServicoReabertura(
+            self.repositorio, abrangencia=self.abrangencia
+        )
 
 
 class ListarTest(ServicoReaberturaBase):
@@ -138,6 +143,32 @@ class ListarTest(ServicoReaberturaBase):
         self.repositorio.obter_calendario.assert_not_called()
         self.repositorio.listar_por_escopo.assert_not_called()
 
+    def test_confere_o_escopo_na_abrangencia(self) -> None:
+        """Os filtros de DRE e UE passam pela abrangência do usuário."""
+        self.servico.listar(
+            {
+                "tipo_calendario_uuid": CALENDARIO,
+                "dre_codigo": "100000",
+                "ue_codigo": "",
+            }
+        )
+
+        self.abrangencia.conferir_visao.assert_called_once_with(
+            self.repositorio.obter_calendario.return_value, "100000", None
+        )
+
+    def test_fora_da_abrangencia_nao_consulta(self) -> None:
+        """A recusa chega ao chamador antes da consulta das reaberturas."""
+        self.abrangencia.conferir_visao.side_effect = FORA_DA_ABRANGENCIA
+
+        with self.assertRaises(ErroDominio) as erro:
+            self.servico.listar(
+                {"tipo_calendario_uuid": CALENDARIO, "dre_codigo": "100000"}
+            )
+
+        self.assertIs(erro.exception, FORA_DA_ABRANGENCIA)
+        self.repositorio.listar_por_escopo.assert_not_called()
+
     def test_calendario_inexistente(self) -> None:
         """Sem calendário, nada é listado."""
         self.repositorio.obter_calendario.side_effect = ObjectDoesNotExist
@@ -205,6 +236,20 @@ class ObterTest(ServicoReaberturaBase):
                 self.assertEqual(detalhe["quantidade_bimestres_calendario"], 4)
                 self.assertEqual(detalhe["codigo_uuid"], REABERTURA)
 
+    def test_fora_da_abrangencia(self) -> None:
+        """O escopo e o calendário da reabertura passam pela abrangência."""
+        detalhe = self._detalhe("100000", "900001")
+        self.repositorio.obter_por_uuid.return_value = detalhe
+        self.abrangencia.conferir_visao.side_effect = FORA_DA_ABRANGENCIA
+
+        with self.assertRaises(ErroDominio) as erro:
+            self.servico.obter(REABERTURA)
+
+        self.assertIs(erro.exception, FORA_DA_ABRANGENCIA)
+        self.abrangencia.conferir_visao.assert_called_once_with(
+            detalhe, "100000", "900001"
+        )
+
     def test_inexistente(self) -> None:
         """Reabertura ausente vira erro de domínio."""
         self.repositorio.obter_por_uuid.side_effect = ObjectDoesNotExist
@@ -226,8 +271,13 @@ class BimestresDaReaberturaTest(TestCase):
         self.repositorio.obter_para_alteracao.return_value = {
             "id": 3,
             "tipo_calendario__codigo_uuid": CALENDARIO,
+            "dre_id": None,
+            "ue_id": None,
         }
-        self.servico = ServicoReabertura(self.repositorio)
+        self.servico = ServicoReabertura(
+            self.repositorio,
+            abrangencia=MagicMock(spec=ConferenciaAbrangencia),
+        )
 
     def _usar_calendario(self, modalidade: int, periodo: Periodo) -> None:
         """Define o calendário devolvido pelo repositório."""

@@ -142,3 +142,8 @@ def erro_reabertura(
         Erro pronto para ser levantado.
     """
     return ErroDominio(codigo.value, mensagem_reabertura(codigo, **valores))
+
+
+MENSAGEM_REABERTURA_FORA_DA_ABRANGENCIA: Final = (
+    "O seu perfil de usuário não permite esta operação nesta reabertura."
+)

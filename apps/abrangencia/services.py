@@ -325,22 +325,47 @@ class ServicoAbrangencia:
         """
         if usuario.perfil is None:
             raise ValueError(MENSAGEM_PERFIL_USUARIO_OBRIGATORIO)
-        atuais = self.listar_modalidades(
-            usuario.rf, usuario.perfil, ano_letivo, False
+        locais = self.listar_modalidades_de_calendario(
+            usuario.rf, usuario.perfil, ano_letivo, modalidade
         )
-        historicas = self.listar_modalidades(
-            usuario.rf, usuario.perfil, ano_letivo, True
+        return tuple(
+            dict.fromkeys(cast(UUID, item["codigo_uuid"]) for item in locais)
         )
+
+    def listar_modalidades_de_calendario(
+        self,
+        login: str,
+        perfil: UUID,
+        ano_letivo: int,
+        modalidade: ModalidadePedagogica | None = None,
+    ) -> list[dict[str, object]]:
+        """Lista as modalidades de calendário que o perfil alcança no ano.
+
+        Junta as modalidades pedagógicas atuais e as históricas do
+        MS-Abrangência e as converte nas modalidades locais dos tipos de
+        calendário.
+
+        Args:
+            login: Login do usuário autenticado.
+            perfil: Identificador do perfil ativo.
+            ano_letivo: Ano usado para consultar as modalidades.
+            modalidade: Modalidade pedagógica usada no filtro, se informada.
+
+        Returns:
+            Modalidades locais permitidas no ano.
+
+        Raises:
+            ErroDominio: Quando a consulta ao MS-Abrangência falha.
+        """
+        atuais = self.listar_modalidades(login, perfil, ano_letivo, False)
+        historicas = self.listar_modalidades(login, perfil, ano_letivo, True)
         codigos = {
             ModalidadePedagogica(item["id"])
             for item in [*atuais, *historicas]
             if modalidade is None or item["id"] == modalidade
         }
-        locais = self._servico_modalidade.listar_por_modalidades_pedagogicas(
+        return self._servico_modalidade.listar_por_modalidades_pedagogicas(
             sorted(codigos)
-        )
-        return tuple(
-            dict.fromkeys(cast(UUID, item["codigo_uuid"]) for item in locais)
         )
 
     def listar_dres(
