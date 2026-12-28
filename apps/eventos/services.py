@@ -708,6 +708,9 @@ class ServicoEvento:
     def _exigir_abrangencia(self) -> AbrangenciaEventos:
         """Devolve as regras de abrangência do usuário.
 
+        Returns:
+            Regras de abrangência de eventos configuradas no serviço.
+
         Raises:
             ErroDominio: Quando o serviço foi criado sem elas.
         """

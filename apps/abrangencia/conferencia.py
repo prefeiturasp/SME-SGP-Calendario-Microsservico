@@ -143,6 +143,10 @@ class ConferenciaAbrangencia:
             dre_codigo: Código da DRE, ou nulo para toda a rede.
             ue_codigo: Código da UE, ou nulo para todas as UEs.
 
+        Returns:
+            True se a abrangência permitir gravar e excluir no calendário
+            e no escopo informados, False caso contrário.
+
         Raises:
             ErroDominio: ``ABRANGENCIA_INDISPONIVEL`` quando o MS falha.
         """

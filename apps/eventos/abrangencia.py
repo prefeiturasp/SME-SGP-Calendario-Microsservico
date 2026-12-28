@@ -51,6 +51,9 @@ class AbrangenciaEventos:
         Args:
             usuario: Usuário autenticado.
 
+        Returns:
+            Regras de abrangência de eventos do usuário autenticado.
+
         Raises:
             ErroDominio: ``PERMISSION_DENIED`` quando o usuário não é do
                 NOVO-SGP.
@@ -146,6 +149,10 @@ class AbrangenciaEventos:
             calendario: Calendário do evento.
             dre: DRE do evento, ou nula para toda a rede.
             ue: UE do evento, ou nula.
+
+        Returns:
+            True se a abrangência permitir alterar e excluir o evento;
+            False caso contrário.
 
         Raises:
             ErroDominio: ``ABRANGENCIA_INDISPONIVEL`` quando o MS falha.
