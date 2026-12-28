@@ -1,8 +1,9 @@
 """Testes dos services do app eventos."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from datetime import date, datetime
+from functools import partial
 from typing import Any, cast
 from unittest.mock import MagicMock, call, create_autospec, patch
 from uuid import UUID, uuid4
@@ -10,11 +11,20 @@ from uuid import UUID, uuid4
 from django.core.exceptions import ObjectDoesNotExist
 from django.test import SimpleTestCase, TestCase
 
-from apps.abrangencia.constants import TipoNivelAcesso
+from apps.abrangencia.conferencia import (
+    AbrangenciaEventos,
+    ConferenciaAbrangencia,
+)
+from apps.abrangencia.constants import (
+    MENSAGEM_FORA_DA_ABRANGENCIA,
+    MENSAGEM_NIVEL_DRE_EXIGE_UE,
+    TipoNivelAcesso,
+)
 from apps.abrangencia.dominio.abrangencia_vigente import (
     ABRANGENCIA_SME,
     AbrangenciaVigente,
 )
+from apps.abrangencia.services import ServicoAbrangencia
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
     PAGINA_PADRAO_PAGINACAO,
@@ -30,6 +40,7 @@ from apps.core.constants import (
     TipoData,
 )
 from apps.core.excecoes import ErroDominio
+from apps.core.tests.usuarios import PERFIL_TESTE
 from apps.eventos.constants import (
     MENSAGEM_EVENTO_ALTERADO,
     MENSAGEM_EVENTO_CADASTRADO,
@@ -73,6 +84,57 @@ from apps.motor_dias_letivos.dominio.resultados import Violacao
 MOTOR = "apps.eventos.services"
 CODIGO_EVENTO = UUID("00000000-0000-0000-0000-000000000005")
 USUARIO = UsuarioAuditoria(nome="Fulano de Tal", rf="0000001")
+
+
+def servico_abrangencia_falso(
+    nivel: TipoNivelAcesso = TipoNivelAcesso.SME,
+    dres: Iterable[str] = (),
+    ues: Iterable[tuple[str, str]] = (),
+    modalidades: Iterable[object] = (None,),
+) -> MagicMock:
+    """Cria um serviço de abrangência com os vínculos informados.
+
+    Args:
+        nivel: Nível de acesso do perfil.
+        dres: DREs do usuário, além das DREs das UEs.
+        ues: Pares (DRE, UE) do usuário.
+        modalidades: Modalidades de calendário do perfil; o padrão é a dos
+            calendários de teste, sem modalidade.
+
+    Returns:
+        Substituto do ``ServicoAbrangencia``.
+    """
+    pares = list(ues)
+    servico = MagicMock(spec=ServicoAbrangencia)
+    servico.obter_vigente.return_value = AbrangenciaVigente(
+        nivel, frozenset(dres), frozenset(pares)
+    )
+    servico.listar_dres.return_value = [
+        {"codigo": codigo} for codigo in {*dres, *(dre for dre, _ in pares)}
+    ]
+    servico.listar_ues.side_effect = lambda login, perfil, dre, *a, **kw: [
+        {"codigo": ue} for dre_da_ue, ue in pares if dre_da_ue == dre
+    ]
+    servico.listar_modalidades_de_calendario.return_value = [
+        {"id": modalidade} for modalidade in modalidades
+    ]
+    return servico
+
+
+def _abrangencia_de_eventos(
+    nivel: TipoNivelAcesso = TipoNivelAcesso.SME,
+    dres: Iterable[str] = (),
+    ues: Iterable[tuple[str, str]] = (),
+    perfil: UUID = PERFIL_TESTE,
+) -> AbrangenciaEventos:
+    """Cria as regras de eventos sobre um serviço de abrangência falso."""
+    conferencia = ConferenciaAbrangencia(
+        "usuario",
+        perfil,
+        MENSAGEM_FORA_DA_ABRANGENCIA,
+        servico_abrangencia_falso(nivel, dres, ues),
+    )
+    return AbrangenciaEventos(conferencia, perfil)
 
 
 def _tipo(**alteracoes: Any) -> dict[str, Any]:
@@ -134,10 +196,16 @@ class ServicoEventoTestCase(TestCase):
         self.repositorio_tipo.obter_por_id.return_value = _tipo()
         self.repositorio.inserir.return_value = {"id": 7}
         self.repositorio.originado_por_fechamento.return_value = False
+        self.repositorio.obter_calendario.return_value = {
+            "id": 1,
+            "ano_letivo": 2026,
+            "modalidade_id": None,
+        }
         self.servico = ServicoEvento(
             self.repositorio,
             self.repositorio_tipo,
             self.servico_institucional,
+            _abrangencia_de_eventos(),
         )
         self.calendario = _calendario()
         self.montar = self._substituir("montar_calendario")
@@ -149,6 +217,7 @@ class ServicoEventoTestCase(TestCase):
         self.registrar = self._substituir("registrar_mudanca_no_calendario")
         self.repositorio.feriado_eh_fixo.return_value = False
         self.repositorio.obter_por_id.return_value = {
+            "tipo_calendario_id": 1,
             "tipo_evento_id": 20,
             "feriado_id": None,
             "status": StatusEvento.APROVADO,
@@ -177,7 +246,7 @@ class ListarObterTest(ServicoEventoTestCase):
 
         self.assertEqual(resposta, {"itens": [], "pagina_atual": 2})
         self.repositorio.listar_filtrado.assert_called_once_with(
-            {"tipo_calendario_id": 1, "abrangencia": ABRANGENCIA_SME}, 1, 30
+            {"tipo_calendario_id": 1, "inclui_eventos_da_dre": True}, 1, 30
         )
         self.servico_institucional.consultar_dres.assert_not_called()
         self.servico_institucional.consultar_ues.assert_not_called()
@@ -251,12 +320,12 @@ class ListarObterTest(ServicoEventoTestCase):
             self.repositorio.listar_filtrado.call_args_list,
             [
                 call(
-                    {"tipo_calendario_id": 1, "abrangencia": ABRANGENCIA_SME},
+                    {"tipo_calendario_id": 1, "inclui_eventos_da_dre": True},
                     0,
                     QUANTIDADE_REGISTROS_PADRAO,
                 ),
                 call(
-                    {"tipo_calendario_id": 1, "abrangencia": ABRANGENCIA_SME},
+                    {"tipo_calendario_id": 1, "inclui_eventos_da_dre": True},
                     0,
                     QUANTIDADE_REGISTROS_MAXIMO,
                 ),
@@ -267,6 +336,7 @@ class ListarObterTest(ServicoEventoTestCase):
         """Soma ao que o repositório traz o letivo numérico e as permissões."""
         self.repositorio.obter_detalhe.return_value = {
             "id": 5,
+            "tipo_calendario_id": 1,
             "letivo": "2",
             "status": StatusEvento.APROVADO,
             "tipo_evento_id": 20,
@@ -288,6 +358,7 @@ class ListarObterTest(ServicoEventoTestCase):
             with self.subTest(letivo=letivo):
                 self.repositorio.obter_detalhe.return_value = {
                     "id": 5,
+                    "tipo_calendario_id": 1,
                     "letivo": letivo,
                 }
 
@@ -303,6 +374,7 @@ class ListarObterTest(ServicoEventoTestCase):
             with self.subTest(status=status, somente_leitura=somente_leitura):
                 self.repositorio.obter_detalhe.return_value = {
                     "id": 5,
+                    "tipo_calendario_id": 1,
                     "letivo": "1",
                     "status": status,
                     "tipo_evento_id": 20,
@@ -1007,6 +1079,7 @@ def _ocorrencia(
     """Monta um evento seguinte da série, de data única."""
     return {
         "id": identificador,
+        "tipo_calendario_id": 1,
         "status": status,
         "tipo_evento_id": 20,
         "feriado_id": feriado_id,
@@ -1341,132 +1414,263 @@ class AvisoAoMotorTest(ServicoEventoTestCase):
         self.registrar.assert_not_called()
 
 
-ABRANGENCIA_DRE_A = AbrangenciaVigente(
-    TipoNivelAcesso.DRE, frozenset({"100000"}), frozenset()
-)
+DRE_A = "100000"
+DRE_B = "100001"
+UE_A = "900000"
 
 
 class AbrangenciaTest(ServicoEventoTestCase):
     """Confere o recorte pela abrangência do usuário."""
 
-    def _evento_da_dre(self, dre: str) -> dict[str, Any]:
-        """Evento gravado de uma DRE."""
+    def _como(
+        self, nivel: TipoNivelAcesso, perfil: UUID = PERFIL_TESTE
+    ) -> ServicoEvento:
+        """Serviço de um perfil com a DRE_A e a UE_A."""
+        return ServicoEvento(
+            self.repositorio,
+            self.repositorio_tipo,
+            self.servico_institucional,
+            _abrangencia_de_eventos(
+                nivel, (DRE_A,), ((DRE_A, UE_A),), perfil=perfil
+            ),
+        )
+
+    def _evento(self, dre: str | None, ue: str | None = None) -> dict:
+        """Evento gravado no escopo informado."""
         return {
             "id": 7,
             "tipo_calendario_id": 1,
             "tipo_evento_id": 20,
             "dre_id": dre,
-            "ue_id": None,
+            "ue_id": ue,
             "letivo": "2",
             "status": StatusEvento.APROVADO,
         }
 
-    def test_cadastro_fora_da_abrangencia_e_recusado(self) -> None:
-        """O usuário de uma DRE não cadastra em outra."""
+    def _assert_recusado(self, operacao: Callable[[], object]) -> ErroDominio:
+        with self.assertRaises(ErroDominio) as ctx:
+            operacao()
+        self.assertEqual(ctx.exception.codigo, "PERMISSION_DENIED")
+        return ctx.exception
+
+    def test_cada_nivel_cadastra_so_no_proprio_escopo(self) -> None:
+        """SME grava em tudo; DRE e UE, só nas próprias UEs."""
+        casos = (
+            (TipoNivelAcesso.SME, None, None, True),
+            (TipoNivelAcesso.SME, DRE_A, None, True),
+            (TipoNivelAcesso.DRE, DRE_A, UE_A, True),
+            (TipoNivelAcesso.DRE, DRE_A, None, False),
+            (TipoNivelAcesso.DRE, None, None, False),
+            (TipoNivelAcesso.DRE, DRE_B, UE_A, False),
+            (TipoNivelAcesso.UE, DRE_A, UE_A, True),
+            (TipoNivelAcesso.UE, DRE_A, "900001", False),
+            (TipoNivelAcesso.UE, DRE_A, None, False),
+        )
+        for nivel, dre, ue, permitido in casos:
+            with self.subTest(nivel=nivel, dre=dre, ue=ue):
+                self.repositorio.inserir.reset_mock()
+                escopo = {"dre_id": dre, "ue_id": ue}
+                dados = _dados_evento(**{k: v for k, v in escopo.items() if v})
+                servico = self._como(nivel)
+                if permitido:
+                    servico.criar(dados, USUARIO)
+                    self.repositorio.inserir.assert_called_once()
+                else:
+                    self._assert_recusado(
+                        partial(servico.criar, dados, USUARIO)
+                    )
+                    self.repositorio.inserir.assert_not_called()
+
+    def test_nivel_dre_sem_ue_recebe_a_orientacao(self) -> None:
+        """A recusa do evento da DRE pede a UE."""
+        erro = self._assert_recusado(
+            lambda: self._como(TipoNivelAcesso.DRE).criar(
+                _dados_evento(dre_id=DRE_A), USUARIO
+            )
+        )
+
+        self.assertEqual(erro.mensagem, MENSAGEM_NIVEL_DRE_EXIGE_UE)
+
+    def test_ue_de_outra_dre_nao_e_gravada(self) -> None:
+        """A UE precisa pertencer à DRE, mesmo para a SME."""
+        self.servico_institucional.validar_ue_da_dre.return_value = False
+
         with self.assertRaises(ErroDominio) as ctx:
             self.servico.criar(
-                _dados_evento(dre_id="100001"),
-                USUARIO,
-                abrangencia=ABRANGENCIA_DRE_A,
+                _dados_evento(dre_id=DRE_B, ue_id=UE_A), USUARIO
             )
 
-        self.assertEqual(ctx.exception.codigo, "PERMISSION_DENIED")
+        self.assertEqual(ctx.exception.codigo, CodigoErroEvento.UE_FORA_DA_DRE)
+        self.servico_institucional.validar_ue_da_dre.assert_called_once_with(
+            UE_A, DRE_B
+        )
         self.repositorio.inserir.assert_not_called()
 
-    def test_cadastro_na_propria_dre_e_aceito(self) -> None:
-        """O usuário de DRE cadastra na própria DRE."""
-        self.servico.criar(
-            _dados_evento(dre_id="100000"),
-            USUARIO,
-            abrangencia=ABRANGENCIA_DRE_A,
-        )
-
-        self.repositorio.inserir.assert_called_once()
-
-    def test_alteracao_de_evento_de_outra_dre_e_recusada(self) -> None:
+    def test_alteracao_de_evento_fora_do_escopo_e_recusada(self) -> None:
         """O evento gravado fora da abrangência não é alterado."""
-        self.repositorio.obter_por_uuid.return_value = self._evento_da_dre(
-            "100001"
+        self.repositorio.obter_por_uuid.return_value = self._evento(DRE_B)
+
+        self._assert_recusado(
+            lambda: self._como(TipoNivelAcesso.DRE).alterar(
+                CODIGO_EVENTO,
+                _dados_evento(dre_id=DRE_A, ue_id=UE_A),
+                USUARIO,
+            )
         )
 
-        with self.assertRaises(ErroDominio) as ctx:
-            self.servico.alterar(
-                CODIGO_EVENTO,
-                _dados_evento(dre_id="100000"),
-                USUARIO,
-                abrangencia=ABRANGENCIA_DRE_A,
-            )
-
-        self.assertEqual(ctx.exception.codigo, "PERMISSION_DENIED")
         self.repositorio.atualizar.assert_not_called()
 
     def test_alteracao_nao_leva_o_evento_para_fora(self) -> None:
         """O evento não pode ser movido para outra DRE."""
-        self.repositorio.obter_por_uuid.return_value = self._evento_da_dre(
-            "100000"
+        self.repositorio.obter_por_uuid.return_value = self._evento(
+            DRE_A, UE_A
         )
 
-        with self.assertRaises(ErroDominio):
-            self.servico.alterar(
+        self._assert_recusado(
+            lambda: self._como(TipoNivelAcesso.DRE).alterar(
                 CODIGO_EVENTO,
-                _dados_evento(dre_id="100001"),
+                _dados_evento(dre_id=DRE_B, ue_id=UE_A),
                 USUARIO,
-                abrangencia=ABRANGENCIA_DRE_A,
             )
+        )
 
         self.repositorio.atualizar.assert_not_called()
 
     def test_exclusao_com_evento_fora_nao_exclui_nenhum(self) -> None:
         """Um evento fora da abrangência impede a exclusão do lote."""
         self.repositorio.listar_por_uuids.return_value = [
-            self._evento_da_dre("100000"),
-            {**self._evento_da_dre("100001"), "id": 8},
+            self._evento(DRE_A, UE_A),
+            {**self._evento(DRE_A), "id": 8},
         ]
 
-        with self.assertRaises(ErroDominio) as ctx:
-            self.servico.excluir(
-                [CODIGO_EVENTO], USUARIO, abrangencia=ABRANGENCIA_DRE_A
+        self._assert_recusado(
+            lambda: self._como(TipoNivelAcesso.DRE).excluir(
+                [CODIGO_EVENTO], USUARIO
             )
+        )
 
-        self.assertEqual(ctx.exception.codigo, "PERMISSION_DENIED")
         self.repositorio.excluir.assert_not_called()
 
     def test_detalhe_informa_se_pode_alterar_pela_abrangencia(self) -> None:
-        """Evento da rede é visto, mas só o nível SME o altera."""
-        self.repositorio.obter_detalhe.return_value = {
-            **self._evento_da_dre("100000"),
-            "dre_id": None,
-        }
-
-        detalhe = self.servico.obter(CODIGO_EVENTO, ABRANGENCIA_DRE_A)
-        da_sme = self.servico.obter(CODIGO_EVENTO)
-
-        self.assertIs(
-            detalhe["pode_alterar_excluir_por_perfil_abrangencia"], False
+        """Eventos da rede e da DRE são vistos, mas a DRE não os altera."""
+        casos = (
+            (None, None, False),
+            (DRE_A, None, False),
+            (DRE_A, UE_A, True),
         )
-        self.assertIs(
-            da_sme["pode_alterar_excluir_por_perfil_abrangencia"], True
+        for dre, ue, pode in casos:
+            with self.subTest(dre=dre, ue=ue):
+                self.repositorio.obter_detalhe.return_value = self._evento(
+                    dre, ue
+                )
+
+                detalhe = self._como(TipoNivelAcesso.DRE).obter(CODIGO_EVENTO)
+
+                self.assertIs(
+                    detalhe["pode_alterar_excluir_por_perfil_abrangencia"],
+                    pode,
+                )
+
+    def test_detalhe_do_evento_da_dre_so_para_a_gestao_da_ue(self) -> None:
+        """Na UE, só perfis de gestão veem o evento da DRE."""
+        self.repositorio.obter_detalhe.return_value = self._evento(DRE_A)
+
+        self._como(TipoNivelAcesso.UE, PERFIL_DIRETOR).obter(CODIGO_EVENTO)
+        self._assert_recusado(
+            lambda: self._como(TipoNivelAcesso.UE).obter(CODIGO_EVENTO)
         )
 
     def test_detalhe_de_outra_dre_e_recusado(self) -> None:
         """O usuário não consulta evento de DRE fora da abrangência."""
-        self.repositorio.obter_detalhe.return_value = self._evento_da_dre(
-            "100001"
+        self.repositorio.obter_detalhe.return_value = self._evento(DRE_B)
+
+        self._assert_recusado(
+            lambda: self._como(TipoNivelAcesso.DRE).obter(CODIGO_EVENTO)
         )
 
-        with self.assertRaises(ErroDominio) as ctx:
-            self.servico.obter(CODIGO_EVENTO, ABRANGENCIA_DRE_A)
+    def test_lista_informa_o_recorte_e_a_permissao_por_item(self) -> None:
+        """Perfil de UE fora da gestão não traz eventos da DRE."""
+        self.repositorio.listar_filtrado.return_value = {
+            "itens": [
+                {"dre_id": None, "ue_id": None},
+                {"dre_id": DRE_A, "ue_id": UE_A},
+            ]
+        }
 
-        self.assertEqual(ctx.exception.codigo, "PERMISSION_DENIED")
-
-    def test_lista_repassa_a_abrangencia(self) -> None:
-        """A lista leva a abrangência ao repositório."""
-        self.repositorio.listar_filtrado.return_value = {"itens": []}
-
-        self.servico.listar({"tipo_calendario_id": 1}, ABRANGENCIA_DRE_A)
+        resposta = self._como(TipoNivelAcesso.UE).listar(
+            {"tipo_calendario_id": 1, "dre_id": DRE_A, "ue_id": UE_A}
+        )
 
         filtro = self.repositorio.listar_filtrado.call_args.args[0]
-        self.assertIs(filtro["abrangencia"], ABRANGENCIA_DRE_A)
+        self.assertIs(filtro["inclui_eventos_da_dre"], False)
+        self.assertEqual(
+            [
+                item["pode_alterar_excluir_por_perfil_abrangencia"]
+                for item in resposta["itens"]
+            ],
+            [False, True],
+        )
+
+    def test_copia_para_calendario_fora_da_abrangencia_vira_erro(
+        self,
+    ) -> None:
+        """A UE não copia para calendário de outra modalidade."""
+        self.repositorio.obter_calendario.side_effect = lambda pk: {
+            "id": pk,
+            "ano_letivo": 2026,
+            "modalidade_id": None if pk == 1 else 5,
+        }
+        self.repositorio.id_do_calendario.return_value = 12
+
+        resultado = self._como(TipoNivelAcesso.UE).criar(
+            _dados_evento(
+                dre_id=DRE_A,
+                ue_id=UE_A,
+                tipos_calendario_para_copiar=[
+                    {
+                        "tipo_calendario_uuid": uuid4(),
+                        "nome_calendario": "Outro",
+                    }
+                ],
+            ),
+            USUARIO,
+        )
+
+        self.assertIs(resultado[-1]["sucesso"], False)
+        self.repositorio.inserir.assert_called_once()
+
+    def test_lista_fora_da_abrangencia_e_recusada(self) -> None:
+        """O filtro por DRE alheia não chega ao repositório."""
+        self._assert_recusado(
+            lambda: self._como(TipoNivelAcesso.DRE).listar(
+                {"tipo_calendario_id": 1, "dre_id": DRE_B}
+            )
+        )
+
+        self.repositorio.listar_filtrado.assert_not_called()
+
+    def test_calendario_inexistente_e_recusado(self) -> None:
+        """Sem o calendário, não há como conferir a abrangência."""
+        self.repositorio.obter_calendario.side_effect = ObjectDoesNotExist
+
+        with self.assertRaises(ErroDominio) as ctx:
+            self.servico.listar({"tipo_calendario_id": 99})
+
+        self.assertEqual(
+            ctx.exception.codigo, CodigoErroEvento.CALENDARIO_NAO_ENCONTRADO
+        )
+
+    def test_sem_abrangencia_o_servico_recusa(self) -> None:
+        """Criado sem abrangência, o serviço não libera nada."""
+        servico = ServicoEvento(self.repositorio, self.repositorio_tipo)
+
+        self._assert_recusado(
+            lambda: servico.listar({"tipo_calendario_id": 1})
+        )
+        self._assert_recusado(lambda: servico.excluir([CODIGO_EVENTO]))
+
+        self.repositorio.listar_filtrado.assert_not_called()
+        self.repositorio.listar_por_uuids.assert_not_called()
 
 
 class EventoGeradoPeloSistemaTest(ServicoEventoTestCase):
@@ -1528,7 +1732,12 @@ class EventoGeradoPeloSistemaTest(ServicoEventoTestCase):
     def test_exclusao_mista_nao_exclui_nenhum_evento(self) -> None:
         """Todo o lote é recusado antes da primeira escrita."""
         self.repositorio.listar_por_uuids.return_value = [
-            {"id": 1, "tipo_evento_id": 20, "feriado_id": None},
+            {
+                "id": 1,
+                "tipo_calendario_id": 1,
+                "tipo_evento_id": 20,
+                "feriado_id": None,
+            },
             self.repositorio.obter_por_uuid.return_value,
         ]
         with self.assertRaises(ErroDominio) as ctx:
@@ -1738,7 +1947,11 @@ class ComMotorRealTest(TestCase):
         self.repositorio = MagicMock()
         self.repositorio_tipo = MagicMock()
         self.repositorio_tipo.obter_por_id.return_value = _tipo()
-        self.servico = ServicoEvento(self.repositorio, self.repositorio_tipo)
+        self.servico = ServicoEvento(
+            self.repositorio,
+            self.repositorio_tipo,
+            abrangencia=_abrangencia_de_eventos(),
+        )
 
     def _executar(self, dados: dict[str, Any]) -> list[dict[str, object]]:
         """Cadastra o evento com o calendário simples."""
@@ -2244,6 +2457,9 @@ def _linha(tipo: str, inicio: str, fim: str | None = None) -> dict[str, Any]:
     }
 
 
+ABRANGENCIA_DRE_A = AbrangenciaVigente(
+    TipoNivelAcesso.DRE, frozenset({DRE_A}), frozenset()
+)
 ABRANGENCIA_UE = AbrangenciaVigente(
     TipoNivelAcesso.UE, frozenset(), frozenset()
 )

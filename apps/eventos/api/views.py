@@ -15,6 +15,8 @@ from rest_framework.parsers import JSONParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from apps.abrangencia.conferencia import AbrangenciaEventos
+from apps.abrangencia.services import abrangencia_do_usuario
 from apps.core.api.schema import ERROS_DE_AUTENTICACAO_E_PERMISSAO
 from apps.core.api.views import ViewAutenticadaComPermissao
 from apps.core.excecoes import NegocioError
@@ -22,7 +24,6 @@ from apps.core.permissoes import exige_permissao
 from apps.core.permissoes_novosgp import Permissao
 from apps.core.serializers import ErroSerializer, RespostaErroSerializer
 from apps.core.usuario_requisicao import exigir_usuario
-from apps.eventos.abrangencia import abrangencia_do_usuario
 from apps.eventos.api.exemplos import (
     EXEMPLOS_ALTERACAO,
     EXEMPLOS_CADASTRO,
@@ -52,7 +53,6 @@ from apps.eventos.erros import (
     CODIGO_TIPO_EVENTO_PARAMETROS_INVALIDOS,
 )
 from apps.eventos.exceptions import TipoEventoError
-from apps.eventos.permissoes_feriado import abrangencia_para_inclusao_feriado
 from apps.eventos.serializers import (
     EventoDetalheSerializer,
     EventoDoDiaSerializer,
@@ -77,6 +77,20 @@ TAGS = ["Eventos"]
 ERROS_DE_ESCRITA = {400: RespostaErroSerializer}
 
 
+def _servico_com_abrangencia(request: Request) -> ServicoEvento:
+    """Cria o serviço de eventos limitado à abrangência do usuário.
+
+    Args:
+        request: Requisição autenticada.
+
+    Returns:
+        Serviço que confere DRE e UE no perfil ativo.
+    """
+    return ServicoEvento(
+        abrangencia=AbrangenciaEventos.do_usuario(request.user)
+    )
+
+
 class EventoListaView(ViewAutenticadaComPermissao):
     """Lista, cadastra e exclui eventos."""
 
@@ -87,7 +101,11 @@ class EventoListaView(ViewAutenticadaComPermissao):
         tags=TAGS,
         summary="Lista eventos",
         description=(
-            "Lista os eventos de um calendário, com filtros e paginação."
+            "Lista os eventos de um calendário, com filtros e paginação. "
+            "Sem DRE, traz só os eventos de toda a rede; com DRE, os da "
+            "rede e da DRE; com UE, também os da UE. Perfis de UE que não "
+            "são de gestão não veem eventos da DRE. DRE, UE ou calendário "
+            "fora da abrangência respondem 403."
         ),
         operation_id="eventos_listar",
         parameters=[FiltroEventoSerializer],
@@ -95,6 +113,7 @@ class EventoListaView(ViewAutenticadaComPermissao):
             **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: EventoPaginadoSerializer,
             400: RespostaErroSerializer,
+            503: RespostaErroSerializer,
         },
     )
     @exige_permissao(Permissao.EVENTO_CONSULTA)
@@ -109,8 +128,8 @@ class EventoListaView(ViewAutenticadaComPermissao):
         """
         filtro = FiltroEventoSerializer(data=request.query_params)
         filtro.is_valid(raise_exception=True)
-        pagina = ServicoEvento().listar(
-            filtro.validated_data, abrangencia_do_usuario(request.user)
+        pagina = _servico_com_abrangencia(request).listar(
+            filtro.validated_data
         )
         return Response(EventoPaginadoSerializer(pagina).data)
 
@@ -123,7 +142,9 @@ class EventoListaView(ViewAutenticadaComPermissao):
             "confirmada. Com repetição, cria um evento para cada data e "
             "informa as datas recusadas; com calendários para copiar, "
             "informa o resultado de cada destino. O token Bearer identifica "
-            "quem fez o cadastro. Feriado manual exige perfil de nível SME "
+            "quem fez o cadastro. Só grava dentro da abrangência: nível DRE "
+            "precisa informar a UE, e a UE precisa ser da DRE "
+            "(UE_FORA_DA_DRE, 400). Feriado manual exige perfil de nível SME "
             "e móvel ativo do ano, com data no ano letivo, "
             "não letivo e sem DRE/UE. Duplicação é recusada com "
             "FERIADO_JA_CADASTRADO; dados inválidos retornam "
@@ -151,16 +172,9 @@ class EventoListaView(ViewAutenticadaComPermissao):
         """
         entrada = EventoEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
-        servico = ServicoEvento()
-        abrangencia = (
-            abrangencia_para_inclusao_feriado(request.user)
-            if servico.eh_feriado(entrada.validated_data)
-            else abrangencia_do_usuario(request.user)
-        )
-        resultado = servico.criar(
+        resultado = _servico_com_abrangencia(request).criar(
             entrada.validated_data,
             usuario=exigir_usuario(request),
-            abrangencia=abrangencia,
         )
         return Response(ResultadoSerializer(resultado, many=True).data)
 
@@ -184,6 +198,7 @@ class EventoListaView(ViewAutenticadaComPermissao):
             200: ResultadoSerializer(many=True),
             400: RespostaErroSerializer,
             404: RespostaErroSerializer,
+            503: RespostaErroSerializer,
         },
     )
     @exige_permissao(Permissao.EVENTO_EXCLUSAO)
@@ -201,10 +216,9 @@ class EventoListaView(ViewAutenticadaComPermissao):
             corpo = {"codigos_uuid": corpo}
         entrada = ExclusaoEventosSerializer(data=corpo)
         entrada.is_valid(raise_exception=True)
-        ServicoEvento().excluir(
+        _servico_com_abrangencia(request).excluir(
             entrada.validated_data["codigos_uuid"],
             usuario=exigir_usuario(request),
-            abrangencia=abrangencia_do_usuario(request.user),
         )
         resultado = [{"mensagem": MENSAGEM_EVENTOS_EXCLUIDOS, "sucesso": True}]
         return Response(ResultadoSerializer(resultado, many=True).data)
@@ -227,6 +241,7 @@ class EventoDetalheView(ViewAutenticadaComPermissao):
             **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: EventoDetalheSerializer,
             404: RespostaErroSerializer,
+            503: RespostaErroSerializer,
         },
     )
     @exige_permissao(Permissao.EVENTO_CONSULTA)
@@ -240,9 +255,7 @@ class EventoDetalheView(ViewAutenticadaComPermissao):
         Returns:
             Resposta 200 com os dados do evento.
         """
-        evento = ServicoEvento().obter(
-            codigo_uuid, abrangencia_do_usuario(request.user)
-        )
+        evento = _servico_com_abrangencia(request).obter(codigo_uuid)
         return Response(EventoDetalheSerializer(evento).data)
 
     @extend_schema(
@@ -264,6 +277,7 @@ class EventoDetalheView(ViewAutenticadaComPermissao):
             **ERROS_DE_AUTENTICACAO_E_PERMISSAO,
             200: ResultadoSerializer(many=True),
             404: RespostaErroSerializer,
+            503: RespostaErroSerializer,
             **ERROS_DE_ESCRITA,
         },
     )
@@ -280,11 +294,10 @@ class EventoDetalheView(ViewAutenticadaComPermissao):
         """
         entrada = EventoEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
-        resultado = ServicoEvento().alterar(
+        resultado = _servico_com_abrangencia(request).alterar(
             codigo_uuid,
             entrada.validated_data,
             usuario=exigir_usuario(request),
-            abrangencia=abrangencia_do_usuario(request.user),
         )
         return Response(ResultadoSerializer(resultado, many=True).data)
 

@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from apps.core.constants import Mes
 from apps.core.serializers import (
+    MENSAGEM_UE_SEM_DRE,
     FiltroDreUeSerializer,
     FiltroPaginacaoSerializer,
     RespostaPaginadaSerializer,
@@ -66,12 +67,12 @@ class FiltroEventoSerializer(FiltroPaginacaoSerializer):
     dre_id = serializers.CharField(
         required=False,
         allow_blank=True,
-        help_text="Código da DRE; vazio não recorta por DRE.",
+        help_text="Código da DRE; vazio traz só os eventos de toda a rede.",
     )
     ue_id = serializers.CharField(
         required=False,
         allow_blank=True,
-        help_text="Código da UE; usado junto com a DRE.",
+        help_text="Código da UE; exige a DRE.",
     )
     tipo_evento_id = serializers.IntegerField(
         required=False, help_text=AJUDA_TIPO_EVENTO
@@ -102,10 +103,12 @@ class FiltroEventoSerializer(FiltroPaginacaoSerializer):
             Os mesmos valores.
 
         Raises:
-            ValidationError: Quando falta o calendário ou a data final é
-                anterior à inicial.
+            ValidationError: Quando falta o calendário, a UE vem sem a DRE
+                ou a data final é anterior à inicial.
         """
         _exigir_calendario(attrs)
+        if attrs.get("ue_id") and not attrs.get("dre_id"):
+            raise serializers.ValidationError({"dre_id": MENSAGEM_UE_SEM_DRE})
         inicio = attrs.get("data_inicio")
         fim = attrs.get("data_fim")
         if inicio and fim and fim < inicio:
@@ -134,6 +137,9 @@ class EventoListaSerializer(serializers.Serializer):
     nome = serializers.CharField(help_text=AJUDA_NOME_EVENTO)
     pode_excluir = serializers.BooleanField(
         help_text="Falso para feriados, inclusive móveis e manuais."
+    )
+    pode_alterar_excluir_por_perfil_abrangencia = serializers.BooleanField(
+        help_text="Se a abrangência do perfil permite alterar e excluir."
     )
     tipo_evento = EventoTipoResumoSerializer(help_text=AJUDA_TIPO_EVENTO)
     dre_id = serializers.CharField(

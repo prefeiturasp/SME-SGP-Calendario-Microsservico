@@ -27,6 +27,7 @@ class CodigoErroEvento(StrEnum):
     FERIADO_NAO_PODE_SER_EXCLUIDO = "FERIADO_NAO_PODE_SER_EXCLUIDO"
     FERIADO_MANUAL_INVALIDO = "FERIADO_MANUAL_INVALIDO"
     FERIADO_JA_CADASTRADO = "FERIADO_JA_CADASTRADO"
+    UE_FORA_DA_DRE = "UE_FORA_DA_DRE"
     DATA_INVALIDA = "DATA_INVALIDA"
 
 
@@ -88,6 +89,7 @@ MENSAGENS_ERRO_EVENTO = {
     CodigoErroEvento.FERIADO_JA_CADASTRADO: (
         "Este feriado já está cadastrado no calendário."
     ),
+    CodigoErroEvento.UE_FORA_DA_DRE: "A UE informada não pertence à DRE.",
     CodigoErroEvento.DATA_INVALIDA: "Data inválida para o calendário.",
 }
 

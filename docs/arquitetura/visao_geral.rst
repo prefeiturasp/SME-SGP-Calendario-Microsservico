@@ -118,6 +118,8 @@ Cada requisição passa pelas camadas na mesma ordem:
    HTTP -> api/views.py -> services.py -> repository.py -> models.py
 
 - ``apps/core``: autenticação, autorização por ação e endpoint de health.
+- ``apps/abrangencia``: consulta ao MS-Abrangência, resolução do usuário e
+  conferências de acesso, inclusive as regras específicas dos eventos.
 - ``apps/calendario``: domínio do Calendário Escolar.
 - ``apps/eventos``: eventos do Calendário Escolar.
 - ``apps/motor_dias_letivos``: cálculo e visão dos dias letivos de cada
