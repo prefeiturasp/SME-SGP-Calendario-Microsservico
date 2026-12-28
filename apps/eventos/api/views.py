@@ -15,6 +15,8 @@ from rest_framework.parsers import JSONParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from apps.abrangencia.conferencia import AbrangenciaEventos
+from apps.abrangencia.services import abrangencia_do_usuario
 from apps.core.api.schema import ERROS_DE_AUTENTICACAO_E_PERMISSAO
 from apps.core.api.views import ViewAutenticadaComPermissao
 from apps.core.excecoes import NegocioError
@@ -22,10 +24,6 @@ from apps.core.permissoes import exige_permissao
 from apps.core.permissoes_novosgp import Permissao
 from apps.core.serializers import ErroSerializer, RespostaErroSerializer
 from apps.core.usuario_requisicao import exigir_usuario
-from apps.eventos.abrangencia import (
-    AbrangenciaEventos,
-    abrangencia_do_usuario,
-)
 from apps.eventos.api.exemplos import (
     EXEMPLOS_ALTERACAO,
     EXEMPLOS_CADASTRO,

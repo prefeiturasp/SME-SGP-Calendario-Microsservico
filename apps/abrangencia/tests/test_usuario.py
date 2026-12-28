@@ -10,15 +10,15 @@ from apps.abrangencia.dominio.abrangencia_vigente import (
     ABRANGENCIA_SME,
     AbrangenciaVigente,
 )
+from apps.abrangencia.services import abrangencia_do_usuario
 from apps.core.authentication import UsuarioServico
 from apps.core.tests.usuarios import USUARIO_TESTE
-from apps.eventos.abrangencia import abrangencia_do_usuario
 
 
 class AbrangenciaDoUsuarioTest(SimpleTestCase):
     """Valida de onde vem a abrangência do usuário."""
 
-    @patch("apps.eventos.abrangencia.ServicoAbrangencia")
+    @patch("apps.abrangencia.services.ServicoAbrangencia")
     def test_consulta_o_ms_para_o_usuario_do_token(
         self, servico: MagicMock
     ) -> None:

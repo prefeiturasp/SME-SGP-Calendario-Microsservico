@@ -11,9 +11,13 @@ from uuid import UUID, uuid4
 from django.core.exceptions import ObjectDoesNotExist
 from django.test import SimpleTestCase, TestCase
 
-from apps.abrangencia.conferencia import ConferenciaAbrangencia
+from apps.abrangencia.conferencia import (
+    AbrangenciaEventos,
+    ConferenciaAbrangencia,
+)
 from apps.abrangencia.constants import (
     MENSAGEM_FORA_DA_ABRANGENCIA,
+    MENSAGEM_NIVEL_DRE_EXIGE_UE,
     TipoNivelAcesso,
 )
 from apps.abrangencia.dominio.abrangencia_vigente import (
@@ -37,11 +41,9 @@ from apps.core.constants import (
 )
 from apps.core.excecoes import ErroDominio
 from apps.core.tests.usuarios import PERFIL_TESTE
-from apps.eventos.abrangencia import AbrangenciaEventos
 from apps.eventos.constants import (
     MENSAGEM_EVENTO_ALTERADO,
     MENSAGEM_EVENTO_CADASTRADO,
-    MENSAGEM_NIVEL_DRE_EXIGE_UE,
 )
 from apps.eventos.erros import (
     CODIGO_TIPO_EVENTO_CAMPO_OBRIGATORIO,

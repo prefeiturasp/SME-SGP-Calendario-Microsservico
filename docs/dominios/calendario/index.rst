@@ -117,6 +117,11 @@ O usuário envia o JWT do NOVO-SGP como Bearer. A API usa o perfil ativo
 para verificar a permissão da ação e lê o nome e o RF do token para
 gravar a autoria da escrita.
 
+As conferências de calendário, DRE e UE ficam em
+``apps/abrangencia/conferencia.py``, com ``ConferenciaAbrangencia`` e
+``AbrangenciaEventos``. A resolução da abrangência do usuário fica em
+``apps/abrangencia/services.py``. O app ``eventos`` consome essas regras.
+
 A lista, o detalhe e as escritas respeitam a abrangência do perfil ativo,
 consultada no MS-Abrangência com os vínculos atuais e os históricos.
 Fora da abrangência, a resposta é ``403`` com o código

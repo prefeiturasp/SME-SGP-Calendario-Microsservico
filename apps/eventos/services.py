@@ -13,9 +13,11 @@ from uuid import UUID, uuid4
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 
+from apps.abrangencia.conferencia import AbrangenciaEventos
 from apps.abrangencia.constants import (
     CODIGO_FORA_DA_ABRANGENCIA,
     MENSAGEM_FORA_DA_ABRANGENCIA,
+    PERFIS_UE_QUE_VEEM_EVENTOS_DA_DRE,
     TipoNivelAcesso,
 )
 from apps.abrangencia.dominio.abrangencia_vigente import (
@@ -36,14 +38,12 @@ from apps.core.constants import (
 )
 from apps.core.excecoes import ErroDominio
 from apps.core.repository import RespostaPaginada
-from apps.eventos.abrangencia import AbrangenciaEventos
 from apps.eventos.constants import (
     MENSAGEM_EVENTO_ALTERADO,
     MENSAGEM_EVENTO_CADASTRADO,
     NOME_TODAS,
     PERFIS_GESTAO_QUE_VEEM_PENDENTES,
     PERFIS_QUE_VEEM_ITINERANCIA_PAAI,
-    PERFIS_UE_QUE_VEEM_EVENTOS_DA_DRE,
     TIPO_ESCOLA_NAO_INFORMADO,
     PadraoRecorrencia,
     PadraoRecorrenciaMensal,

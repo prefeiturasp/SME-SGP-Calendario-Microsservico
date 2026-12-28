@@ -20,7 +20,10 @@ from apps.abrangencia.constants import (
     MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA,
     TipoNivelAcesso,
 )
-from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
+from apps.abrangencia.dominio.abrangencia_vigente import (
+    ABRANGENCIA_SME,
+    AbrangenciaVigente,
+)
 from apps.abrangencia.serializers import (
     DreAbrangenciaSerializer,
     ModalidadeAbrangenciaSerializer,
@@ -29,12 +32,36 @@ from apps.abrangencia.serializers import (
 )
 from apps.calendario.services import ServicoModalidade, ServicoTipoCalendario
 from apps.core.auditoria import UsuarioAuditoria
+from apps.core.authentication import UsuarioSGP
 from apps.core.constants import ModalidadePedagogica
 from apps.core.excecoes import ErroDominio
 from apps.core.repository import RespostaPaginada
 
 logger = logging.getLogger(__name__)
 MENSAGEM_PERFIL_USUARIO_OBRIGATORIO = "O perfil do usuário deve ser informado."
+
+
+def abrangencia_do_usuario(usuario: object) -> AbrangenciaVigente:
+    """Obtém as DREs e UEs do perfil selecionado do usuário.
+
+    Args:
+        usuario: Usuário autenticado na requisição.
+
+    Returns:
+        Abrangência do perfil selecionado, ou a de nível SME.
+
+    Raises:
+        ErroDominio: Quando o usuário não tem o perfil ou o MS-Abrangência
+            não responde.
+    """
+    abrangencia = getattr(usuario, "abrangencia", None)
+    if isinstance(abrangencia, AbrangenciaVigente):
+        return abrangencia
+    if isinstance(usuario, UsuarioSGP):
+        return ServicoAbrangencia().obter_vigente(
+            usuario.login, usuario.perfil
+        )
+    return ABRANGENCIA_SME
 
 
 class ServicoAbrangencia:

@@ -16,6 +16,7 @@ from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from apps.abrangencia.services import abrangencia_do_usuario
 from apps.calendario.constants import (
     PAGINACAO_INVALIDA,
     TIPO_CALENDARIO_INVALIDO,
@@ -91,7 +92,6 @@ from apps.core.serializers import (
     RespostaPaginadaSerializer,
 )
 from apps.core.usuario_requisicao import exigir_usuario
-from apps.eventos.abrangencia import abrangencia_do_usuario
 from apps.motor_dias_letivos.constants import MENSAGENS_ERRO, CodigoErro
 
 _TAG = "Tipos de calendário"
