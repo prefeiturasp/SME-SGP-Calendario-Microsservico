@@ -594,10 +594,16 @@ class RepositorioPeriodoFechamento:
         self.repositorio_outbox = RepositorioOutbox()
 
     def obter_calendario(
-        self, tipo_calendario_uuid: UUID
+        self,
+        tipo_calendario_uuid: UUID,
+        com_modalidade_uuid: bool = False,
     ) -> dict[str, object]:
         """Obtém o calendário e o UUID de sua modalidade."""
-        registro = TipoCalendario.objects.values(
+        campo_modalidade_uuid = (
+            ["modalidade__codigo_uuid"] if com_modalidade_uuid else []
+        )
+
+        campos = [
             "id",
             "codigo_uuid",
             "ano_letivo",
@@ -612,8 +618,11 @@ class RepositorioPeriodoFechamento:
             "alterado_em",
             "alterado_por",
             "alterado_rf",
-            "modalidade__codigo_uuid",
-        ).get(codigo_uuid=tipo_calendario_uuid, excluido=False)
+        ] + campo_modalidade_uuid
+
+        registro = TipoCalendario.objects.values(*campos).get(
+            codigo_uuid=tipo_calendario_uuid, excluido=False
+        )
         return cast(dict[str, object], registro)
 
     def listar_periodos(
