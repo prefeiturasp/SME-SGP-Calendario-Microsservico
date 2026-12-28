@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from apps.abrangencia.conferencia import ConferenciaAbrangencia
 from apps.abrangencia.constants import TipoNivelAcesso
+from apps.abrangencia.services import ServicoAbrangencia
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
     PAGINA_PADRAO_PAGINACAO,
@@ -467,6 +468,7 @@ class ServicoPeriodoFechamento:
         self.repositorio_evento_fechamento = (
             repositorio_evento_fechamento or RepositorioEventoFechamento()
         )
+        self.servico_abrangencia = ServicoAbrangencia()
 
     @staticmethod
     def normalizar_aplicacao(valor: object) -> Aplicacao:
@@ -495,12 +497,16 @@ class ServicoPeriodoFechamento:
             ) from erro
 
     def consultar(
-        self, tipo_calendario_uuid: UUID, aplicacao: object = None
+        self,
+        tipo_calendario_uuid: UUID,
+        usuario: UsuarioAuditoria,
+        aplicacao: object = None,
     ) -> dict[str, object]:
         """Consulta o fechamento ou usa os períodos como valores iniciais."""
         calendario, periodos, fechamento, aplicacao_normalizada = (
             self._carregar_consulta(tipo_calendario_uuid, aplicacao)
         )
+        self._conferir_abrangencia(calendario, usuario)
         return self._formatar(
             calendario,
             periodos,
@@ -566,7 +572,8 @@ class ServicoPeriodoFechamento:
         aplicacao_normalizada = self.normalizar_aplicacao(aplicacao)
         try:
             calendario = self.repositorio.obter_calendario(
-                tipo_calendario_uuid
+                tipo_calendario_uuid=tipo_calendario_uuid,
+                com_modalidade_uuid=True,
             )
         except ObjectDoesNotExist as erro:
             raise PeriodoFechamentoError(
@@ -619,6 +626,33 @@ class ServicoPeriodoFechamento:
             ),
         }
 
+    def _conferir_abrangencia(
+        self,
+        calendario: Mapping[str, object],
+        usuario: UsuarioAuditoria | None,
+    ) -> None:
+        """Valida o acesso quando a operação veio de usuário autenticado.
+
+        Args:
+            calendario: Tipo de calendário da operação.
+            usuario: Usuário e perfil usados na validação, quando informados.
+
+        Returns:
+            None: A função apenas valida o acesso ao calendário.
+
+        Raises:
+            ErroDominio: Quando o calendário está fora da abrangência ou
+                não é possível confirmar o acesso do usuário.
+        """
+        if usuario is None or usuario.perfil is None:
+            return
+
+        self.servico_abrangencia.conferir_tipo_calendario(
+            usuario,
+            cast(int, calendario["ano_letivo"]),
+            cast(UUID | None, calendario["modalidade__codigo_uuid"]),
+        )
+
     @transaction.atomic
     def salvar(
         self,
@@ -630,13 +664,16 @@ class ServicoPeriodoFechamento:
         tipo_calendario_uuid = cast(UUID, dados["tipoCalendarioId"])
         try:
             calendario = self.repositorio.obter_calendario(
-                tipo_calendario_uuid
+                tipo_calendario_uuid=tipo_calendario_uuid,
+                com_modalidade_uuid=True,
             )
         except ObjectDoesNotExist as erro:
             raise PeriodoFechamentoError(
                 PERIODO_FECHAMENTO_CALENDARIO_NAO_ENCONTRADO,
                 MENSAGEM_CALENDARIO_NAO_ENCONTRADO,
             ) from erro
+
+        self._conferir_abrangencia(calendario, usuario)
 
         tipo_calendario_id = cast(int, calendario["id"])
         periodos = self.repositorio.listar_periodos(tipo_calendario_id)

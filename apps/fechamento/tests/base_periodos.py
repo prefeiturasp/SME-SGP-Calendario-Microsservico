@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from typing import NotRequired, TypedDict, cast
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.test import TestCase
@@ -49,6 +50,12 @@ class PeriodoFechamentoApiBase(TestCase):
 
     def setUp(self) -> None:
         """Cria calendário e períodos usados pelas consultas."""
+        conferir = patch(
+            "apps.abrangencia.services.ServicoAbrangencia."
+            "conferir_tipo_calendario"
+        )
+        self.conferir_abrangencia = conferir.start()
+        self.addCleanup(conferir.stop)
         self.modalidade = Modalidade.objects.create(
             descricao="EJA", codigo_uuid=uuid4()
         )

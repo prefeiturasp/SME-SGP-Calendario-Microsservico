@@ -409,10 +409,14 @@ class PeriodosFechamentosAberturasView(ViewAutenticadaComPermissao):
             data=request.query_params
         )
         parametros.is_valid(raise_exception=True)
+        usuario = exigir_usuario(request)
         with _traduzir_erro():
             dados = ServicoPeriodoFechamento().consultar(
-                parametros.validated_data["tipoCalendarioId"],
-                parametros.validated_data.get("aplicacao"),
+                tipo_calendario_uuid=parametros.validated_data[
+                    "tipoCalendarioId"
+                ],
+                aplicacao=parametros.validated_data.get("aplicacao"),
+                usuario=usuario,
             )
         return Response(PeriodoFechamentoSaidaSerializer(dados).data)
 
@@ -449,6 +453,7 @@ class PeriodosFechamentosAberturasView(ViewAutenticadaComPermissao):
         entrada = PeriodoFechamentoEntradaSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)
         usuario = exigir_usuario(request)
+
         with _traduzir_erro():
             ServicoPeriodoFechamento().salvar(
                 entrada.validated_data,

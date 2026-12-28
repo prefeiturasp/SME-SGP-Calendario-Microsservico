@@ -1,6 +1,7 @@
 """Testes das views do app fechamento."""
 
 from datetime import date, datetime
+from typing import Any
 from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
@@ -10,8 +11,13 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.calendario.models import PeriodoEscolar
+from apps.abrangencia.constants import (
+    CODIGO_FORA_DA_ABRANGENCIA,
+    MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA,
+)
+from apps.calendario.models import PeriodoEscolar, PeriodoFechamento
 from apps.core.constants import Aplicacao
+from apps.core.excecoes import ErroDominio
 from apps.core.permissoes import obter_permissoes_exigidas
 from apps.core.permissoes_novosgp import Permissao
 from apps.core.tests.test_bearer import (
@@ -687,3 +693,54 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
                     },
                 )
                 self.assertEqual(resposta.status_code, status_esperado)
+
+
+@override_settings(
+    BEARER_TOKEN_SIGNING_KEY=CHAVE_TESTE,
+    BEARER_TOKEN_ISSUER=EMISSOR_TESTE,
+    BEARER_TOKEN_AUDIENCE=AUDIENCIA_TESTE,
+)
+class PeriodosFechamentosAbrangenciaTest(PeriodoFechamentoApiBase):
+    """Confere a abrangência na consulta e na gravação dos períodos."""
+
+    def _consultar(self) -> Any:
+        return self.cliente.get(
+            self.url, {"tipoCalendarioId": self.tipo_calendario_uuid}
+        )
+
+    def _recusar_acesso(self) -> None:
+        self.conferir_abrangencia.side_effect = ErroDominio(
+            CODIGO_FORA_DA_ABRANGENCIA,
+            MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA,
+        )
+
+    def test_consulta_confere_ano_e_modalidade_do_calendario(self) -> None:
+        """Usa o ano letivo e o UUID da modalidade do calendário."""
+        resposta = self._consultar()
+
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        usuario, ano_letivo, modalidade = (
+            self.conferir_abrangencia.call_args.args
+        )
+        self.assertIsNotNone(usuario.perfil)
+        self.assertEqual(ano_letivo, 2026)
+        self.assertEqual(modalidade, self.modalidade.codigo_uuid)
+
+    def test_consulta_fora_da_abrangencia_recebe_403(self) -> None:
+        """Não expõe os períodos de um calendário não permitido."""
+        self._recusar_acesso()
+
+        resposta = self._consultar()
+
+        self.assertEqual(resposta.status_code, 403)
+        self.assertEqual(resposta.data["codigo"], CODIGO_FORA_DA_ABRANGENCIA)
+
+    def test_gravacao_fora_da_abrangencia_nao_persiste(self) -> None:
+        """Recusa o POST sem criar fechamento."""
+        corpo = self._payload_salvar()
+        self._recusar_acesso()
+
+        resposta = self.cliente.post(self.url, corpo, format="json")
+
+        self.assertEqual(resposta.status_code, 403)
+        self.assertFalse(PeriodoFechamento.objects.exists())
