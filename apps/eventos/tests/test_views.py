@@ -9,7 +9,6 @@ from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from apps.abrangencia.constants import TipoNivelAcesso
 from apps.abrangencia.dominio.abrangencia_vigente import ABRANGENCIA_SME
 from apps.core.excecoes import ErroDominio
 from apps.core.tests.usuarios import USUARIO_TESTE, autenticar_usuario
@@ -55,8 +54,8 @@ class ViewsEventoBase(SimpleTestCase):
         autenticar_usuario(self.cliente)
         patcher = patch(SERVICO)
         self.addCleanup(patcher.stop)
-        self.servico: MagicMock = patcher.start().return_value
-        self.servico.eh_feriado.return_value = False
+        self.classe_do_servico = patcher.start()
+        self.servico: MagicMock = self.classe_do_servico.return_value
 
 
 class AutenticacaoTest(ViewsEventoBase):
@@ -103,12 +102,7 @@ class ListarTest(ViewsEventoBase):
         self.assertEqual(filtro["data_inicio"], date(2026, 3, 1))
 
     def test_lista_pelo_codigo_do_calendario_com_a_abrangencia(self) -> None:
-        """Aceita o calendário por UUID e repassa a abrangência do usuário."""
-        autenticar_usuario(
-            self.cliente,
-            nivel_acesso=TipoNivelAcesso.DRE,
-            dres=("100000",),
-        )
+        """Aceita o calendário por UUID e limita o serviço ao usuário."""
         self.servico.listar.return_value = {
             "itens": [],
             "tamanho_pagina": 10,
@@ -122,10 +116,22 @@ class ListarTest(ViewsEventoBase):
         )
 
         self.assertEqual(resposta.status_code, 200)
-        filtro, abrangencia = self.servico.listar.call_args.args
+        filtro = self.servico.listar.call_args.args[0]
         self.assertEqual(filtro["tipo_calendario_uuid"], UUID(codigo))
-        self.assertEqual(abrangencia.nivel, TipoNivelAcesso.DRE)
-        self.assertEqual(abrangencia.dres, frozenset({"100000"}))
+        self.assertIsNotNone(
+            self.classe_do_servico.call_args.kwargs["abrangencia"]
+        )
+
+    def test_ue_sem_dre_responde_400(self) -> None:
+        """A UE só vale junto com a DRE."""
+        resposta = self.cliente.get(
+            reverse("eventos-lista"),
+            {"tipo_calendario_id": "1", "ue_id": "900000"},
+        )
+
+        self.assertEqual(resposta.status_code, 400)
+        self.assertEqual(resposta.json()["erros"][0]["campo"], "dre_id")
+        self.servico.listar.assert_not_called()
 
     def test_filtro_invalido_responde_400(self) -> None:
         """Sem o calendário, o erro vem no formato padrão."""
@@ -169,26 +175,6 @@ class CriarTest(ViewsEventoBase):
         )
         dados = self.servico.criar.call_args.args[0]
         self.assertEqual(dados["data_inicio"], date(2026, 3, 10))
-
-    def test_evento_comum_nao_acessa_autorizacao_especifica_de_feriado(
-        self,
-    ) -> None:
-        """O cadastro comum conserva o caminho de abrangência existente."""
-        self.servico.criar.return_value = [
-            {"mensagem": MENSAGEM_EVENTO_CADASTRADO, "sucesso": True}
-        ]
-        with patch(
-            "apps.eventos.api.views.abrangencia_para_inclusao_feriado"
-        ) as confirmar_feriado:
-            resposta = self.cliente.post(
-                reverse("eventos-lista"), CORPO, format="json"
-            )
-        self.assertEqual(resposta.status_code, 200)
-        confirmar_feriado.assert_not_called()
-        self.assertEqual(
-            self.servico.criar.call_args.kwargs["abrangencia"],
-            ABRANGENCIA_SME,
-        )
 
     def test_corpo_invalido_responde_400(self) -> None:
         """Corpo incompleto lista os campos com erro."""
@@ -372,9 +358,7 @@ class DetalheTest(ViewsEventoBase):
         self.assertEqual(corpo["letivo"], 2)
         self.assertIs(corpo["pode_alterar"], True)
         self.assertIsNone(corpo["recorrencia_eventos"])
-        self.servico.obter.assert_called_once_with(
-            UUID(_CODIGO_EVENTO), ABRANGENCIA_SME
-        )
+        self.servico.obter.assert_called_once_with(UUID(_CODIGO_EVENTO))
 
     def test_consulta_inexistente_responde_404(self) -> None:
         """Evento que não existe responde 404 no formato padrão."""

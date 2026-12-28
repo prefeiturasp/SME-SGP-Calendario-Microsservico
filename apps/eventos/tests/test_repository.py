@@ -7,11 +7,6 @@ from uuid import UUID, uuid4
 from django.core.exceptions import ObjectDoesNotExist
 from django.test import SimpleTestCase, TestCase
 
-from apps.abrangencia.constants import TipoNivelAcesso
-from apps.abrangencia.dominio.abrangencia_vigente import (
-    ABRANGENCIA_SME,
-    AbrangenciaVigente,
-)
 from apps.calendario.models import (
     FeriadoCalendario,
     Modalidade,
@@ -174,31 +169,33 @@ class ListarFiltradoTest(RepositorioEventoBase):
 
         self.assertEqual(ids, [segundo.id, primeiro.id])
 
-    def test_sem_dre_nao_recorta_por_dre(self) -> None:
-        """Sem DRE no filtro, todos os eventos entram."""
-        self._evento("Rede", "2026-03-01")
-        self._evento("DRE", "2026-03-02", dre_id=DRE_A)
-        self._evento("UE", "2026-03-03", dre_id=DRE_B, ue_id=UE_B)
-
-        self.assertCountEqual(self._nomes(), ["Rede", "DRE", "UE"])
-
-    def test_dre_traz_so_os_eventos_da_dre(self) -> None:
-        """Com DRE, entram os eventos dela e das suas UEs, sem os da rede."""
-        self._evento("Rede", "2026-03-01")
-        self._evento("DRE A", "2026-03-02", dre_id=DRE_A)
-        self._evento("UE da A", "2026-03-03", dre_id=DRE_A, ue_id=UE_A)
-        self._evento("DRE B", "2026-03-04", dre_id=DRE_B)
-
-        self.assertCountEqual(self._nomes(dre_id=DRE_A), ["DRE A", "UE da A"])
-
-    def test_dre_e_ue_traz_so_os_eventos_da_ue(self) -> None:
-        """Com DRE e UE, entram só os eventos da UE."""
+    def _eventos_por_nivel(self) -> None:
+        """Cria um evento da rede, da DRE A, de suas UEs e da DRE B."""
         self._evento("Rede", "2026-03-01")
         self._evento("DRE A", "2026-03-02", dre_id=DRE_A)
         self._evento("UE A", "2026-03-03", dre_id=DRE_A, ue_id=UE_A)
         self._evento("UE B", "2026-03-04", dre_id=DRE_A, ue_id=UE_B)
+        self._evento("DRE B", "2026-03-05", dre_id=DRE_B)
 
-        self.assertEqual(self._nomes(dre_id=DRE_A, ue_id=UE_A), ["UE A"])
+    def test_sem_dre_traz_so_os_eventos_da_rede(self) -> None:
+        """Sem DRE no filtro, só entram os eventos de toda a rede."""
+        self._eventos_por_nivel()
+
+        self.assertEqual(self._nomes(), ["Rede"])
+
+    def test_dre_traz_a_rede_e_a_dre(self) -> None:
+        """Com DRE, entram a rede e a DRE, sem os eventos das UEs."""
+        self._eventos_por_nivel()
+
+        self.assertCountEqual(self._nomes(dre_id=DRE_A), ["Rede", "DRE A"])
+
+    def test_dre_e_ue_traz_os_tres_niveis(self) -> None:
+        """Com DRE e UE, entram a rede, a DRE e a UE."""
+        self._eventos_por_nivel()
+
+        self.assertCountEqual(
+            self._nomes(dre_id=DRE_A, ue_id=UE_A), ["Rede", "DRE A", "UE A"]
+        )
 
     def test_ue_de_outra_dre_nao_entra(self) -> None:
         """A UE só é considerada junto com a DRE dela."""
@@ -206,57 +203,30 @@ class ListarFiltradoTest(RepositorioEventoBase):
 
         self.assertEqual(self._nomes(dre_id=DRE_B, ue_id=UE_A), [])
 
-    def test_ue_sem_dre_e_ignorada(self) -> None:
-        """Sem DRE, o filtro de UE não recorta a lista."""
-        self._evento("Rede", "2026-03-01")
-        self._evento("UE A", "2026-03-02", dre_id=DRE_A, ue_id=UE_A)
-
-        self.assertCountEqual(self._nomes(ue_id=UE_A), ["Rede", "UE A"])
-
-    def test_abrangencia_de_dre_ve_a_rede_e_as_suas_dres(self) -> None:
-        """O usuário de DRE vê a rede e os eventos das DREs dele."""
-        self._evento("Rede", "2026-03-01")
-        self._evento("DRE A", "2026-03-02", dre_id=DRE_A)
-        self._evento("UE da A", "2026-03-03", dre_id=DRE_A, ue_id=UE_A)
-        self._evento("DRE B", "2026-03-04", dre_id=DRE_B)
-        abrangencia = AbrangenciaVigente(
-            TipoNivelAcesso.DRE, frozenset({DRE_A}), frozenset()
+    def test_sem_eventos_da_dre_restam_a_rede_e_a_ue(self) -> None:
+        """Fora da gestão, somem os eventos da DRE e os de local DRE."""
+        self._eventos_por_nivel()
+        self._evento(
+            "Local DRE",
+            "2026-03-06",
+            tipo_evento=_tipo(
+                "Da DRE", local_ocorrencia=LocalOcorrencia.DRE, codigo=2
+            ),
         )
 
         self.assertCountEqual(
-            self._nomes(abrangencia=abrangencia),
-            ["Rede", "DRE A", "UE da A"],
-        )
-
-    def test_abrangencia_de_ue_ve_a_rede_e_as_suas_ues(self) -> None:
-        """O usuário de UE vê a rede e os eventos das UEs dele."""
-        self._evento("Rede", "2026-03-01")
-        self._evento("DRE A", "2026-03-02", dre_id=DRE_A)
-        self._evento("UE A", "2026-03-03", dre_id=DRE_A, ue_id=UE_A)
-        self._evento("UE B", "2026-03-04", dre_id=DRE_A, ue_id=UE_B)
-        abrangencia = AbrangenciaVigente(
-            TipoNivelAcesso.UE, frozenset(), frozenset({(DRE_A, UE_A)})
-        )
-
-        self.assertCountEqual(
-            self._nomes(abrangencia=abrangencia), ["Rede", "UE A"]
-        )
-
-    def test_abrangencia_sme_ve_tudo(self) -> None:
-        """O nível SME não recorta a lista."""
-        self._evento("Rede", "2026-03-01")
-        self._evento("DRE B", "2026-03-02", dre_id=DRE_B)
-
-        self.assertCountEqual(
-            self._nomes(abrangencia=ABRANGENCIA_SME), ["Rede", "DRE B"]
+            self._nomes(dre_id=DRE_A, ue_id=UE_A, inclui_eventos_da_dre=False),
+            ["Rede", "UE A"],
         )
 
     def test_so_eventos_de_toda_a_rede(self) -> None:
-        """O indicador de rede traz só eventos sem DRE e sem UE."""
-        self._evento("Rede", "2026-03-01")
-        self._evento("DRE A", "2026-03-02", dre_id=DRE_A)
+        """O indicador de rede ignora a DRE e a UE do filtro."""
+        self._eventos_por_nivel()
 
-        self.assertEqual(self._nomes(eh_eventos_toda_rede=True), ["Rede"])
+        self.assertEqual(
+            self._nomes(dre_id=DRE_A, ue_id=UE_A, eh_eventos_toda_rede=True),
+            ["Rede"],
+        )
 
     def test_filtra_por_tipo_de_evento(self) -> None:
         """Traz só os eventos do tipo pedido."""
@@ -345,7 +315,7 @@ class ListarFiltradoTest(RepositorioEventoBase):
         """O item traz o tipo agrupado e aguarda descrição institucional."""
         evento = self._evento("Com UE", "2026-03-01", dre_id=DRE_A, ue_id=UE_A)
 
-        item = self._listar()["itens"][0]
+        item = self._listar(dre_id=DRE_A, ue_id=UE_A)["itens"][0]
 
         self.assertEqual(item["id"], evento.id)
         self.assertEqual(
@@ -365,7 +335,7 @@ class ListarFiltradoTest(RepositorioEventoBase):
         self._evento("Da DRE", "2026-03-01", dre_id=DRE_A)
         self._evento("Da rede", "2026-03-02")
 
-        itens = self._listar()["itens"]
+        itens = self._listar(dre_id=DRE_A)["itens"]
 
         self.assertEqual(
             {item["nome"]: item["descricao_dre_ue"] for item in itens},

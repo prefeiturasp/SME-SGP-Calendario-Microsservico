@@ -104,7 +104,7 @@ class ConferenciaAbrangencia:
         if ue_codigo is not None:
             self._conferir_escopo(calendario, dre_codigo, ue_codigo)
         elif (
-            self._nivel != TipoNivelAcesso.SME and dre_codigo not in self._dres
+            self.nivel != TipoNivelAcesso.SME and dre_codigo not in self._dres
         ):
             raise ErroDominio(CODIGO_FORA_DA_ABRANGENCIA, self._mensagem)
 
@@ -129,11 +129,40 @@ class ConferenciaAbrangencia:
         self._conferir_calendario(calendario)
         self._conferir_escopo(calendario, dre_codigo, ue_codigo)
 
-    def _conferir_calendario(self, calendario: Mapping[str, Any]) -> None:
-        if self._nivel != TipoNivelAcesso.UE:
-            return
+    def pode_escrever(
+        self,
+        calendario: Mapping[str, Any],
+        dre_codigo: str | None,
+        ue_codigo: str | None,
+    ) -> bool:
+        """Indica se o usuário grava ou exclui registros do escopo.
+
+        Args:
+            calendario: Calendário do registro, com ``ano_letivo`` e
+                ``modalidade_id``.
+            dre_codigo: Código da DRE, ou nulo para toda a rede.
+            ue_codigo: Código da UE, ou nulo para todas as UEs.
+
+        Raises:
+            ErroDominio: ``ABRANGENCIA_INDISPONIVEL`` quando o MS falha.
+        """
+        return self._alcanca_calendario(calendario) and self._alcanca(
+            calendario["ano_letivo"], dre_codigo, ue_codigo
+        )
+
+    @cached_property
+    def nivel(self) -> TipoNivelAcesso:
+        """Nível de acesso vigente do perfil."""
+        return self._servico.obter_vigente(self._login, self._perfil).nivel
+
+    def _alcanca_calendario(self, calendario: Mapping[str, Any]) -> bool:
+        if self.nivel != TipoNivelAcesso.UE:
+            return True
         modalidades = self._modalidades(calendario["ano_letivo"])
-        if calendario["modalidade_id"] not in modalidades:
+        return calendario["modalidade_id"] in modalidades
+
+    def _conferir_calendario(self, calendario: Mapping[str, Any]) -> None:
+        if not self._alcanca_calendario(calendario):
             raise ErroDominio(
                 CODIGO_FORA_DA_ABRANGENCIA,
                 MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA,
@@ -151,17 +180,13 @@ class ConferenciaAbrangencia:
     def _alcanca(
         self, ano_letivo: int, dre_codigo: str | None, ue_codigo: str | None
     ) -> bool:
-        if self._nivel == TipoNivelAcesso.SME:
+        if self.nivel == TipoNivelAcesso.SME:
             return True
         if dre_codigo is None:
             return False
         if ue_codigo is not None:
             return ue_codigo in self._ues(dre_codigo, ano_letivo)
-        return self._nivel == TipoNivelAcesso.DRE and dre_codigo in self._dres
-
-    @cached_property
-    def _nivel(self) -> TipoNivelAcesso:
-        return self._servico.obter_vigente(self._login, self._perfil).nivel
+        return self.nivel == TipoNivelAcesso.DRE and dre_codigo in self._dres
 
     @cached_property
     def _dres(self) -> frozenset[str]:

@@ -15,8 +15,6 @@ from django.db.models import Q, QuerySet
 from django.db.models.functions import Coalesce, Lower, Trim
 from django.utils import timezone
 
-from apps.abrangencia.constants import TipoNivelAcesso
-from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
 from apps.calendario.models import FeriadoCalendario, TipoCalendario
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
@@ -100,11 +98,33 @@ class FiltroEventosDoPeriodo:
     esconde_itinerancia_paai: bool = False
 
 
-def _do_perfil(filtro: FiltroEventosDoPeriodo) -> Q:
-    """Seleciona os eventos que o perfil vê pelo nível e pela situação.
+def _do_nivel(
+    dre: str | None, ue: str | None, inclui_eventos_da_dre: bool = True
+) -> Q:
+    """Seleciona os eventos da rede e dos níveis consultados.
 
     Sem DRE, entram os eventos da SME; com DRE, também os da DRE sem UE;
     com UE, também os da UE.
+
+    Args:
+        dre: DRE consultada.
+        ue: UE consultada, junto com a DRE.
+        inclui_eventos_da_dre: Se o perfil vê os eventos da DRE sem UE.
+
+    Returns:
+        Condição dos eventos dos níveis consultados.
+    """
+    nivel = Q(dre_id__isnull=True)
+    if dre:
+        if inclui_eventos_da_dre:
+            nivel |= Q(dre_id=dre, ue_id__isnull=True)
+        if ue:
+            nivel |= Q(dre_id=dre, ue_id=ue)
+    return nivel
+
+
+def _do_perfil(filtro: FiltroEventosDoPeriodo) -> Q:
+    """Seleciona os eventos que o perfil vê pelo nível e pela situação.
 
     Args:
         filtro: DRE, UE, pendentes e regra da Itinerância PAAI do perfil.
@@ -115,11 +135,7 @@ def _do_perfil(filtro: FiltroEventosDoPeriodo) -> Q:
     situacoes = [StatusEvento.APROVADO]
     if filtro.inclui_pendentes:
         situacoes.append(StatusEvento.AGUARDANDO_APROVACAO)
-    nivel = Q(dre_id__isnull=True)
-    if filtro.dre_codigo:
-        nivel |= Q(dre_id=filtro.dre_codigo, ue_id__isnull=True)
-        if filtro.ue_codigo:
-            nivel |= Q(dre_id=filtro.dre_codigo, ue_id=filtro.ue_codigo)
+    nivel = _do_nivel(filtro.dre_codigo, filtro.ue_codigo)
     visiveis = nivel & Q(status__in=situacoes)
     itinerancia = Q(tipo_evento__codigo=CodigoTipoEvento.ITINERANCIA_PAAI)
     if filtro.so_itinerancia_paai:
@@ -463,6 +479,26 @@ class RepositorioEvento(RepositorioBase[Evento]):
             ),
         )
 
+    def obter_calendario(self, tipo_calendario_id: int) -> dict[str, Any]:
+        """Obtém os dados do calendário usados na abrangência.
+
+        Args:
+            tipo_calendario_id: Calendário consultado.
+
+        Returns:
+            Identificador, ano letivo e modalidade do calendário.
+
+        Raises:
+            ObjectDoesNotExist: Quando o calendário não existe ou foi
+                excluído.
+        """
+        return cast(
+            dict[str, Any],
+            TipoCalendario.objects.values(
+                "id", "ano_letivo", "modalidade_id"
+            ).get(pk=tipo_calendario_id, excluido=False),
+        )
+
     def id_do_feriado(self, codigo_uuid: UUID) -> int:
         """Obtém a chave interna de um feriado ativo.
 
@@ -490,15 +526,13 @@ class RepositorioEvento(RepositorioBase[Evento]):
     ) -> RespostaPaginada:
         """Lista uma página de eventos de um calendário.
 
-        Sem DRE no filtro, entram os eventos de todas as DREs e UEs. Com
-        DRE, entram só os eventos dela; com DRE e UE, só os da UE. Os
-        eventos de toda a rede vêm apenas com o indicador próprio. Fora
-        desses critérios, a abrangência do usuário recorta o que ele vê.
+        Os eventos de toda a rede entram sempre. Com DRE no filtro,
+        entram também os da DRE; com DRE e UE, também os da UE.
 
         Args:
             filtro: Critérios da busca: calendário (obrigatório), DRE, UE,
-                tipo de evento, trecho do nome, período, indicador de
-                eventos de toda a rede e abrangência do usuário.
+                tipo de evento, trecho do nome, período, indicador de só
+                eventos de toda a rede e se o perfil vê os eventos da DRE.
             pagina_atual: Número da página, iniciado em zero.
             tamanho_pagina: Quantidade máxima de itens da página.
 
@@ -699,15 +733,17 @@ class RepositorioEvento(RepositorioBase[Evento]):
             excluido=False,
             tipo_calendario_id=filtro["tipo_calendario_id"],
         )
-        eventos = self._recortar_pela_abrangencia(
-            eventos, filtro.get("abrangencia")
+        dre = None
+        if not filtro.get("eh_eventos_toda_rede"):
+            dre = filtro.get("dre_id") or None
+        inclui_eventos_da_dre = filtro.get("inclui_eventos_da_dre", True)
+        eventos = eventos.filter(
+            _do_nivel(dre, filtro.get("ue_id"), inclui_eventos_da_dre)
         )
-        if filtro.get("eh_eventos_toda_rede"):
-            eventos = eventos.filter(dre_id__isnull=True, ue_id__isnull=True)
-        elif filtro.get("dre_id"):
-            eventos = eventos.filter(dre_id=filtro["dre_id"])
-            if filtro.get("ue_id"):
-                eventos = eventos.filter(ue_id=filtro["ue_id"])
+        if not inclui_eventos_da_dre:
+            eventos = eventos.exclude(
+                tipo_evento__local_ocorrencia=LocalOcorrencia.DRE
+            )
         if filtro.get("tipo_evento_id"):
             eventos = eventos.filter(tipo_evento_id=filtro["tipo_evento_id"])
         if filtro.get("nome_evento"):
@@ -724,31 +760,6 @@ class RepositorioEvento(RepositorioBase[Evento]):
         return eventos.order_by(
             Coalesce("alterado_em", "criado_em").desc(), "-id"
         )
-
-    def _recortar_pela_abrangencia(
-        self,
-        eventos: QuerySet[Evento],
-        abrangencia: AbrangenciaVigente | None,
-    ) -> QuerySet[Evento]:
-        """Mantém só os eventos que a abrangência do usuário vê.
-
-        Args:
-            eventos: Consulta de eventos.
-            abrangencia: Abrangência do usuário; sem ela, nada é recortado.
-
-        Returns:
-            Eventos de toda a rede e os das DREs ou UEs do usuário. O nível
-            SME vê todos.
-        """
-        if abrangencia is None or abrangencia.nivel == TipoNivelAcesso.SME:
-            return eventos
-        visiveis = Q(dre_id__isnull=True)
-        if abrangencia.nivel == TipoNivelAcesso.DRE:
-            visiveis |= Q(dre_id__in=abrangencia.dres)
-        else:
-            for dre, ue in abrangencia.ues:
-                visiveis |= Q(dre_id=dre, ue_id=ue)
-        return eventos.filter(visiveis)
 
     def _montar_item(self, linha: dict[str, Any]) -> dict[str, object]:
         """Converte uma linha da consulta no item da lista.

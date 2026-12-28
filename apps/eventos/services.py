@@ -13,7 +13,11 @@ from uuid import UUID, uuid4
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 
-from apps.abrangencia.constants import TipoNivelAcesso
+from apps.abrangencia.constants import (
+    CODIGO_FORA_DA_ABRANGENCIA,
+    MENSAGEM_FORA_DA_ABRANGENCIA,
+    TipoNivelAcesso,
+)
 from apps.abrangencia.dominio.abrangencia_vigente import (
     ABRANGENCIA_SME,
     AbrangenciaVigente,
@@ -32,6 +36,7 @@ from apps.core.constants import (
 )
 from apps.core.excecoes import ErroDominio
 from apps.core.repository import RespostaPaginada
+from apps.eventos.abrangencia import AbrangenciaEventos
 from apps.eventos.constants import (
     MENSAGEM_EVENTO_ALTERADO,
     MENSAGEM_EVENTO_CADASTRADO,
@@ -330,6 +335,7 @@ class ServicoEvento:
         repositorio: RepositorioEvento | None = None,
         repositorio_tipo: RepositorioTipoEvento | None = None,
         servico_institucional: ServicoInstitucional | None = None,
+        abrangencia: AbrangenciaEventos | None = None,
     ) -> None:
         """Configura os repositórios usados pelo serviço.
 
@@ -337,32 +343,18 @@ class ServicoEvento:
             repositorio: Persistência de eventos.
             repositorio_tipo: Persistência de tipos de evento.
             servico_institucional: Consulta dos nomes de DRE e UE.
+            abrangencia: Regras de abrangência do usuário. Sem elas, a
+                lista, o detalhe e as escritas são recusados.
         """
         self._repositorio = repositorio or RepositorioEvento()
         self._repositorio_tipo = repositorio_tipo or RepositorioTipoEvento()
         self._servico_institucional = (
             servico_institucional or ServicoInstitucional()
         )
+        self._abrangencia = abrangencia
+        self._calendarios: dict[int, dict[str, Any]] = {}
 
-    def eh_feriado(self, dados: Mapping[str, Any]) -> bool:
-        """Identifica o cadastro de feriado pelo vínculo ou pelo tipo.
-
-        Args:
-            dados: Dados do evento, com UUID ou chave interna do feriado.
-
-        Returns:
-            Se o cadastro representa um feriado.
-
-        Raises:
-            ErroDominio: Quando o tipo de evento informado não existe.
-        """
-        return bool(dados.get("feriado_uuid")) or self._eh_feriado(dados)
-
-    def listar(
-        self,
-        filtro: Mapping[str, Any],
-        abrangencia: AbrangenciaVigente = ABRANGENCIA_SME,
-    ) -> RespostaPaginada:
+    def listar(self, filtro: Mapping[str, Any]) -> RespostaPaginada:
         """Lista uma página de eventos de um calendário.
 
         Args:
@@ -370,27 +362,39 @@ class ServicoEvento:
                 pela chave interna ou pelo código UUID. A página começa
                 em 1; sem página vale a primeira, sem tamanho vale o
                 padrão, e o tamanho nunca passa do máximo.
-            abrangencia: DREs e UEs que o usuário vê.
 
         Returns:
-            Itens da página e metadados da paginação, com a página
-            contada a partir de 1.
+            Itens da página, cada um com o indicador do que o usuário pode
+            fazer, e metadados da paginação, com a página contada a partir
+            de 1.
 
         Raises:
-            ErroDominio: Quando o calendário informado não existe.
+            ErroDominio: Quando o calendário informado não existe ou o
+                filtro está fora da abrangência do usuário.
         """
+        abrangencia = self._exigir_abrangencia()
         criterios = self._com_ids_internos(filtro)
         pagina = criterios.pop("pagina_atual", None) or PAGINA_PADRAO_PAGINACAO
         tamanho = criterios.pop("tamanho_pagina", None)
         tamanho = min(
             tamanho or QUANTIDADE_REGISTROS_PADRAO, QUANTIDADE_REGISTROS_MAXIMO
         )
-        criterios["abrangencia"] = abrangencia
+        calendario = self._dados_do_calendario(criterios["tipo_calendario_id"])
+        abrangencia.conferir_filtro(
+            calendario,
+            criterios.get("dre_id") or None,
+            criterios.get("ue_id") or None,
+        )
+        criterios["inclui_eventos_da_dre"] = abrangencia.ve_eventos_da_dre
         resposta = self._repositorio.listar_filtrado(
             criterios, pagina - 1, tamanho
         )
         itens = cast(list[dict[str, object]], resposta["itens"])
         self._adicionar_descricoes_institucionais(itens)
+        for item in itens:
+            item["pode_alterar_excluir_por_perfil_abrangencia"] = (
+                abrangencia.pode_escrever(calendario, *_dre_e_ue(item))
+            )
         return {**resposta, "itens": itens, "pagina_atual": pagina}
 
     def _adicionar_descricoes_institucionais(
@@ -423,16 +427,11 @@ class ServicoEvento:
                 descricao = dre["nome"]
             item["descricao_dre_ue"] = descricao
 
-    def obter(
-        self,
-        codigo_uuid: UUID,
-        abrangencia: AbrangenciaVigente = ABRANGENCIA_SME,
-    ) -> dict[str, object]:
+    def obter(self, codigo_uuid: UUID) -> dict[str, object]:
         """Obtém um evento com os bimestres vinculados.
 
         Args:
             codigo_uuid: Código UUID do evento.
-            abrangencia: DREs e UEs que o usuário vê e altera.
 
         Returns:
             Dados do evento, com o que o usuário pode fazer com ele.
@@ -441,12 +440,16 @@ class ServicoEvento:
             ErroDominio: Quando o evento não existe ou está fora da
                 abrangência do usuário.
         """
+        abrangencia = self._exigir_abrangencia()
         try:
             evento = self._repositorio.obter_detalhe(codigo_uuid)
         except ObjectDoesNotExist:
             raise _erro(CodigoErroEvento.EVENTO_NAO_ENCONTRADO) from None
+        calendario = self._dados_do_calendario(
+            cast(int, evento["tipo_calendario_id"])
+        )
         dre, ue = _dre_e_ue(evento)
-        abrangencia.conferir_visao(dre, ue)
+        abrangencia.conferir_visao(calendario, dre, ue)
         letivo = str(evento.get("letivo") or "")
         return {
             **evento,
@@ -454,7 +457,7 @@ class ServicoEvento:
             "pode_alterar": self._pode_alterar(evento),
             "pode_excluir": not self._eh_feriado(evento),
             "pode_alterar_excluir_por_perfil_abrangencia": (
-                abrangencia.pode_escrever(dre, ue)
+                abrangencia.pode_escrever(calendario, dre, ue)
             ),
             "recorrencia_eventos": None,
         }
@@ -563,14 +566,12 @@ class ServicoEvento:
         self,
         dados: Mapping[str, Any],
         usuario: UsuarioAuditoria = SISTEMA,
-        abrangencia: AbrangenciaVigente = ABRANGENCIA_SME,
     ) -> list[dict[str, object]]:
         """Cadastra um evento depois de validá-lo.
 
         Args:
             dados: Dados do evento recebidos na requisição.
             usuario: Usuário responsável; sem usuário, vale o sistema.
-            abrangencia: DREs e UEs em que o usuário pode cadastrar.
 
         Returns:
             Resultado da operação. Com repetição, traz ainda o total de
@@ -582,12 +583,18 @@ class ServicoEvento:
                 abrangência do usuário, precisa de confirmação de data,
                 tem uma repetição inválida ou gera mais datas que o limite.
         """
+        self._exigir_abrangencia()
         dados = self._com_ids_internos(dados)
         with transaction.atomic():
             if self._eh_feriado(dados):
-                abrangencia.conferir_escrita(None, None)
+                self._conferir_escrita(
+                    cast(int, dados["tipo_calendario_id"]), None, None
+                )
             campos, status = self._preparar(dados, None)
-            abrangencia.conferir_escrita(*_dre_e_ue(campos))
+            self._conferir_escrita(
+                campos["tipo_calendario_id"], *_dre_e_ue(campos)
+            )
+            self._conferir_ue_da_dre(campos)
             regra = self._regra_recorrencia(dados, campos)
             datas = [] if regra is None else gerar_datas(regra)
             evento = self._gravar(campos, status, usuario)
@@ -604,7 +611,6 @@ class ServicoEvento:
         codigo_uuid: UUID,
         dados: Mapping[str, Any],
         usuario: UsuarioAuditoria = SISTEMA,
-        abrangencia: AbrangenciaVigente = ABRANGENCIA_SME,
     ) -> list[dict[str, object]]:
         """Altera um evento depois de validá-lo.
 
@@ -612,7 +618,6 @@ class ServicoEvento:
             codigo_uuid: Código UUID do evento.
             dados: Novos dados do evento.
             usuario: Usuário responsável; sem usuário, vale o sistema.
-            abrangencia: DREs e UEs em que o usuário pode alterar.
 
         Returns:
             Resultado da operação; com a série completa, traz ainda o total
@@ -624,14 +629,20 @@ class ServicoEvento:
                 está fora da abrangência do usuário, viola alguma regra ou
                 precisa de confirmação de data.
         """
+        self._exigir_abrangencia()
         dados = self._com_ids_internos(dados)
         with transaction.atomic():
             atual = self._obter_ativo(codigo_uuid)
             evento_id = cast(int, atual["id"])
-            abrangencia.conferir_escrita(*_dre_e_ue(atual))
+            self._conferir_escrita(
+                cast(int, atual["tipo_calendario_id"]), *_dre_e_ue(atual)
+            )
             self._conferir_alteravel(atual)
             campos, status = self._preparar(dados, evento_id)
-            abrangencia.conferir_escrita(*_dre_e_ue(campos))
+            self._conferir_escrita(
+                campos["tipo_calendario_id"], *_dre_e_ue(campos)
+            )
+            self._conferir_ue_da_dre(campos)
             self._repositorio.atualizar(
                 evento_id,
                 {**campos, "status": status},
@@ -655,7 +666,6 @@ class ServicoEvento:
         self,
         codigos_uuid: Sequence[UUID],
         usuario: UsuarioAuditoria = SISTEMA,
-        abrangencia: AbrangenciaVigente = ABRANGENCIA_SME,
     ) -> int:
         """Exclui logicamente eventos.
 
@@ -664,7 +674,6 @@ class ServicoEvento:
         Args:
             codigos_uuid: Códigos UUID dos eventos.
             usuario: Usuário responsável; sem usuário, vale o sistema.
-            abrangencia: DREs e UEs em que o usuário pode excluir.
 
         Returns:
             Quantidade de eventos excluídos.
@@ -674,6 +683,7 @@ class ServicoEvento:
                 é feriado ou está fora da abrangência do usuário. Nesses
                 casos, nenhum evento é excluído.
         """
+        self._exigir_abrangencia()
         with transaction.atomic():
             eventos = self._repositorio.listar_por_uuids(
                 codigos_uuid, bloquear=True
@@ -681,7 +691,10 @@ class ServicoEvento:
             if not eventos:
                 raise _erro(CodigoErroEvento.EVENTO_NAO_ENCONTRADO)
             for evento in eventos:
-                abrangencia.conferir_escrita(*_dre_e_ue(evento))
+                self._conferir_escrita(
+                    cast(int, evento["tipo_calendario_id"]),
+                    *_dre_e_ue(evento),
+                )
                 if self._eh_feriado(evento):
                     raise _erro(CodigoErroEvento.FERIADO_NAO_PODE_SER_EXCLUIDO)
             quantidade = self._repositorio.excluir(
@@ -691,6 +704,74 @@ class ServicoEvento:
             for escopo in dict.fromkeys(_escopo(e) for e in eventos):
                 registrar_mudanca_no_calendario(escopo, None)
         return quantidade
+
+    def _exigir_abrangencia(self) -> AbrangenciaEventos:
+        """Devolve as regras de abrangência do usuário.
+
+        Raises:
+            ErroDominio: Quando o serviço foi criado sem elas.
+        """
+        if self._abrangencia is None:
+            raise ErroDominio(
+                CODIGO_FORA_DA_ABRANGENCIA, MENSAGEM_FORA_DA_ABRANGENCIA
+            )
+        return self._abrangencia
+
+    def _dados_do_calendario(self, tipo_calendario_id: int) -> dict[str, Any]:
+        """Obtém ano letivo e modalidade do calendário, uma vez por pedido.
+
+        Args:
+            tipo_calendario_id: Calendário consultado.
+
+        Returns:
+            Dados usados na conferência de abrangência.
+
+        Raises:
+            ErroDominio: Quando o calendário não existe ou foi excluído.
+        """
+        if tipo_calendario_id not in self._calendarios:
+            try:
+                self._calendarios[tipo_calendario_id] = (
+                    self._repositorio.obter_calendario(tipo_calendario_id)
+                )
+            except ObjectDoesNotExist:
+                raise _erro(
+                    CodigoErroEvento.CALENDARIO_NAO_ENCONTRADO
+                ) from None
+        return self._calendarios[tipo_calendario_id]
+
+    def _conferir_escrita(
+        self, tipo_calendario_id: int, dre: str | None, ue: str | None
+    ) -> None:
+        """Garante que o usuário grava no calendário, na DRE e na UE.
+
+        Args:
+            tipo_calendario_id: Calendário do evento.
+            dre: DRE do evento, ou nula para toda a rede.
+            ue: UE do evento, ou nula.
+
+        Raises:
+            ErroDominio: Quando está fora da abrangência.
+        """
+        self._exigir_abrangencia().conferir_escrita(
+            self._dados_do_calendario(tipo_calendario_id), dre, ue
+        )
+
+    def _conferir_ue_da_dre(self, campos: Mapping[str, Any]) -> None:
+        """Garante que a UE do evento pertence à DRE.
+
+        Args:
+            campos: Campos do evento a gravar.
+
+        Raises:
+            ErroDominio: Quando a UE não é da DRE ou o Institucional não
+                responde.
+        """
+        dre, ue = _dre_e_ue(campos)
+        if ue and not self._servico_institucional.validar_ue_da_dre(
+            ue, cast(str, dre)
+        ):
+            raise _erro(CodigoErroEvento.UE_FORA_DA_DRE)
 
     def _com_ids_internos(self, dados: Mapping[str, Any]) -> dict[str, Any]:
         """Troca os códigos UUID de calendário e feriado pelas chaves internas.
@@ -870,6 +951,10 @@ class ServicoEvento:
                         raise _erro(
                             CodigoErroEvento.EVENTO_NAO_PODE_SER_ALTERADO
                         )
+                    self._conferir_escrita(
+                        cast(int, atual["tipo_calendario_id"]),
+                        *_dre_e_ue(atual),
+                    )
                     self._conferir_alteravel(atual)
                     campos_data, status = self._preparar(
                         ocorrencia,
@@ -1051,6 +1136,9 @@ class ServicoEvento:
                 }
                 with transaction.atomic():
                     campos, status = self._preparar(copia, None)
+                    self._conferir_escrita(
+                        campos["tipo_calendario_id"], *_dre_e_ue(campos)
+                    )
                     self._gravar(campos, status, usuario)
                     registrar_mudanca_no_calendario(None, _escopo(campos))
             except ErroDominio as erro:

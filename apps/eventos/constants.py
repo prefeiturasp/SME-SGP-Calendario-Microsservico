@@ -45,6 +45,10 @@ class PadraoRecorrenciaMensal(IntEnum):
 MENSAGEM_EVENTO_CADASTRADO = "Evento cadastrado com sucesso."
 MENSAGEM_EVENTO_ALTERADO = "Evento alterado com sucesso."
 MENSAGEM_EVENTOS_EXCLUIDOS = "Eventos excluídos com sucesso."
+MENSAGEM_NIVEL_DRE_EXIGE_UE = (
+    "O seu perfil de usuário só permite esta operação em eventos das "
+    "suas UEs. Informe a UE."
+)
 
 # Tipos de evento que exigem descrição.
 TIPOS_DESCRICAO_OBRIGATORIA = frozenset(

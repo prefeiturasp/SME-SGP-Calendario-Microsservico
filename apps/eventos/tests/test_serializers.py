@@ -327,6 +327,7 @@ class SaidaTest(SimpleTestCase):
             "tipo_calendario_uuid": CODIGO_CALENDARIO,
             "nome": "Evento",
             "pode_excluir": True,
+            "pode_alterar_excluir_por_perfil_abrangencia": True,
             "tipo_evento": {"id": 2, "descricao": "Tipo"},
             "dre_id": None,
             "ue_id": None,

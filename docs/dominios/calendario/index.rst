@@ -99,9 +99,11 @@ A lista começa pelo evento criado ou alterado mais recentemente. Eventos
 com a mesma data de criação, como os de uma série, saem do último gravado
 ao primeiro.
 
-Com ``dre_id``, entram só os eventos da DRE e das suas UEs; com
-``dre_id`` e ``ue_id``, só os da UE. Os eventos de toda a rede vêm com
-``eh_eventos_toda_rede``. Sem DRE, entram os eventos de todos os níveis.
+A lista é cumulativa por nível: sem ``dre_id``, entram só os eventos de
+toda a rede; com ``dre_id``, os da rede e os da DRE; com ``dre_id`` e
+``ue_id``, também os da UE. ``ue_id`` sem ``dre_id`` é recusado (400).
+``eh_eventos_toda_rede`` traz só os eventos da rede, qualquer que seja a
+DRE ou a UE.
 
 O calendário e o feriado podem ser informados pela chave interna
 (``tipo_calendario_id``, ``feriado_id``) ou pelo código UUID
@@ -115,12 +117,29 @@ O usuário envia o JWT do NOVO-SGP como Bearer. A API usa o perfil ativo
 para verificar a permissão da ação e lê o nome e o RF do token para
 gravar a autoria da escrita.
 
-A lista, o detalhe e as escritas respeitam a abrangência do usuário (as
-DREs e UEs do perfil ativo). Enquanto o usuário não traz a abrangência,
-vale a de nível SME, que alcança qualquer DRE e UE. Fora da abrangência,
-a resposta é ``403`` com o código ``PERMISSION_DENIED``. O detalhe
-informa em ``pode_alterar_excluir_por_perfil_abrangencia`` se o usuário
-pode alterar e excluir o evento.
+A lista, o detalhe e as escritas respeitam a abrangência do perfil ativo,
+consultada no MS-Abrangência com os vínculos atuais e os históricos.
+Fora da abrangência, a resposta é ``403`` com o código
+``PERMISSION_DENIED``; se o MS-Abrangência não responder, ``503``.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Nível do perfil
+     - Grava, altera e exclui
+   * - SME
+     - Rede, qualquer DRE e qualquer UE.
+   * - DRE
+     - Só UEs das suas DREs; a UE é obrigatória.
+   * - UE
+     - Só as suas UEs, em calendários das modalidades do perfil.
+
+Os perfis de UE fora da gestão (diferentes de Diretor, Assistente de
+Diretor, Coordenador Pedagógico e Administrador SGP da UE) não veem os
+eventos da DRE. A UE gravada precisa pertencer à DRE (``UE_FORA_DA_DRE``,
+400). A lista e o detalhe informam em
+``pode_alterar_excluir_por_perfil_abrangencia`` se o usuário pode alterar
+e excluir o evento; a permissão da ação continua vindo do token.
 
 Formato dos erros
 ^^^^^^^^^^^^^^^^^
