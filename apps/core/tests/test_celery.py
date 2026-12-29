@@ -12,7 +12,6 @@ class TestConfiguracaoCelery(SimpleTestCase):
     def test_carrega_configuracoes_do_django(self) -> None:
         """Usa broker, serialização e fuso definidos no settings."""
         self.assertTrue(hasattr(settings, "CELERY_BROKER_URL"))
-        self.assertTrue(hasattr(settings, "KEYDB_URL"))
         self.assertEqual(celery_app.conf.task_serializer, "json")
         self.assertEqual(celery_app.conf.accept_content, ["json"])
         self.assertEqual(celery_app.conf.timezone, "America/Sao_Paulo")

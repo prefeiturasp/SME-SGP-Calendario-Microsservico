@@ -49,7 +49,6 @@ cp .env.example .env
 | `INSTITUCIONAL_API_URL` | URL base do MS Institucional, já com `/api/v1/institucional`. |
 | `INSTITUCIONAL_API_KEY` | Chave enviada ao MS Institucional no header `X-API-Key`. |
 | `CELERY_BROKER_URL` | URL do banco lógico do KeyDB usado como broker pela API, worker e Flower. |
-| `KEYDB_URL` | URL do banco lógico do KeyDB usado no controle das atualizações pendentes. |
 | `KEYDB_PASSWORD` | Senha do container KeyDB no ambiente de desenvolvimento. |
 | `FLOWER_BASIC_AUTH` | Credencial de acesso ao Flower no formato `usuario:senha`. |
 | `PORT_KEYDB` | Porta do KeyDB exposta no host em desenvolvimento. |
