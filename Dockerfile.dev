@@ -18,6 +18,6 @@ COPY requirements ./requirements
 ARG GIT_SSL_NO_VERIFY=false
 RUN GIT_SSL_NO_VERIFY=${GIT_SSL_NO_VERIFY} pip install -r requirements/local.txt
 
-EXPOSE 8000 5678
+EXPOSE 8000 5555 5678
 
 CMD ["python", "-Xfrozen_modules=off", "-m", "debugpy", "--listen", "0.0.0.0:5678", "manage.py", "runserver", "0.0.0.0:8000"]

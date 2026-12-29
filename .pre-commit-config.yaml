@@ -25,5 +25,7 @@ repos:
           - "django-cors-headers>=4.4,<5"
           - "drf-spectacular>=0.27,<1"
           - "PyJWT[crypto]>=2.9,<3"
+          - "celery[redis]>=5.5,<6"
+          - "pika>=1.5,<2"
           - "sme-sidecar-sdk @ git+https://github.com/prefeiturasp/SME-Sidecar-SDK.git@v1.0.0"
           - "psycopg2-binary>=2.9,<3"

@@ -517,15 +517,70 @@ class RepositorioOutbox:
             raise ValueError("O limite de mensagens não pode ser negativo.")
         instante = referencia or timezone.now()
         mensagens = (
-            self.gerenciador.filter(situacao=SituacaoOutbox.PENDENTE)
-            .filter(
-                models.Q(proxima_tentativa_em__isnull=True)
-                | models.Q(proxima_tentativa_em__lte=instante)
-            )
+            self._pendentes_liberadas(instante)
             .order_by("criado_em", "transaction_id")
             .values()[:limite]
         )
         return cast(list[dict[str, object]], list(mensagens))
+
+    def _pendentes_liberadas(
+        self, instante: datetime
+    ) -> models.QuerySet[Outbox]:
+        """Filtra as mensagens pendentes disponíveis para publicação.
+
+        Args:
+            instante: Momento de referência para a próxima tentativa.
+
+        Returns:
+            Consulta de mensagens sem tentativa agendada ou com tentativa
+            prevista para o instante informado ou antes dele.
+        """
+        return self.gerenciador.filter(
+            models.Q(proxima_tentativa_em__isnull=True)
+            | models.Q(proxima_tentativa_em__lte=instante),
+            situacao=SituacaoOutbox.PENDENTE,
+        )
+
+    def listar_ids_para_reenvio(
+        self, criado_ate: datetime, limite: int
+    ) -> list[UUID]:
+        """Seleciona os identificadores das pendências mais antigas.
+
+        Args:
+            criado_ate: Data de criação máxima, inclusive.
+            limite: Número máximo de mensagens no lote.
+
+        Returns:
+            Identificadores em ordem de criação.
+        """
+        ids = (
+            self._pendentes_liberadas(timezone.now())
+            .filter(criado_em__lte=criado_ate)
+            .order_by("criado_em", "transaction_id")
+            .values_list("transaction_id", flat=True)[:limite]
+        )
+        return list(ids)
+
+    def travar_para_reenvio(
+        self, transaction_id: UUID, tentativas: int | None = None
+    ) -> bool:
+        """Reserva a pendência até o fim da transação de reenvio.
+
+        Args:
+            transaction_id: Identificador da mensagem selecionada.
+            tentativas: Total de falhas esperado pelo reenvio automático.
+
+        Returns:
+            True se a mensagem continua liberada e a trava foi obtida.
+        """
+        pendentes = (
+            self._pendentes_liberadas(timezone.now())
+            .select_for_update(skip_locked=True)
+            .filter(transaction_id=transaction_id)
+        )
+        if tentativas is not None:
+            pendentes = pendentes.filter(tentativas=tentativas)
+        return pendentes.exists()
 
     def marcar_publicada(
         self,
