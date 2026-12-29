@@ -48,6 +48,12 @@ cp .env.example .env
 | `ABRANGENCIA_API_KEY` | Chave enviada ao MS-Abrangência no header `X-API-Key`. |
 | `INSTITUCIONAL_API_URL` | URL base do MS Institucional, já com `/api/v1/institucional`. |
 | `INSTITUCIONAL_API_KEY` | Chave enviada ao MS Institucional no header `X-API-Key`. |
+| `CELERY_BROKER_URL` | URL do banco lógico do KeyDB usado como broker pela API, worker e Flower. |
+| `KEYDB_URL` | URL do banco lógico do KeyDB usado no controle das atualizações pendentes. |
+| `KEYDB_PASSWORD` | Senha do container KeyDB no ambiente de desenvolvimento. |
+| `FLOWER_BASIC_AUTH` | Credencial de acesso ao Flower no formato `usuario:senha`. |
+| `PORT_KEYDB` | Porta do KeyDB exposta no host em desenvolvimento. |
+| `PORT_FLOWER` | Porta do Flower exposta no host em desenvolvimento. |
 
 As variáveis `SME_*` configuram o SDK Sidecar, que cuida de logs, traces,
 timeout, retry e circuit breaker. O SDK lê os valores do ambiente e do
@@ -83,8 +89,9 @@ make migrate
 ```
 
 A API fica em `http://localhost:<PORT_WEB>/api/v1/` e o debugpy escuta em
-`<PORT_DEBUGPY>`. O código é montado no container, então as alterações
-recarregam sozinhas. Para parar:
+`<PORT_DEBUGPY>`. O worker do Celery inicia com o ambiente de desenvolvimento
+e o Flower fica em `http://localhost:<PORT_FLOWER>/`. O código é montado no
+container, então as alterações recarregam sozinhas. Para parar:
 
 ```bash
 make stop

@@ -64,6 +64,16 @@ APIS_EXTERNAS = {
     },
 }
 
+CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "")
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+CELERY_TASK_IGNORE_RESULT = True
+CELERY_TASK_SEND_SENT_EVENT = True
+CELERY_WORKER_SEND_TASK_EVENTS = True
+CELERY_TIMEZONE = "America/Sao_Paulo"
+KEYDB_URL = os.environ.get("KEYDB_URL", "")
+
 RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "")
 RABBITMQ_EXCHANGE = os.environ.get(
     "RABBITMQ_EXCHANGE", "sme.sgp.calendario.integracao"

@@ -16,8 +16,9 @@ alterações.
 Papel na arquitetura
 --------------------
 
-Este repositório é o backend do domínio. Ele implementa as regras de
-negócio e é o único que acessa o banco ``SGP_CALENDARIO_DB``.
+O microsserviço do Calendário Escolar implementa as regras de negócio
+e gerencia o acesso ao banco ``SGP_CALENDARIO_DB``. A API atende às
+requisições HTTP e o Celery Worker executa tarefas em segundo plano.
 
 .. code-block:: text
 
@@ -31,10 +32,26 @@ negócio e é o único que acessa o banco ``SGP_CALENDARIO_DB``.
            |                                  |
            |                        Transactional Outbox
            |                                  v
-           |                         RabbitMQ (Celery)
+           |                              RabbitMQ
            |                                  |
            v                                  v
    Consumidores REST             SyncWorker ---> SGP_DB (legado)
+
+Processamento assíncrono
+------------------------
+
+A API e o ``SGP-Calendario-Api-Celery-Worker`` usam a mesma imagem e
+rodam em processos separados. A API envia as tarefas do Celery para
+uma fila no KeyDB. O worker consome essa fila e executa as tarefas.
+O Flower acompanha os workers e as tarefas pelos eventos do Celery.
+
+.. code-block:: text
+
+   API do Calendário -> KeyDB (fila de tarefas) -> Celery Worker
+   Celery Worker -> KeyDB (eventos do Celery) -> Flower
+
+O RabbitMQ continua responsável pela entrega das mensagens da
+Transactional Outbox para a integração com o legado.
 
 Componentes do domínio
 ----------------------
@@ -50,16 +67,18 @@ Componentes do domínio
    * - SME-SGP-Calendario-BFF
      - Agregação e adaptação de APIs para o frontend.
    * - SME-SGP-Calendario-Microsservico
-     - Regras de negócio e persistência do domínio (este repositório).
-   * - SME-SGP-Calendario-EventWorker
-     - Processamento assíncrono com Celery.
+     - Regras de negócio e persistência do domínio.
+   * - SGP-Calendario-Api-Celery-Worker
+     - Execução das tarefas assíncronas da API do Calendário.
    * - SME-SGP-Calendario-SyncWorker
      - Sincronização com o banco legado.
    * - SME-SGP-Calendario-ProjectionWorker
      - Atualização de projeções e consultas agregadas.
 
-Infraestrutura de apoio: PostgreSQL, RabbitMQ, KeyDB (cache), Apache
-Airflow (cargas e reconciliações) e SME-Identidade (autenticação).
+O PostgreSQL armazena os dados do domínio. O KeyDB atua como broker
+do Celery e o RabbitMQ atende à integração com o legado. A arquitetura
+prevê também o Apache Airflow para cargas e reconciliações e o
+SME-Identidade para autenticação.
 
 Integrações
 -----------
@@ -89,7 +108,7 @@ Limites de responsabilidade
 - O domínio é o dono exclusivo dos dados de calendário.
 - Nenhum sistema externo acessa o banco diretamente: toda integração é
   por API REST ou por eventos no RabbitMQ.
-- Eventos são publicados somente via Transactional Outbox.
+- Os eventos de integração são publicados via Transactional Outbox.
 - O comportamento funcional do legado é preservado.
 
 Estratégia de migração
