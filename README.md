@@ -46,6 +46,13 @@ cp .env.example .env
 | `PORT_WEB`, `PORT_DEBUGPY` | Portas expostas no host em desenvolvimento. |
 | `ABRANGENCIA_API_URL` | URL base do MS-Abrangência, já com `/api/abrangencia`. |
 | `ABRANGENCIA_API_KEY` | Chave enviada ao MS-Abrangência no header `X-API-Key`. |
+| `INSTITUCIONAL_API_URL` | URL base do MS Institucional, já com `/api/v1/institucional`. |
+| `INSTITUCIONAL_API_KEY` | Chave enviada ao MS Institucional no header `X-API-Key`. |
+| `CELERY_BROKER_URL` | URL do banco lógico do KeyDB usado como broker pela API, worker e Flower. |
+| `KEYDB_PASSWORD` | Senha do container KeyDB no ambiente de desenvolvimento. |
+| `FLOWER_BASIC_AUTH` | Credencial de acesso ao Flower no formato `usuario:senha`. |
+| `PORT_KEYDB` | Porta do KeyDB exposta no host em desenvolvimento. |
+| `PORT_FLOWER` | Porta do Flower exposta no host em desenvolvimento. |
 
 As variáveis `SME_*` configuram o SDK Sidecar, que cuida de logs, traces,
 timeout, retry e circuit breaker. O SDK lê os valores do ambiente e do
@@ -81,8 +88,9 @@ make migrate
 ```
 
 A API fica em `http://localhost:<PORT_WEB>/api/v1/` e o debugpy escuta em
-`<PORT_DEBUGPY>`. O código é montado no container, então as alterações
-recarregam sozinhas. Para parar:
+`<PORT_DEBUGPY>`. O worker do Celery inicia com o ambiente de desenvolvimento
+e o Flower fica em `http://localhost:<PORT_FLOWER>/`. O código é montado no
+container, então as alterações recarregam sozinhas. Para parar:
 
 ```bash
 make stop
@@ -169,6 +177,10 @@ usuário que executa a ação, que fica gravado na auditoria:
 
 | Método | Rota | Autenticação | Descrição |
 |--------|------|--------------|-----------|
+| GET | `/api/v1/abrangencia/anos-letivos` | Bearer | Lista os anos letivos disponíveis para o perfil ativo, com os filtros opcionais `considera_historico` e `ano_minimo` |
+| GET | `/api/v1/abrangencia/calendarios` | Bearer | Lista paginada dos calendários disponíveis nas abrangências atual e histórica do perfil, com filtros opcionais de ano letivo, nome, modalidade e período |
+| GET | `/api/v1/abrangencia/dres` | Bearer | Lista as DREs disponíveis para o perfil ativo, com filtros opcionais de histórico, modalidade, período, ano letivo e texto |
+| GET | `/api/v1/abrangencia/dres/{codigo_dre}/ues` | Bearer | Lista as UEs da DRE disponíveis para o perfil ativo, com filtros opcionais de histórico, modalidade, período, ano letivo, texto, anos de turma e novas UEs |
 | GET | `/api/v1/calendarios/tipos` | Aberta (provisório) | Lista paginada de tipos de calendário (`pagina_atual`, `tamanho_pagina`) |
 | POST | `/api/v1/calendarios/tipos` | Aberta (provisório) | Cadastra um tipo de calendário e responde 201 com o registro criado |
 | GET | `/api/v1/calendarios/tipos/{codigo_uuid}` | Aberta (provisório) | Consulta um tipo de calendário pelo código |

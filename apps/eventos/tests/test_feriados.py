@@ -8,10 +8,6 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from apps.abrangencia.constants import TipoNivelAcesso
-from apps.abrangencia.dominio.abrangencia_vigente import (
-    ABRANGENCIA_SME,
-    AbrangenciaVigente,
-)
 from apps.calendario.models import FeriadoCalendario, TipoCalendario
 from apps.core.constants import (
     CodigoTipoEvento,
@@ -30,6 +26,9 @@ from apps.core.tests.test_bearer import (
 )
 from apps.core.tests.usuarios import autenticar_usuario
 from apps.eventos.models import Evento, EventoTipo
+from apps.eventos.tests.test_services import servico_abrangencia_falso
+
+MS_ABRANGENCIA = "apps.abrangencia.conferencia.ServicoAbrangencia"
 
 
 @override_settings(
@@ -42,6 +41,10 @@ class FeriadosApiTest(TestCase):
 
     def setUp(self) -> None:
         """Cria um catálogo móvel depois de um calendário existente."""
+        patcher = patch(MS_ABRANGENCIA)
+        self.addCleanup(patcher.stop)
+        self.ms_abrangencia = patcher.start()
+        self.ms_abrangencia.return_value = servico_abrangencia_falso()
         self.cliente = APIClient()
         autenticar_usuario(self.cliente)
         self.calendario = TipoCalendario.objects.create(
@@ -216,6 +219,9 @@ class FeriadosApiTest(TestCase):
             (TipoNivelAcesso.UE, [], [("100002", "900002")]),
         ):
             with self.subTest(nivel=nivel):
+                self.ms_abrangencia.return_value = servico_abrangencia_falso(
+                    nivel, dres, ues
+                )
                 autenticar_usuario(
                     self.cliente,
                     permissoes=["88"],
@@ -247,27 +253,17 @@ class FeriadosApiTest(TestCase):
         for nivel in (TipoNivelAcesso.DRE, TipoNivelAcesso.UE):
             with (
                 self.subTest(nivel=nivel),
-                patch(
-                    "apps.eventos.permissoes_feriado.ServicoAbrangencia"
-                ) as servico,
+                patch(MS_ABRANGENCIA) as servico,
             ):
-                servico.return_value.obter_vigente.return_value = (
-                    AbrangenciaVigente(
-                        nivel,
-                        frozenset({"100001"}),
-                        frozenset({("100001", "900001")}),
-                    )
+                servico.return_value = servico_abrangencia_falso(
+                    nivel, ["100001"], [("100001", "900001")]
                 )
                 resposta = cliente.post(self.url, self.corpo, format="json")
                 self.assertEqual(resposta.status_code, 403, resposta.data)
                 self.assertEqual(resposta.data["codigo"], "PERMISSION_DENIED")
                 servico.return_value.obter_vigente.assert_called_once()
         self.assertFalse(Evento.objects.exists())
-        with patch(
-            "apps.eventos.permissoes_feriado.ServicoAbrangencia"
-        ) as servico:
-            servico.return_value.obter_vigente.return_value = ABRANGENCIA_SME
-            resposta = cliente.post(self.url, self.corpo, format="json")
+        resposta = cliente.post(self.url, self.corpo, format="json")
         self.assertEqual(resposta.status_code, 200, resposta.data)
 
     def test_ms_indisponivel_nao_inclui_como_sme(self) -> None:
@@ -276,14 +272,12 @@ class FeriadosApiTest(TestCase):
         cliente.credentials(
             HTTP_AUTHORIZATION=f"Bearer {gerar_token(roles=['89'])}"
         )
-        with patch(
-            "apps.eventos.permissoes_feriado.ServicoAbrangencia"
-        ) as servico:
-            servico.return_value.obter_vigente.side_effect = ErroDominio(
-                "ABRANGENCIA_INDISPONIVEL",
-                "Não foi possível confirmar o perfil.",
-            )
-            resposta = cliente.post(self.url, self.corpo, format="json")
+        servico = self.ms_abrangencia.return_value
+        servico.obter_vigente.side_effect = ErroDominio(
+            "ABRANGENCIA_INDISPONIVEL",
+            "Não foi possível confirmar o perfil.",
+        )
+        resposta = cliente.post(self.url, self.corpo, format="json")
         self.assertEqual(resposta.status_code, 503)
         self.assertFalse(Evento.objects.exists())
 

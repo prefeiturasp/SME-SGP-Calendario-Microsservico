@@ -9,7 +9,9 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 from django.utils import timezone
 
+from apps.abrangencia.conferencia import ConferenciaAbrangencia
 from apps.abrangencia.constants import TipoNivelAcesso
+from apps.abrangencia.services import ServicoAbrangencia
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
     PAGINA_PADRAO_PAGINACAO,
@@ -54,28 +56,45 @@ from apps.fechamento.repository import (
 )
 from apps.fechamento.validators import (
     abrangencia,
-    quantidade_bimestres,
     validar_bimestres,
     validar_periodo,
     validar_sobreposicao,
 )
+from apps.institucional.services import ServicoInstitucional
 from apps.motor_dias_letivos.dominio.dados_calendario import Escopo
 from apps.motor_dias_letivos.dominio.politicas_calendario import obter_politica
 from apps.motor_dias_letivos.services import registrar_mudanca_no_calendario
+
+
+def _escopo_informado(
+    dados: Mapping[str, Any],
+) -> tuple[str | None, str | None]:
+    """Lê os códigos de DRE e UE recebidos; vazio vale como nulo."""
+    return dados.get("dre_codigo") or None, dados.get("ue_codigo") or None
 
 
 class ServicoReabertura:
     """Define os casos de uso da reabertura de fechamento."""
 
     def __init__(
-        self, repositorio: RepositorioReabertura | None = None
+        self,
+        repositorio: RepositorioReabertura | None = None,
+        servico_institucional: ServicoInstitucional | None = None,
+        *,
+        abrangencia: ConferenciaAbrangencia,
     ) -> None:
-        """Configura o repositório usado pelo serviço.
+        """Configura o repositório e a abrangência do usuário.
 
         Args:
             repositorio: Consultas e gravações de reabertura.
+            servico_institucional: Consulta das DREs e UEs no EOL.
+            abrangencia: Escopos que o perfil ativo consulta e grava.
         """
         self._repositorio = repositorio or RepositorioReabertura()
+        self._servico_institucional = (
+            servico_institucional or ServicoInstitucional()
+        )
+        self._abrangencia = abrangencia
 
     def listar(self, filtro: Mapping[str, Any]) -> RespostaPaginada:
         """Lista uma página das reaberturas de um escopo do calendário.
@@ -90,15 +109,17 @@ class ServicoReabertura:
             e metadados da paginação com a página a partir de 1.
 
         Raises:
-            ErroDominio: ``UE_SEM_DRE`` quando a UE vem sem DRE e
+            ErroDominio: ``UE_SEM_DRE`` quando a UE vem sem DRE,
                 ``CALENDARIO_NAO_ENCONTRADO`` quando o calendário não
-                existe ou foi excluído.
+                existe ou foi excluído e ``PERMISSION_DENIED`` quando o
+                escopo está fora da abrangência do usuário.
         """
         dre_codigo = filtro.get("dre_codigo") or None
         ue_codigo = filtro.get("ue_codigo") or None
         if ue_codigo and not dre_codigo:
             raise erro_reabertura(CodigoErroReabertura.UE_SEM_DRE)
         calendario = self._calendario(filtro["tipo_calendario_uuid"])
+        self._abrangencia.conferir_visao(calendario, dre_codigo, ue_codigo)
         pagina = filtro.get("pagina_atual") or PAGINA_PADRAO_PAGINACAO
         tamanho = min(
             filtro.get("tamanho_pagina") or QUANTIDADE_REGISTROS_PADRAO,
@@ -107,9 +128,7 @@ class ServicoReabertura:
         resposta = self._repositorio.listar_por_escopo(
             calendario["id"], dre_codigo, ue_codigo, pagina - 1, tamanho
         )
-        quantidade = quantidade_bimestres(
-            calendario["modalidade_id"], calendario["ano_letivo"]
-        )
+        quantidade = obter_politica(calendario["periodo"]).quantidade_bimestres
         itens = [
             {**item, "quantidade_bimestres_calendario": quantidade}
             for item in resposta["itens"]
@@ -127,7 +146,8 @@ class ServicoReabertura:
 
         Raises:
             ErroDominio: ``REABERTURA_NAO_ENCONTRADA`` quando ela não
-                existe, foi excluída ou recusada.
+                existe, foi excluída ou recusada e ``PERMISSION_DENIED``
+                quando está fora da abrangência do usuário.
         """
         try:
             reabertura = self._repositorio.obter_por_uuid(codigo_uuid)
@@ -135,11 +155,14 @@ class ServicoReabertura:
             raise erro_reabertura(
                 CodigoErroReabertura.REABERTURA_NAO_ENCONTRADA
             ) from None
+        self._abrangencia.conferir_visao(
+            reabertura, reabertura["dre_codigo"], reabertura["ue_codigo"]
+        )
         return {
             **reabertura,
-            "quantidade_bimestres_calendario": quantidade_bimestres(
-                reabertura["modalidade_id"], reabertura["ano_letivo"]
-            ),
+            "quantidade_bimestres_calendario": obter_politica(
+                reabertura["periodo"]
+            ).quantidade_bimestres,
             "abrangencia": abrangencia(
                 reabertura["dre_codigo"], reabertura["ue_codigo"]
             ),
@@ -148,7 +171,7 @@ class ServicoReabertura:
     def cadastrar(
         self, dados: Mapping[str, Any], usuario: UsuarioAuditoria
     ) -> dict[str, Any]:
-        """Cadastra uma reabertura aprovada, em qualquer abrangência e ano.
+        """Cadastra uma reabertura aprovada no escopo do usuário.
 
         Não cria evento e não depende do período de fechamento.
 
@@ -162,11 +185,16 @@ class ServicoReabertura:
         Raises:
             ErroDominio: Quando alguma regra da reabertura é violada.
         """
+        self._abrangencia.conferir_escrita(
+            self._calendario(dados["tipo_calendario_uuid"]),
+            *_escopo_informado(dados),
+        )
+        escopo = self._escopo(*_escopo_informado(dados))
         with transaction.atomic():
             calendario = self._calendario(
                 dados["tipo_calendario_uuid"], bloquear=True
             )
-            campos = self._validar(dados, calendario, ignorar_id=None)
+            campos = self._validar(dados, calendario, escopo, ignorar_id=None)
             codigo_uuid = self._repositorio.inserir(
                 campos, dados["bimestres"], usuario
             )
@@ -190,23 +218,30 @@ class ServicoReabertura:
 
         Raises:
             ErroDominio: ``REABERTURA_NAO_ENCONTRADA``,
-                ``CALENDARIO_NAO_PODE_SER_ALTERADO`` ou outra regra da
-                reabertura violada.
+                ``CALENDARIO_NAO_PODE_SER_ALTERADO``, ``PERMISSION_DENIED``
+                quando o escopo atual ou o novo está fora da abrangência
+                do usuário, ou outra regra da reabertura violada.
         """
+        atual = self._para_alteracao(codigo_uuid, dados)
+        calendario = self._calendario(atual["tipo_calendario__codigo_uuid"])
+        self._abrangencia.conferir_escrita(
+            calendario, atual["dre_id"], atual["ue_id"]
+        )
+        self._abrangencia.conferir_escrita(
+            calendario, *_escopo_informado(dados)
+        )
+        escopo = self._escopo(*_escopo_informado(dados))
         with transaction.atomic():
-            try:
-                atual = self._repositorio.obter_para_alteracao(codigo_uuid)
-            except ObjectDoesNotExist:
-                raise erro_reabertura(
-                    CodigoErroReabertura.REABERTURA_NAO_ENCONTRADA
-                ) from None
-            calendario_atual = atual["tipo_calendario__codigo_uuid"]
-            if dados["tipo_calendario_uuid"] != calendario_atual:
-                raise erro_reabertura(
-                    CodigoErroReabertura.CALENDARIO_NAO_PODE_SER_ALTERADO
-                )
-            calendario = self._calendario(calendario_atual, bloquear=True)
-            campos = self._validar(dados, calendario, ignorar_id=atual["id"])
+            atual = self._para_alteracao(codigo_uuid, dados, bloquear=True)
+            calendario = self._calendario(
+                atual["tipo_calendario__codigo_uuid"], bloquear=True
+            )
+            self._abrangencia.conferir_escrita(
+                calendario, atual["dre_id"], atual["ue_id"]
+            )
+            campos = self._validar(
+                dados, calendario, escopo, ignorar_id=atual["id"]
+            )
             self._repositorio.atualizar(
                 atual["id"], campos, dados["bimestres"], usuario
             )
@@ -223,47 +258,56 @@ class ServicoReabertura:
 
         Raises:
             ErroDominio: ``EXCLUSAO_SEM_REGISTROS`` quando algum código
-                não é de uma reabertura ativa; nesse caso nada é
-                excluído.
+                não é de uma reabertura ativa e ``PERMISSION_DENIED``
+                quando alguma está fora da abrangência do usuário; nesses
+                casos nada é excluído.
         """
         codigos = set(codigos_uuid)
         with transaction.atomic():
-            ids = self._repositorio.listar_ids_ativos(list(codigos))
-            if len(ids) != len(codigos):
+            reaberturas = self._repositorio.listar_ativas(list(codigos))
+            if len(reaberturas) != len(codigos):
                 raise erro_reabertura(
                     CodigoErroReabertura.EXCLUSAO_SEM_REGISTROS
                 )
-            self._repositorio.excluir(list(ids.values()), usuario)
+            for reabertura in reaberturas:
+                self._abrangencia.conferir_escrita(
+                    reabertura,
+                    reabertura["dre_codigo"],
+                    reabertura["ue_codigo"],
+                )
+            self._repositorio.excluir(
+                [reabertura["id"] for reabertura in reaberturas], usuario
+            )
 
     def _validar(
         self,
         dados: Mapping[str, Any],
         calendario: Mapping[str, Any],
+        escopo: tuple[str | None, str | None],
         ignorar_id: int | None,
     ) -> dict[str, Any]:
-        """Aplica as regras de gravação e resolve DRE e UE.
+        """Aplica as regras de gravação e monta os campos.
 
         Args:
             dados: Dados recebidos.
-            calendario: Id, ano letivo e modalidade do calendário.
+            calendario: Id, ano letivo, modalidade e período do calendário.
+            escopo: Códigos EOL da DRE e da UE, já validados.
             ignorar_id: Reabertura em alteração, que não conflita
                 consigo mesma.
 
         Returns:
-            Campos para gravar, com os ids internos de DRE e UE.
+            Campos para gravar, com os códigos EOL de DRE e UE.
 
         Raises:
-            ErroDominio: Quando alguma regra da reabertura é violada.
+            ErroDominio: Quando alguma regra da reabertura é violada ou o
+                escopo está fora da abrangência do usuário.
         """
-        dre_codigo = dados.get("dre_codigo") or None
-        ue_codigo = dados.get("ue_codigo") or None
-        dre_id, ue_id = self._escopo(dre_codigo, ue_codigo)
+        dre_id, ue_id = escopo
+        self._abrangencia.conferir_escrita(calendario, dre_id, ue_id)
         validar_periodo(dados["data_inicio"], dados["data_fim"])
         validar_bimestres(
             dados["bimestres"],
-            quantidade_bimestres(
-                calendario["modalidade_id"], calendario["ano_letivo"]
-            ),
+            obter_politica(calendario["periodo"]).quantidade_bimestres,
         )
         validar_sobreposicao(
             dados["data_inicio"],
@@ -283,15 +327,15 @@ class ServicoReabertura:
 
     def _escopo(
         self, dre_codigo: str | None, ue_codigo: str | None
-    ) -> tuple[int | None, int | None]:
-        """Resolve os códigos de DRE e UE nos ids internos.
+    ) -> tuple[str | None, str | None]:
+        """Valida e devolve os códigos EOL do escopo.
 
         Args:
             dre_codigo: Código da DRE, ou nulo para toda a rede.
             ue_codigo: Código da UE, ou nulo para todas as UEs.
 
         Returns:
-            Ids internos da DRE e da UE, nulos quando não informadas.
+            Códigos EOL da DRE e da UE, nulos quando não informadas.
 
         Raises:
             ErroDominio: ``UE_SEM_DRE``, ``DRE_NAO_ENCONTRADA``,
@@ -301,17 +345,55 @@ class ServicoReabertura:
             raise erro_reabertura(CodigoErroReabertura.UE_SEM_DRE)
         if not dre_codigo:
             return None, None
-        dre_id = self._repositorio.obter_dre_id(dre_codigo)
-        if dre_id is None:
+        dre = self._servico_institucional.obter_dre(dre_codigo)
+        if dre is None:
             raise erro_reabertura(CodigoErroReabertura.DRE_NAO_ENCONTRADA)
         if not ue_codigo:
-            return dre_id, None
-        ue = self._repositorio.obter_ue(ue_codigo)
+            return dre_codigo, None
+        ue = self._servico_institucional.obter_ue(ue_codigo)
         if ue is None:
             raise erro_reabertura(CodigoErroReabertura.UE_NAO_ENCONTRADA)
-        if ue["dre_id"] != dre_id:
+        if ue["dre_codigo"] != dre_codigo:
             raise erro_reabertura(CodigoErroReabertura.UE_FORA_DA_DRE)
-        return dre_id, ue["id"]
+        return dre_codigo, ue_codigo
+
+    def _para_alteracao(
+        self,
+        codigo_uuid: UUID,
+        dados: Mapping[str, Any],
+        *,
+        bloquear: bool = False,
+    ) -> dict[str, Any]:
+        """Obtém a reabertura que será alterada no mesmo calendário.
+
+        Args:
+            codigo_uuid: Código UUID da reabertura.
+            dados: Dados recebidos, com o calendário informado.
+            bloquear: Bloqueia a reabertura até o fim da transação.
+
+        Returns:
+            Id, código UUID do calendário e escopo gravado da reabertura.
+
+        Raises:
+            ErroDominio: ``REABERTURA_NAO_ENCONTRADA`` ou
+                ``CALENDARIO_NAO_PODE_SER_ALTERADO``.
+        """
+        try:
+            atual = self._repositorio.obter_para_alteracao(
+                codigo_uuid, bloquear=bloquear
+            )
+        except ObjectDoesNotExist:
+            raise erro_reabertura(
+                CodigoErroReabertura.REABERTURA_NAO_ENCONTRADA
+            ) from None
+        if (
+            dados["tipo_calendario_uuid"]
+            != atual["tipo_calendario__codigo_uuid"]
+        ):
+            raise erro_reabertura(
+                CodigoErroReabertura.CALENDARIO_NAO_PODE_SER_ALTERADO
+            )
+        return atual
 
     def _calendario(
         self, codigo_uuid: UUID, *, bloquear: bool = False
@@ -323,7 +405,7 @@ class ServicoReabertura:
             bloquear: Bloqueia o calendário até o fim da transação.
 
         Returns:
-            Id, ano letivo e modalidade do calendário.
+            Id, ano letivo, modalidade e período do calendário.
 
         Raises:
             ErroDominio: ``CALENDARIO_NAO_ENCONTRADO`` quando o calendário
@@ -386,6 +468,7 @@ class ServicoPeriodoFechamento:
         self.repositorio_evento_fechamento = (
             repositorio_evento_fechamento or RepositorioEventoFechamento()
         )
+        self.servico_abrangencia = ServicoAbrangencia()
 
     @staticmethod
     def normalizar_aplicacao(valor: object) -> Aplicacao:
@@ -414,12 +497,16 @@ class ServicoPeriodoFechamento:
             ) from erro
 
     def consultar(
-        self, tipo_calendario_uuid: UUID, aplicacao: object = None
+        self,
+        tipo_calendario_uuid: UUID,
+        usuario: UsuarioAuditoria,
+        aplicacao: object = None,
     ) -> dict[str, object]:
         """Consulta o fechamento ou usa os períodos como valores iniciais."""
         calendario, periodos, fechamento, aplicacao_normalizada = (
             self._carregar_consulta(tipo_calendario_uuid, aplicacao)
         )
+        self._conferir_abrangencia(calendario, usuario)
         return self._formatar(
             calendario,
             periodos,
@@ -485,7 +572,8 @@ class ServicoPeriodoFechamento:
         aplicacao_normalizada = self.normalizar_aplicacao(aplicacao)
         try:
             calendario = self.repositorio.obter_calendario(
-                tipo_calendario_uuid
+                tipo_calendario_uuid=tipo_calendario_uuid,
+                com_modalidade_uuid=True,
             )
         except ObjectDoesNotExist as erro:
             raise PeriodoFechamentoError(
@@ -538,6 +626,33 @@ class ServicoPeriodoFechamento:
             ),
         }
 
+    def _conferir_abrangencia(
+        self,
+        calendario: Mapping[str, object],
+        usuario: UsuarioAuditoria | None,
+    ) -> None:
+        """Valida o acesso quando a operação veio de usuário autenticado.
+
+        Args:
+            calendario: Tipo de calendário da operação.
+            usuario: Usuário e perfil usados na validação, quando informados.
+
+        Returns:
+            None: A função apenas valida o acesso ao calendário.
+
+        Raises:
+            ErroDominio: Quando o calendário está fora da abrangência ou
+                não é possível confirmar o acesso do usuário.
+        """
+        if usuario is None or usuario.perfil is None:
+            return
+
+        self.servico_abrangencia.conferir_tipo_calendario(
+            usuario,
+            cast(int, calendario["ano_letivo"]),
+            cast(UUID | None, calendario["modalidade__codigo_uuid"]),
+        )
+
     @transaction.atomic
     def salvar(
         self,
@@ -549,13 +664,16 @@ class ServicoPeriodoFechamento:
         tipo_calendario_uuid = cast(UUID, dados["tipoCalendarioId"])
         try:
             calendario = self.repositorio.obter_calendario(
-                tipo_calendario_uuid
+                tipo_calendario_uuid=tipo_calendario_uuid,
+                com_modalidade_uuid=True,
             )
         except ObjectDoesNotExist as erro:
             raise PeriodoFechamentoError(
                 PERIODO_FECHAMENTO_CALENDARIO_NAO_ENCONTRADO,
                 MENSAGEM_CALENDARIO_NAO_ENCONTRADO,
             ) from erro
+
+        self._conferir_abrangencia(calendario, usuario)
 
         tipo_calendario_id = cast(int, calendario["id"])
         periodos = self.repositorio.listar_periodos(tipo_calendario_id)

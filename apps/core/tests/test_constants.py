@@ -42,9 +42,9 @@ class TestConstantesCalendario(SimpleTestCase):
                 "SGP": 1,
                 "SONDAGEM_APLICACAO": 2,
                 "SONDAGEM_DIGITACAO": 3,
-            }
+            },
         )
-        
+
     def test_modalidades_pedagogicas(self) -> None:
         """Mantém os códigos pedagógicos usados pelo legado."""
         self.assertEqual(

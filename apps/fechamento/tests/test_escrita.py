@@ -2,12 +2,16 @@
 
 from datetime import date, datetime
 from typing import Any
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 from django.db import connection
 from django.test import TestCase, override_settings
 
+from apps.abrangencia.conferencia import ConferenciaAbrangencia
 from apps.abrangencia.constants import TipoNivelAcesso
+from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
+from apps.abrangencia.services import ServicoAbrangencia
 from apps.calendario.models import (
     PeriodoEscolar,
     PeriodoFechamento,
@@ -36,6 +40,7 @@ from apps.fechamento.tests.test_repository import (
     RepositorioReaberturaBase,
     _local,
 )
+from apps.institucional.services import ServicoInstitucional
 
 USUARIO = UsuarioAuditoria(nome="Pessoa de Teste", rf="000123")
 OUTRO_USUARIO = UsuarioAuditoria(nome="Outra Pessoa", rf="000456")
@@ -47,7 +52,35 @@ class EscritaBase(RepositorioReaberturaBase):
     def setUp(self) -> None:
         """Cria o serviço."""
         super().setUp()
-        self.servico = ServicoReabertura(self.repositorio)
+        self.servico_institucional = MagicMock(spec=ServicoInstitucional)
+        self.servico_institucional.obter_dre.side_effect = self._obter_dre
+        self.servico_institucional.obter_ue.side_effect = self._obter_ue
+        self.abrangencia = MagicMock(spec=ConferenciaAbrangencia)
+        self.servico = ServicoReabertura(
+            self.repositorio,
+            self.servico_institucional,
+            abrangencia=self.abrangencia,
+        )
+
+    @staticmethod
+    def _obter_dre(codigo: str) -> dict[str, str] | None:
+        """Devolve uma DRE fictícia para códigos conhecidos."""
+        if codigo not in (DRE_A, DRE_B):
+            return None
+        return {"codigo": codigo, "nome": f"DRE {codigo}", "sigla": codigo}
+
+    @staticmethod
+    def _obter_ue(codigo: str) -> dict[str, str] | None:
+        """Devolve uma UE fictícia vinculada à DRE A."""
+        if codigo not in (UE_A, UE_B):
+            return None
+        return {
+            "codigo": codigo,
+            "nome": f"UE {codigo}",
+            "dre_codigo": DRE_A,
+            "dre_nome": "DRE A",
+            "dre_sigla": "DRE-A",
+        }
 
     def _dados(self, **campos: Any) -> dict[str, Any]:
         """Monta os dados de uma reabertura da rede no calendário EJA."""
@@ -86,8 +119,8 @@ class CadastrarTest(EscritaBase):
         self.assertEqual(reabertura.aplicacao, APLICACAO_SGP)
         self.assertIs(reabertura.migrado, False)
         self.assertIs(reabertura.excluido, False)
-        self.assertEqual(reabertura.dre_id, self.dre_a.id)
-        self.assertEqual(reabertura.ue_id, self.ue_a.id)
+        self.assertEqual(reabertura.dre_id, DRE_A)
+        self.assertEqual(reabertura.ue_id, UE_A)
         self.assertEqual(reabertura.inicio, _local(2026, 7, 4))
         self.assertEqual(reabertura.fim, _local(2026, 9, 14))
         self.assertEqual(reabertura.criado_por, "Pessoa de Teste")
@@ -131,7 +164,7 @@ class CadastrarTest(EscritaBase):
 
     def test_regras_que_recusam_o_cadastro(self) -> None:
         """Cada regra violada tem o seu código e nada é gravado."""
-        casos = (
+        casos: tuple[tuple[dict[str, Any], str], ...] = (
             ({"ue_codigo": UE_A}, "UE_SEM_DRE"),
             ({"dre_codigo": "199999"}, "DRE_NAO_ENCONTRADA"),
             (
@@ -226,8 +259,8 @@ class AprovacaoTest(EscritaBase):
     def test_alteracao_de_ue_em_outro_ano_fica_aprovada(self) -> None:
         """A alteração de UE fora do ano atual grava aprovada."""
         reabertura = self._reabertura(
-            dre=self.dre_a,
-            ue=self.ue_a,
+            dre_id=DRE_A,
+            ue_id=UE_A,
             status=StatusReabertura.AGUARDANDO_APROVACAO,
         )
         self._calendario_do_ano(2025)
@@ -249,10 +282,11 @@ class SobreposicaoTest(EscritaBase):
     def setUp(self) -> None:
         """Cria uma reabertura de 10/08 a 20/08 em cada escopo."""
         super().setUp()
-        periodo = {"inicio": _local(2026, 8, 10), "fim": _local(2026, 8, 20)}
-        self.rede = self._reabertura(**periodo)
-        self._reabertura(dre=self.dre_a, **periodo)
-        self._reabertura(dre=self.dre_a, ue=self.ue_a, **periodo)
+        inicio = _local(2026, 8, 10)
+        fim = _local(2026, 8, 20)
+        self.rede = self._reabertura(inicio=inicio, fim=fim)
+        self._reabertura(dre_id=DRE_A, inicio=inicio, fim=fim)
+        self._reabertura(dre_id=DRE_A, ue_id=UE_A, inicio=inicio, fim=fim)
 
     def test_cruzamentos_sao_recusados_em_cada_escopo(self) -> None:
         """Total, parcial, contida e bordas cruzam, nos três escopos."""
@@ -263,7 +297,7 @@ class SobreposicaoTest(EscritaBase):
             (date(2026, 8, 1), date(2026, 8, 10)),
             (date(2026, 8, 20), date(2026, 8, 30)),
         )
-        escopos = (
+        escopos: tuple[dict[str, Any], ...] = (
             {},
             {"dre_codigo": DRE_A},
             {"dre_codigo": DRE_A, "ue_codigo": UE_A},
@@ -292,7 +326,7 @@ class SobreposicaoTest(EscritaBase):
         FechamentoReabertura.objects.filter(id=self.rede.id).update(
             excluido=True
         )
-        casos = (
+        casos: tuple[dict[str, Any], ...] = (
             {"data_inicio": date(2026, 8, 21), "data_fim": date(2026, 8, 30)},
             {"dre_codigo": DRE_B},
             {"dre_codigo": DRE_A, "ue_codigo": UE_B},
@@ -311,7 +345,7 @@ class SobreposicaoTest(EscritaBase):
     def test_aguardando_aprovacao_conta(self) -> None:
         """Reabertura aguardando aprovação também ocupa o período."""
         self._reabertura(
-            dre=self.dre_b,
+            dre_id=DRE_B,
             inicio=_local(2026, 10, 1),
             fim=_local(2026, 10, 5),
             status=StatusReabertura.AGUARDANDO_APROVACAO,
@@ -332,8 +366,8 @@ class SobreposicaoTest(EscritaBase):
 
     def test_registro_sem_datas_nao_conflita(self) -> None:
         """Registros carregados sem início ou fim ficam de fora."""
-        self._reabertura(dre=self.dre_b)
-        FechamentoReabertura.objects.filter(dre=self.dre_b).update(inicio=None)
+        self._reabertura(dre_id=DRE_B)
+        FechamentoReabertura.objects.filter(dre_id=DRE_B).update(inicio=None)
 
         self.servico.cadastrar(self._dados(dre_codigo=DRE_B), USUARIO)
 
@@ -345,7 +379,7 @@ class AlterarTest(EscritaBase):
         """Cria uma reabertura de DRE com os bimestres 1 e 2."""
         super().setUp()
         self.reabertura = self._reabertura(
-            dre=self.dre_a,
+            dre_id=DRE_A,
             bimestres=(1, 2),
             criado_por="Pessoa de Teste",
             criado_rf="000123",
@@ -390,7 +424,7 @@ class AlterarTest(EscritaBase):
 
         reabertura = FechamentoReabertura.objects.get(id=self.reabertura.id)
         self.assertEqual(reabertura.descricao, "Nova descrição")
-        self.assertEqual(reabertura.ue_id, self.ue_a.id)
+        self.assertEqual(reabertura.ue_id, UE_A)
         self.assertEqual(reabertura.inicio, _local(2026, 7, 10))
         self.assertEqual(reabertura.fim, _local(2026, 7, 20))
         self.assertEqual(reabertura.status, StatusReabertura.APROVADA)
@@ -438,7 +472,7 @@ class AlterarTest(EscritaBase):
     def test_conflita_com_outra_do_mesmo_escopo(self) -> None:
         """Outra reabertura da DRE impede o novo período."""
         self._reabertura(
-            dre=self.dre_a,
+            dre_id=DRE_A,
             inicio=_local(2026, 10, 1),
             fim=_local(2026, 10, 10),
         )
@@ -568,6 +602,173 @@ class ExcluirTest(EscritaBase):
         )
 
 
+class AbrangenciaEscritaTest(EscritaBase):
+    """Confere que a escrita fora da abrangência não grava nada."""
+
+    def setUp(self) -> None:
+        """Usa um perfil de UE que alcança só a UE A da DRE A."""
+        super().setUp()
+        self.ms = MagicMock(spec=ServicoAbrangencia)
+        self.ms.obter_vigente.return_value = AbrangenciaVigente(
+            TipoNivelAcesso.UE, frozenset(), frozenset()
+        )
+        self.ms.listar_ues.side_effect = (
+            lambda login, perfil, dre, historico, *, ano_letivo: (
+                [{"codigo": UE_A, "id": 1, "nome": "UE A"}]
+                if dre == DRE_A and not historico
+                else []
+            )
+        )
+        self.ms.listar_modalidades_de_calendario.return_value = [
+            {"id": self.eja.id, "codigo_uuid": self.eja.codigo_uuid}
+        ]
+        self.servico = self._novo_servico()
+
+    def _assert_fora(self, chamada: Any, *args: Any) -> None:
+        """Confere a recusa e que nenhuma mensagem foi para a outbox."""
+        self.assertEqual(self._erro(chamada, *args), "PERMISSION_DENIED")
+        self.assertFalse(Outbox.objects.exists())
+
+    def test_cadastra_so_na_propria_ue(self) -> None:
+        """A UE fora da lista é recusada; a da lista é gravada."""
+        self._assert_fora(
+            self.servico.cadastrar,
+            self._dados(dre_codigo=DRE_A, ue_codigo=UE_B),
+            USUARIO,
+        )
+        self._assert_fora(
+            self.servico.cadastrar, self._dados(dre_codigo=DRE_A), USUARIO
+        )
+        self.assertFalse(FechamentoReabertura.objects.exists())
+
+        detalhe = self.servico.cadastrar(
+            self._dados(dre_codigo=DRE_A, ue_codigo=UE_A), USUARIO
+        )
+
+        self.assertEqual(detalhe["ue_codigo"], UE_A)
+
+    def test_altera_so_dentro_da_abrangencia(self) -> None:
+        """O escopo atual e o novo precisam estar na abrangência."""
+        de_outra_ue = self._reabertura(dre_id=DRE_A, ue_id=UE_B)
+        da_propria_ue = self._reabertura(
+            dre_id=DRE_A,
+            ue_id=UE_A,
+            inicio=_local(2026, 10, 1),
+            fim=_local(2026, 10, 9),
+        )
+
+        self._assert_fora(
+            self.servico.alterar,
+            de_outra_ue.codigo_uuid,
+            self._dados(dre_codigo=DRE_A, ue_codigo=UE_A),
+            OUTRO_USUARIO,
+        )
+        self._assert_fora(
+            self.servico.alterar,
+            da_propria_ue.codigo_uuid,
+            self._dados(dre_codigo=DRE_A, ue_codigo=UE_B),
+            OUTRO_USUARIO,
+        )
+
+        self.assertFalse(
+            FechamentoReabertura.objects.filter(
+                alterado_rf=OUTRO_USUARIO.rf
+            ).exists()
+        )
+
+    def test_exclusao_com_uma_fora_nao_exclui_o_lote(self) -> None:
+        """Uma reabertura de outra UE impede excluir as demais."""
+        da_propria_ue = self._reabertura(dre_id=DRE_A, ue_id=UE_A)
+        da_rede = self._reabertura(
+            inicio=_local(2026, 10, 1), fim=_local(2026, 10, 9)
+        )
+
+        self._assert_fora(
+            self.servico.excluir,
+            [da_propria_ue.codigo_uuid, da_rede.codigo_uuid],
+            USUARIO,
+        )
+
+        self.assertFalse(
+            FechamentoReabertura.objects.filter(excluido=True).exists()
+        )
+
+    def test_consulta_os_ms_antes_de_travar_o_calendario(self) -> None:
+        """A espera pelos outros serviços não segura a trava."""
+        fora_da_gravacao = len(connection.atomic_blocks)
+        profundidades: list[int] = []
+
+        def registrar(resposta: Any) -> Any:
+            def consultar(*args: Any, **kwargs: Any) -> Any:
+                profundidades.append(len(connection.atomic_blocks))
+                if callable(resposta):
+                    return resposta(*args, **kwargs)
+                return resposta
+
+            return consultar
+
+        for consulta in (
+            self.ms.obter_vigente,
+            self.ms.listar_ues,
+            self.ms.listar_modalidades_de_calendario,
+            self.servico_institucional.obter_dre,
+            self.servico_institucional.obter_ue,
+        ):
+            consulta.side_effect = registrar(
+                consulta.side_effect or consulta.return_value
+            )
+        reabertura = self._reabertura(
+            dre_id=DRE_A,
+            ue_id=UE_A,
+            inicio=_local(2026, 10, 1),
+            fim=_local(2026, 10, 9),
+        )
+
+        self._novo_servico().cadastrar(
+            self._dados(dre_codigo=DRE_A, ue_codigo=UE_A), USUARIO
+        )
+        self._novo_servico().alterar(
+            reabertura.codigo_uuid,
+            self._dados(
+                dre_codigo=DRE_A,
+                ue_codigo=UE_A,
+                data_inicio=date(2026, 10, 1),
+                data_fim=date(2026, 10, 9),
+            ),
+            OUTRO_USUARIO,
+        )
+
+        self.assertEqual(self.servico_institucional.obter_ue.call_count, 2)
+        self.assertEqual(set(profundidades), {fora_da_gravacao})
+
+    def _novo_servico(self) -> ServicoReabertura:
+        """Cria o serviço de uma nova requisição, sem as listas guardadas."""
+        return ServicoReabertura(
+            self.repositorio,
+            self.servico_institucional,
+            abrangencia=ConferenciaAbrangencia(
+                "login", uuid4(), "Fora da abrangência.", self.ms
+            ),
+        )
+
+    def test_sem_resposta_do_ms_nada_e_gravado(self) -> None:
+        """A falha da abrangência desfaz a gravação."""
+        self.ms.listar_ues.side_effect = ErroDominio(
+            "ABRANGENCIA_INDISPONIVEL", "Fora do ar."
+        )
+
+        self.assertEqual(
+            self._erro(
+                self.servico.cadastrar,
+                self._dados(dre_codigo=DRE_A, ue_codigo=UE_A),
+                USUARIO,
+            ),
+            "ABRANGENCIA_INDISPONIVEL",
+        )
+        self.assertFalse(FechamentoReabertura.objects.exists())
+        self.assertFalse(Outbox.objects.exists())
+
+
 class OutboxTest(EscritaBase):
     """Cada linha gravada gera sua mensagem na outbox."""
 
@@ -584,7 +785,9 @@ class OutboxTest(EscritaBase):
 
     def test_cadastro_insere_reabertura_e_bimestres(self) -> None:
         """A reabertura e cada bimestre geram uma inserção."""
-        detalhe = self.servico.cadastrar(self._dados(), USUARIO)
+        detalhe = self.servico.cadastrar(
+            self._dados(dre_codigo=DRE_A, ue_codigo=UE_A), USUARIO
+        )
 
         reabertura = FechamentoReabertura.objects.get(
             codigo_uuid=detalhe["codigo_uuid"]
@@ -608,11 +811,13 @@ class OutboxTest(EscritaBase):
         self.assertEqual(mensagem.codigo_uuid, reabertura.codigo_uuid)
         self.assertEqual(mensagem.payload["descricao"], "Reabertura de teste")
         self.assertEqual(mensagem.payload["criado_rf"], "000123")
+        self.assertEqual(mensagem.payload["dre_id"], DRE_A)
+        self.assertEqual(mensagem.payload["ue_id"], UE_A)
 
     def test_alteracao_sincroniza_bimestres(self) -> None:
         """Retirado gera exclusão, novo gera inserção e mantido nada."""
         reabertura = self._reabertura(
-            dre=self.dre_a,
+            dre_id=DRE_A,
             bimestres=(1, 2),
             tipo_calendario=self.outro_calendario,
         )
@@ -643,6 +848,8 @@ class OutboxTest(EscritaBase):
         )
         alteracao = Outbox.objects.get(tabela=self.TABELA)
         self.assertEqual(alteracao.payload["alterado_rf"], "000456")
+        self.assertEqual(alteracao.payload["dre_id"], DRE_A)
+        self.assertIsNone(alteracao.payload["ue_id"])
         exclusao = Outbox.objects.get(acao=AcaoOutbox.EXCLUIR)
         self.assertEqual(exclusao.codigo_uuid, retirado.codigo_uuid)
         self.assertEqual(exclusao.payload["bimestre"], 1)
@@ -675,7 +882,7 @@ class OutboxTest(EscritaBase):
 
     def test_erro_de_validacao_nao_gera_mensagem(self) -> None:
         """Cadastro, alteração e exclusão recusados não gravam na outbox."""
-        reabertura = self._reabertura(dre=self.dre_a, bimestres=(1, 2))
+        reabertura = self._reabertura(dre_id=DRE_A, bimestres=(1, 2))
 
         self._erro(self.servico.cadastrar, self._dados(bimestres=[5]), USUARIO)
         self._erro(
@@ -842,9 +1049,9 @@ class PeriodosFechamentosEscritaTest(PeriodoFechamentoApiBase):
             EventoFechamento.objects.order_by("id").values_list("id")
         )
         Outbox.objects.all().delete()
-        payload["fechamentosBimestres"][0]["inicioDoFechamento"] = (
-            "2026-02-03T00:00:00-03:00"
-        )
+        payload["fechamentosBimestres"][0][
+            "inicioDoFechamento"
+        ] = "2026-02-03T00:00:00-03:00"
 
         segunda = self.cliente.post(self.url, payload, format="json")
 
@@ -920,9 +1127,9 @@ class PeriodosFechamentosEscritaTest(PeriodoFechamentoApiBase):
         fechamento = self._criar_fechamento(None)
         payload = self._payload_salvar()
         payload["migrado"] = True
-        payload["fechamentosBimestres"][0]["inicioDoFechamento"] = (
-            "2026-02-02T00:00:00-03:00"
-        )
+        payload["fechamentosBimestres"][0][
+            "inicioDoFechamento"
+        ] = "2026-02-02T00:00:00-03:00"
         resposta = self.cliente.post(self.url, payload, format="json")
 
         self.assertEqual(resposta.status_code, 200, resposta.data)
@@ -962,9 +1169,9 @@ class PeriodosFechamentosEscritaTest(PeriodoFechamentoApiBase):
             periodo_fim="2026-04-30T00:00:00-03:00",
         )
         payload = self._payload_salvar()
-        payload["fechamentosBimestres"][0]["periodoEscolarId"] = (
-            periodo_externo.id
-        )
+        payload["fechamentosBimestres"][0][
+            "periodoEscolarId"
+        ] = periodo_externo.id
 
         resposta = self.cliente.post(self.url, payload, format="json")
 
@@ -1058,7 +1265,11 @@ class PeriodosFechamentosEscritaTest(PeriodoFechamentoApiBase):
         for campo in ("inicioDoFechamento", "finalDoFechamento"):
             with self.subTest(campo=campo):
                 payload = self._payload_salvar()
-                payload["fechamentosBimestres"][0].pop(campo)
+                bimestre = payload["fechamentosBimestres"][0]
+                if campo == "inicioDoFechamento":
+                    bimestre.pop("inicioDoFechamento")
+                else:
+                    bimestre.pop("finalDoFechamento")
 
                 resposta = self.cliente.post(self.url, payload, format="json")
 
@@ -1101,9 +1312,9 @@ class PeriodosFechamentosEscritaTest(PeriodoFechamentoApiBase):
         for inicio, final, codigo in casos:
             with self.subTest(codigo=codigo):
                 payload = self._payload_salvar()
-                payload["fechamentosBimestres"][0]["inicioDoFechamento"] = (
-                    inicio
-                )
+                payload["fechamentosBimestres"][0][
+                    "inicioDoFechamento"
+                ] = inicio
                 payload["fechamentosBimestres"][0]["finalDoFechamento"] = final
                 if codigo.endswith("CONCOMITANTES"):
                     payload["fechamentosBimestres"][1][

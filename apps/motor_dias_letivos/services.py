@@ -1,12 +1,14 @@
 """Geração e consulta da visão de dias letivos do calendário."""
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from django.db import transaction
 
+from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.excecoes import ErroDominio
 from apps.motor_dias_letivos import repository
@@ -180,18 +182,79 @@ class ServicoVisaoCalendario:
             ErroDominio: ``VISAO_NAO_GERADA`` se não há visão gravada;
                 ``CALENDARIO_NAO_ENCONTRADO`` se o tipo foi excluído.
         """
-        lida = repository.ler_visao(tipo_calendario_id, ue_codigo)
-        if lida is None and ue_codigo is not None:
-            lida = repository.ler_visao(tipo_calendario_id, None)
-        if lida is None:
-            raise _erro(CodigoErro.VISAO_NAO_GERADA)
-        cabecalho, dias = lida
+        cabecalho, dias = _ler_da_ue_ou_da_sme(
+            repository.ler_visao, tipo_calendario_id, ue_codigo
+        )
         tipo = repository.obter_tipo_calendario(tipo_calendario_id)
         return {
             **_com_data_em_texto(cabecalho),
             **_totais_em_listas(somar_totais(dias, tipo)),
             "dias": [_dia_em_dict(dia) for dia in dias],
         }
+
+    def consultar_dias_letivos(
+        self,
+        tipo_calendario_id: int,
+        abrangencia: AbrangenciaVigente,
+        dre_codigo: str | None = None,
+        ue_codigo: str | None = None,
+    ) -> dict[str, int | bool]:
+        """Retorna o total de dias letivos da visão gravada.
+
+        Sem UE, ou com UE sem visão própria na DRE informada, vale a visão
+        da SME. Evento da DRE não muda a contagem.
+
+        Args:
+            tipo_calendario_id: Id do tipo de calendário.
+            abrangencia: DREs e UEs que o perfil do usuário alcança.
+            dre_codigo: Código da DRE consultada.
+            ue_codigo: Código da UE consultada.
+
+        Returns:
+            Total de dias letivos e se ele está abaixo do mínimo.
+
+        Raises:
+            ErroDominio: ``PERMISSION_DENIED`` fora da abrangência ou
+                ``VISAO_NAO_GERADA``.
+        """
+        abrangencia.conferir_visao(dre_codigo, ue_codigo)
+        cabecalho = _ler_da_ue_ou_da_sme(
+            partial(repository.ler_totais_da_visao, dre_codigo=dre_codigo),
+            tipo_calendario_id,
+            ue_codigo,
+        )
+        return {
+            "dias": cabecalho["total_dias_letivos"],
+            "esta_abaixo_permitido": cabecalho["dias_faltantes"] > 0,
+        }
+
+
+def _ler_da_ue_ou_da_sme[
+    Lida
+](
+    ler: Callable[[int, str | None], Lida | None],
+    tipo_calendario_id: int,
+    ue_codigo: str | None,
+) -> Lida:
+    """Lê a visão da UE ou, sem ela, a da SME.
+
+    Args:
+        ler: Leitura do repository para um calendário e uma UE.
+        tipo_calendario_id: Id do tipo de calendário.
+        ue_codigo: Código da UE.
+
+    Returns:
+        O que a leitura devolveu.
+
+    Raises:
+        ErroDominio: ``VISAO_NAO_GERADA`` se não há visão gravada.
+    """
+    lida = ler(tipo_calendario_id, ue_codigo)
+    if lida is None and ue_codigo is not None:
+        lida = ler(tipo_calendario_id, None)
+    if lida is None:
+        raise _erro(CodigoErro.VISAO_NAO_GERADA)
+    return lida
 
 
 def _visoes_afetadas(

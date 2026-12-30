@@ -4,13 +4,14 @@
 primitivos, nunca instâncias de model.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, time
 from typing import cast
 from uuid import UUID, uuid4
 
 from django.db import connection, models, transaction
-from django.db.models.functions import Lower, Trim
+from django.db.models.functions import Cast, Concat, Lower, Trim
+from django.db.models.lookups import IContains
 from django.utils import timezone
 
 from apps.calendario.models import (
@@ -88,6 +89,172 @@ class RepositorioTipoCalendario(RepositorioBase[TipoCalendario]):
             pagina_atual,
             tamanho_pagina,
             self.campos_publicos,
+        )
+
+    def listar_por_filtros(
+        self,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        ano_letivo: int,
+        periodo: int | None,
+        modalidades: Sequence[UUID],
+        nome: str | None = None,
+    ) -> RespostaPaginada:
+        """Lista tipos restritos por ano, período, modalidades e nome.
+
+        Args:
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            ano_letivo: Ano letivo dos tipos de calendário.
+            periodo: Período usado no filtro, quando informado.
+            modalidades: UUIDs das modalidades permitidas.
+            nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+
+        Returns:
+            Itens filtrados e metadados da paginação.
+
+        Raises:
+            ValueError: Quando os parâmetros de paginação são negativos.
+        """
+        return self.listar_por_abrangencia(
+            pagina_atual,
+            tamanho_pagina,
+            {ano_letivo: modalidades},
+            periodo,
+            nome,
+        )
+
+    def listar_por_abrangencia(
+        self,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        modalidades_por_ano: Mapping[int, Sequence[UUID]],
+        periodo: int | None,
+        nome: str | None = None,
+        incluir_ano_letivo_no_nome: bool = False,
+    ) -> RespostaPaginada:
+        """Lista tipos pelas modalidades permitidas em cada ano.
+
+        Args:
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            modalidades_por_ano: UUIDs permitidos, separados por ano letivo.
+            periodo: Período usado no filtro, quando informado.
+            nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+            incluir_ano_letivo_no_nome: Inclui o ano letivo antes do nome na
+                expressão usada pelo filtro.
+
+        Returns:
+            Itens filtrados e metadados da paginação.
+
+        Raises:
+            ValueError: Quando os parâmetros de paginação são negativos.
+        """
+        criterio = models.Q()
+        for ano_letivo, modalidades in modalidades_por_ano.items():
+            criterio |= models.Q(
+                ano_letivo=ano_letivo,
+                modalidade__codigo_uuid__in=modalidades,
+            )
+        registros = self._registros_enriquecidos()
+        registros = (
+            registros.filter(criterio) if criterio else registros.none()
+        )
+        if periodo is not None:
+            registros = registros.filter(periodo=periodo)
+        registros = self._filtrar_por_nome(
+            registros,
+            nome,
+            incluir_ano_letivo_no_nome,
+        )
+        registros = registros.order_by("-criado_em", "-id")
+        return self._paginar(
+            registros,
+            pagina_atual,
+            tamanho_pagina,
+            self.campos_publicos,
+        )
+
+    def listar_por_busca(
+        self,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        ano_letivo: int | None,
+        periodo: int | None,
+        modalidades: Sequence[UUID] | None,
+        nome: str | None = None,
+        incluir_ano_letivo_no_nome: bool = False,
+    ) -> RespostaPaginada:
+        """Lista tipos sem aplicar restrição de abrangência.
+
+        Args:
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            ano_letivo: Ano usado no filtro, quando informado.
+            periodo: Período usado no filtro, quando informado.
+            modalidades: UUIDs usados no filtro; ``None`` não restringe por
+                modalidade e uma sequência vazia não retorna registros.
+            nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+            incluir_ano_letivo_no_nome: Inclui o ano letivo antes do nome na
+                expressão usada pelo filtro.
+
+        Returns:
+            Itens filtrados e metadados da paginação.
+
+        Raises:
+            ValueError: Quando os parâmetros de paginação são negativos.
+        """
+        registros = self._registros_enriquecidos()
+        if ano_letivo is not None:
+            registros = registros.filter(ano_letivo=ano_letivo)
+        if periodo is not None:
+            registros = registros.filter(periodo=periodo)
+        if modalidades is not None:
+            registros = registros.filter(
+                modalidade__codigo_uuid__in=modalidades
+            )
+        registros = self._filtrar_por_nome(
+            registros,
+            nome,
+            incluir_ano_letivo_no_nome,
+        )
+        registros = registros.order_by("-criado_em", "-id")
+        return self._paginar(
+            registros,
+            pagina_atual,
+            tamanho_pagina,
+            self.campos_publicos,
+        )
+
+    @staticmethod
+    def _filtrar_por_nome(
+        registros: models.QuerySet[TipoCalendario],
+        nome: str | None,
+        incluir_ano_letivo: bool,
+    ) -> models.QuerySet[TipoCalendario]:
+        """Filtra pelo nome simples ou pela descrição com ano letivo.
+
+        Args:
+            registros: Consulta de tipos de calendário.
+            nome: Texto procurado, quando informado.
+            incluir_ano_letivo: Inclui o ano no formato ``ano - nome``.
+
+        Returns:
+            Consulta com o filtro solicitado.
+        """
+        if not nome:
+            return registros
+        if not incluir_ano_letivo:
+            return registros.filter(nome__icontains=nome)
+        return registros.filter(
+            IContains(
+                Concat(
+                    Cast("ano_letivo", output_field=models.CharField()),
+                    models.Value(" - "),
+                    "nome",
+                ),
+                nome,
+            )
         )
 
     def possui_eventos_por_uuids(self, codigos_uuid: list[UUID]) -> bool:
@@ -282,12 +449,16 @@ class RepositorioPeriodoEscolar:
         """Busca o calendário e permite bloquear o registro para gravação."""
         registros = TipoCalendario.objects.filter(excluido=False)
         if bloquear:
-            registros = registros.select_for_update()
+            registros = registros.select_for_update(of=("self",))
         return cast(
             dict[str, object],
-            registros.values("id", "codigo_uuid", "ano_letivo", "periodo").get(
-                codigo_uuid=codigo_uuid
-            ),
+            registros.values(
+                "id",
+                "codigo_uuid",
+                "ano_letivo",
+                "periodo",
+                "modalidade__codigo_uuid",
+            ).get(codigo_uuid=codigo_uuid),
         )
 
     def listar(self, tipo_calendario_id: int) -> list[dict[str, object]]:

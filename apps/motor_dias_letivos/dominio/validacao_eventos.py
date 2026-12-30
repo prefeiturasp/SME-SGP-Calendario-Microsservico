@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from datetime import date
 
-from apps.core.constants import CodigoTipoEvento, EventoLetivo
+from apps.core.constants import CodigoTipoEvento, EventoLetivo, LocalOcorrencia
 from apps.motor_dias_letivos.constants import (
     MENSAGENS_VIOLACAO,
     TIPOS_ISENTOS_VALIDACAO_DATA,
@@ -70,6 +70,21 @@ def letivo_coerente_com_tipo(
     if letivo_do_tipo in (EventoLetivo.SIM, EventoLetivo.NAO):
         return letivo_do_evento == letivo_do_tipo
     return True
+
+
+def tipo_feriado_valido(local_ocorrencia: int, letivo: int) -> bool:
+    """Verifica se o tipo de evento Feriado está configurado corretamente.
+
+    Args:
+        local_ocorrencia: Valor de ``local_ocorrencia`` do tipo Feriado.
+        letivo: Valor de ``letivo`` do tipo Feriado.
+
+    Returns:
+        True só para o tipo do nível SME e não letivo.
+    """
+    return (
+        local_ocorrencia == LocalOcorrencia.SME and letivo == EventoLetivo.NAO
+    )
 
 
 def exige_datas_em_bimestres(evento: Evento) -> bool:

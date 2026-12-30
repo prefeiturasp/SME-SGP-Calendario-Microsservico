@@ -4,8 +4,9 @@ from datetime import UTC, date, datetime
 from unittest.mock import MagicMock, create_autospec
 from uuid import UUID, uuid4
 
-from django.db import models
+from django.db import connection, models
 from django.test import SimpleTestCase, TransactionTestCase
+from django.test.utils import CaptureQueriesContext
 
 from apps.calendario.models import Modalidade, TipoCalendario
 from apps.calendario.repository import (
@@ -113,6 +114,153 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
             ],
         )
 
+    def test_listar_filtra_ano_periodo_e_modalidades(self) -> None:
+        """Combina os filtros usados pela consulta por abrangência."""
+        outra_modalidade = Modalidade.objects.create(
+            descricao="EJA",
+            codigo_uuid=uuid4(),
+        )
+        esperado = TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Calendário permitido",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        TipoCalendario.objects.create(
+            ano_letivo=2025,
+            nome="Outro ano",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Outra modalidade",
+            modalidade=outra_modalidade,
+            periodo=1,
+        )
+        TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Nome diferente",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+
+        modalidade_uuid = self.modalidade.codigo_uuid
+        assert modalidade_uuid is not None
+        pagina = self.repositorio.listar_por_filtros(
+            0,
+            10,
+            2026,
+            1,
+            [modalidade_uuid],
+            "PERMITIDO",
+        )
+
+        self.assertEqual(pagina["total_itens"], 1)
+        self.assertEqual(
+            pagina["itens"][0]["codigo_uuid"], esperado.codigo_uuid
+        )
+
+    def test_listar_por_abrangencia_respeita_modalidades_de_cada_ano(
+        self,
+    ) -> None:
+        """Não combina a modalidade permitida com um ano diferente."""
+        outra_modalidade = Modalidade.objects.create(
+            descricao="EJA",
+            codigo_uuid=uuid4(),
+        )
+        permitido_2025 = TipoCalendario.objects.create(
+            ano_letivo=2025,
+            nome="Fundamental 2025",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        permitido_2026 = TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="EJA 2026",
+            modalidade=outra_modalidade,
+            periodo=1,
+        )
+        TipoCalendario.objects.create(
+            ano_letivo=2025,
+            nome="EJA 2025",
+            modalidade=outra_modalidade,
+            periodo=1,
+        )
+        TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Fundamental 2026",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        modalidade_uuid = self.modalidade.codigo_uuid
+        outra_uuid = outra_modalidade.codigo_uuid
+        assert modalidade_uuid is not None
+        assert outra_uuid is not None
+
+        pagina = self.repositorio.listar_por_abrangencia(
+            0,
+            10,
+            {2025: [modalidade_uuid], 2026: [outra_uuid]},
+            None,
+        )
+
+        self.assertEqual(pagina["total_itens"], 2)
+        self.assertEqual(
+            {item["codigo_uuid"] for item in pagina["itens"]},
+            {permitido_2025.codigo_uuid, permitido_2026.codigo_uuid},
+        )
+
+    def test_busca_por_nome_com_ano_letivo(self) -> None:
+        """Encontra pela descrição composta quando solicitado."""
+        esperado = TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Calendário anual",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+        TipoCalendario.objects.create(
+            ano_letivo=2025,
+            nome="Calendário anual",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+
+        pagina = self.repositorio.listar_por_busca(
+            0,
+            10,
+            None,
+            None,
+            None,
+            "2026",
+            True,
+        )
+
+        self.assertEqual(pagina["total_itens"], 1)
+        self.assertEqual(
+            pagina["itens"][0]["codigo_uuid"], esperado.codigo_uuid
+        )
+
+    def test_filtro_de_nome_simples_nao_considera_ano_letivo(self) -> None:
+        """Preserva a busca simples usada fora do endpoint de abrangência."""
+        TipoCalendario.objects.create(
+            ano_letivo=2026,
+            nome="Calendário anual",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+
+        pagina = self.repositorio.listar_por_busca(
+            0,
+            10,
+            None,
+            None,
+            None,
+            "2026",
+        )
+
+        self.assertEqual(pagina["total_itens"], 0)
+
     def test_exclui_por_lista_de_uuids(self) -> None:
         """Marca como excluídos somente os tipos informados."""
         primeiro = TipoCalendario.objects.create(
@@ -159,10 +307,72 @@ class TestRepositorioTipoCalendario(TransactionTestCase):
             str(criado["codigo_uuid"]),
         )
         self.assertEqual(
-            mensagem.payload["modalidade_id"],
-            self.modalidade.id,
+            mensagem.payload["modalidade_codigo_uuid"],
+            str(self.modalidade.codigo_uuid),
         )
+        self.assertEqual(mensagem.payload["modalidade_id"], self.modalidade.id)
         self.assertIsNone(mensagem.payload["semestre"])
+
+    def test_outbox_preserva_relacionamento_nulo_como_id_nulo(self) -> None:
+        """Serializa como nulo o ID de um relacionamento ausente."""
+        self.repositorio.inserir(
+            {
+                "ano_letivo": 2027,
+                "nome": "Calendário sem modalidade",
+                "modalidade": None,
+                "periodo": 1,
+            },
+            self.usuario,
+        )
+
+        mensagem = Outbox.objects.get(acao=AcaoOutbox.INSERIR)
+
+        self.assertIsNone(mensagem.payload["modalidade_id"])
+        self.assertIsNone(mensagem.payload["modalidade_codigo_uuid"])
+
+    def test_outbox_preserva_id_quando_uuid_relacionado_esta_nulo(
+        self,
+    ) -> None:
+        """Preserva o ID quando o UUID do registro relacionado está nulo."""
+        modalidade = Modalidade.objects.create(
+            descricao="Sem UUID",
+            codigo_uuid=None,
+        )
+        self.repositorio.inserir(
+            {
+                "ano_letivo": 2027,
+                "nome": "Calendário com modalidade legada",
+                "modalidade": modalidade,
+                "periodo": 1,
+            },
+            self.usuario,
+        )
+
+        mensagem = Outbox.objects.get(acao=AcaoOutbox.INSERIR)
+
+        self.assertEqual(mensagem.payload["modalidade_id"], modalidade.id)
+        self.assertIsNone(mensagem.payload["modalidade_codigo_uuid"])
+
+    def test_outbox_obtem_relacionamentos_em_uma_consulta(self) -> None:
+        """Obtém o registro e os UUIDs relacionados sem consultas N+1."""
+        calendario = TipoCalendario.objects.create(
+            ano_letivo=2027,
+            nome="Calendário 2027",
+            modalidade=self.modalidade,
+            periodo=1,
+        )
+
+        with CaptureQueriesContext(connection) as consultas:
+            estado = self.repositorio.repositorio_outbox._obter_estado_payload(
+                TipoCalendario,
+                calendario.pk,
+            )
+
+        self.assertEqual(len(consultas), 1)
+        self.assertEqual(
+            estado["modalidade_codigo_uuid"],
+            self.modalidade.codigo_uuid,
+        )
 
     def test_existe_com_nome_ignora_caixa_espacos_e_excluidos(self) -> None:
         """Compara o nome normalizado somente entre registros ativos."""

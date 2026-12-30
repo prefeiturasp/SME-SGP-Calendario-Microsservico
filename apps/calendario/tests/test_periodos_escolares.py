@@ -437,6 +437,12 @@ class PeriodosApiTest(PeriodosBase):
     def setUp(self) -> None:
         """Autentica o cliente e informa o usuário para auditoria."""
         super().setUp()
+        conferir = patch(
+            "apps.abrangencia.services.ServicoAbrangencia."
+            "conferir_tipo_calendario"
+        )
+        self.conferir_abrangencia = conferir.start()
+        self.addCleanup(conferir.stop)
         self.url = f"/api/v1/bimestres/calendarios/{self.uuid}"
         self.cliente = APIClient()
         self._usar_token()
@@ -478,6 +484,34 @@ class PeriodosApiTest(PeriodosBase):
         self.assertEqual(
             atualizado.data["periodos"][0]["periodo_fim"], "2026-04-29"
         )
+        self.assertEqual(self.conferir_abrangencia.call_count, 4)
+
+    def test_abrangencia_negada_em_consulta_cadastro_e_alteracao(self) -> None:
+        """Devolve 403 e não grava quando o calendário está fora do perfil."""
+        self.conferir_abrangencia.side_effect = ErroDominio(
+            "PERMISSION_DENIED",
+            "O perfil não permite esta operação neste calendário.",
+        )
+
+        self.assertEqual(self.cliente.get(self.url).status_code, 403)
+        for operacao in (self.cliente.post, self.cliente.put):
+            resposta = operacao(self.url, payload(), format="json")
+            self.assertEqual(resposta.status_code, 403)
+            self.assertEqual(resposta.data["codigo"], "PERMISSION_DENIED")
+        self.assertFalse(PeriodoEscolar.objects.exists())
+
+    def test_abrangencia_indisponivel_nao_grava(self) -> None:
+        """Devolve 503 quando não é possível confirmar a abrangência."""
+        self.conferir_abrangencia.side_effect = ErroDominio(
+            "ABRANGENCIA_INDISPONIVEL",
+            "Não foi possível confirmar a abrangência do usuário.",
+        )
+
+        resposta = self.cliente.post(self.url, payload(), format="json")
+
+        self.assertEqual(resposta.status_code, 503)
+        self.assertEqual(resposta.data["codigo"], "ABRANGENCIA_INDISPONIVEL")
+        self.assertFalse(PeriodoEscolar.objects.exists())
 
     def test_exige_bearer_em_todas_as_operacoes(self) -> None:
         """Recusa API Key e cabeçalhos de usuário sem token Bearer."""
@@ -501,6 +535,21 @@ class PeriodosApiTest(PeriodosBase):
                         401,
                     )
         self.assertFalse(PeriodoEscolar.objects.exists())
+
+    def test_troca_de_perfil_revalida_a_abrangencia(self) -> None:
+        """Usa o perfil do token atual em cada nova requisição."""
+        primeiro_perfil = UUID("5be1e074-37d6-e911-abd6-f81654fe895d")
+        segundo_perfil = uuid4()
+
+        self.assertEqual(self.cliente.get(self.url).status_code, 200)
+        self._usar_token(perfil=str(segundo_perfil))
+        self.assertEqual(self.cliente.get(self.url).status_code, 200)
+
+        perfis = [
+            chamada.args[0].perfil
+            for chamada in self.conferir_abrangencia.call_args_list
+        ]
+        self.assertEqual(perfis, [primeiro_perfil, segundo_perfil])
 
     def test_permissoes_de_consulta_e_escrita(self) -> None:
         """Exige permissões distintas para consultar, incluir e alterar."""

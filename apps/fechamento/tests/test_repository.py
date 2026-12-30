@@ -2,15 +2,17 @@
 
 from datetime import date, datetime
 from typing import Any
+from unittest.mock import patch
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import connection
+from django.db.models import QuerySet
 from django.test import SimpleTestCase, TestCase
 
-from apps.calendario.models import Dre, Modalidade, TipoCalendario, Ue
-from apps.core.constants import ModalidadeTipoCalendario
+from apps.calendario.models import Modalidade, TipoCalendario
+from apps.core.constants import ModalidadeTipoCalendario, Periodo
 from apps.fechamento.constants import StatusReabertura
 from apps.fechamento.models import (
     FechamentoReabertura,
@@ -64,10 +66,8 @@ class RepositorioReaberturaBase(TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        """Cria as tabelas de DRE, UE e reabertura."""
+        """Cria as tabelas de reabertura."""
         with connection.schema_editor() as editor:
-            editor.create_model(Dre)
-            editor.create_model(Ue)
             editor.create_model(FechamentoReabertura)
             editor.create_model(FechamentoReaberturaBimestre)
         super().setUpClass()
@@ -79,29 +79,24 @@ class RepositorioReaberturaBase(TestCase):
         with connection.schema_editor() as editor:
             editor.delete_model(FechamentoReaberturaBimestre)
             editor.delete_model(FechamentoReabertura)
-            editor.delete_model(Ue)
-            editor.delete_model(Dre)
 
     def setUp(self) -> None:
-        """Cria calendários, DREs e UEs fictícios."""
+        """Cria os calendários fictícios."""
         self.eja = Modalidade.objects.create(
             id=ModalidadeTipoCalendario.EJA,
             descricao="EJA",
             codigo_uuid=uuid4(),
         )
         self.calendario = TipoCalendario.objects.create(
-            ano_letivo=2026, nome="Calendário de teste", modalidade=self.eja
+            ano_letivo=2026,
+            nome="Calendário de teste",
+            modalidade=self.eja,
+            periodo=Periodo.SEMESTRAL,
         )
         self.outro_calendario = TipoCalendario.objects.create(
-            ano_letivo=2026, nome="Outro calendário"
-        )
-        self.dre_a = Dre.objects.create(id=1, dre_id=DRE_A, nome="DRE A")
-        self.dre_b = Dre.objects.create(id=2, dre_id=DRE_B, nome="DRE B")
-        self.ue_a = Ue.objects.create(
-            id=1, ue_id=UE_A, dre=self.dre_a, nome="EMEF FICTICIA A"
-        )
-        self.ue_b = Ue.objects.create(
-            id=2, ue_id=UE_B, dre=self.dre_a, nome="EMEF FICTICIA B"
+            ano_letivo=2026,
+            nome="Outro calendário",
+            periodo=Periodo.ANUAL,
         )
         self.repositorio = RepositorioReabertura()
 
@@ -159,10 +154,10 @@ class EscopoTest(RepositorioReaberturaBase):
         """Cria uma reabertura em cada escopo."""
         super().setUp()
         self.rede = self._reabertura()
-        self.da_dre = self._reabertura(dre=self.dre_a)
-        self.da_ue = self._reabertura(dre=self.dre_a, ue=self.ue_a)
-        self._reabertura(dre=self.dre_b)
-        self._reabertura(dre=self.dre_a, ue=self.ue_b)
+        self.da_dre = self._reabertura(dre_id=DRE_A)
+        self.da_ue = self._reabertura(dre_id=DRE_A, ue_id=UE_A)
+        self._reabertura(dre_id=DRE_B)
+        self._reabertura(dre_id=DRE_A, ue_id=UE_B)
 
     def test_sem_dre_lista_so_as_da_rede(self) -> None:
         """As de DRE e de UE não aparecem no filtro da rede."""
@@ -315,8 +310,8 @@ class ObterTest(RepositorioReaberturaBase):
     def test_obtem_detalhe_com_calendario_dre_e_ue(self) -> None:
         """O detalhe traz os códigos e a auditoria."""
         reabertura = self._reabertura(
-            dre=self.dre_a,
-            ue=self.ue_a,
+            dre_id=DRE_A,
+            ue_id=UE_A,
             bimestres=(2,),
             criado_em=_local(2026, 6, 1, hora=10),
             criado_por="Pessoa de Teste",
@@ -333,6 +328,7 @@ class ObterTest(RepositorioReaberturaBase):
         self.assertEqual(
             detalhe["modalidade_id"], ModalidadeTipoCalendario.EJA
         )
+        self.assertEqual(detalhe["periodo"], Periodo.SEMESTRAL)
         self.assertEqual(detalhe["dre_codigo"], DRE_A)
         self.assertEqual(detalhe["ue_codigo"], UE_A)
         self.assertEqual(detalhe["bimestres"], [2])
@@ -366,7 +362,7 @@ class ObterTest(RepositorioReaberturaBase):
 class ObterCalendarioTest(RepositorioReaberturaBase):
     """Confere a busca do calendário."""
 
-    def test_obtem_id_ano_e_modalidade(self) -> None:
+    def test_obtem_id_ano_modalidade_e_periodo(self) -> None:
         """Devolve o que a reabertura usa do calendário."""
         self.assertEqual(
             self.repositorio.obter_calendario(self.calendario.codigo_uuid),
@@ -374,6 +370,7 @@ class ObterCalendarioTest(RepositorioReaberturaBase):
                 "id": self.calendario.id,
                 "ano_letivo": 2026,
                 "modalidade_id": ModalidadeTipoCalendario.EJA,
+                "periodo": Periodo.SEMESTRAL,
             },
         )
 
@@ -388,3 +385,70 @@ class ObterCalendarioTest(RepositorioReaberturaBase):
                 self.assertRaises(ObjectDoesNotExist),
             ):
                 self.repositorio.obter_calendario(codigo)
+
+
+class ReaberturaParaAlteracaoTest(RepositorioReaberturaBase):
+    """Confere a leitura do escopo gravado e a trava da alteração."""
+
+    def test_obtem_o_calendario_e_o_escopo_gravados(self) -> None:
+        """Devolve o que a alteração confere antes de gravar."""
+        reabertura = self._reabertura(dre_id=DRE_A, ue_id=UE_A)
+
+        self.assertEqual(
+            self.repositorio.obter_para_alteracao(reabertura.codigo_uuid),
+            {
+                "id": reabertura.id,
+                "tipo_calendario__codigo_uuid": self.calendario.codigo_uuid,
+                "dre_id": DRE_A,
+                "ue_id": UE_A,
+            },
+        )
+
+    def test_trava_so_quando_pedido(self) -> None:
+        """A conferência antes da gravação lê sem travar."""
+        reabertura = self._reabertura()
+        original = QuerySet.select_for_update
+        with patch.object(
+            QuerySet,
+            "select_for_update",
+            autospec=True,
+            side_effect=original,
+        ) as trava:
+            self.repositorio.obter_para_alteracao(
+                reabertura.codigo_uuid, bloquear=True
+            )
+            self.repositorio.obter_para_alteracao(reabertura.codigo_uuid)
+
+        trava.assert_called_once()
+
+
+class ListarAtivasTest(RepositorioReaberturaBase):
+    """Confere as reaberturas conferidas na exclusão em lote."""
+
+    def test_lista_o_escopo_na_ordem_do_cadastro(self) -> None:
+        """A ordem não depende de como o banco devolve as linhas."""
+        da_ue = self._reabertura(dre_id=DRE_A, ue_id=UE_A)
+        da_dre = self._reabertura(dre_id=DRE_B)
+        calendario = {"ano_letivo": 2026, "modalidade_id": self.eja.id}
+
+        ativas = self.repositorio.listar_ativas(
+            [da_dre.codigo_uuid, da_ue.codigo_uuid]
+        )
+
+        self.assertEqual(
+            ativas,
+            [
+                {
+                    "id": da_ue.id,
+                    **calendario,
+                    "dre_codigo": DRE_A,
+                    "ue_codigo": UE_A,
+                },
+                {
+                    "id": da_dre.id,
+                    **calendario,
+                    "dre_codigo": DRE_B,
+                    "ue_codigo": None,
+                },
+            ],
+        )

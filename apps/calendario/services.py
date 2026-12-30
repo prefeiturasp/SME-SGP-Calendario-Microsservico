@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 
+from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
 from apps.calendario.constants import AbrangenciaFeriado
 from apps.calendario.erros import (
     BIMESTRES_INVALIDOS,
@@ -60,8 +61,6 @@ from apps.calendario.validators import (
 )
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
 from apps.core.constants import (
-    EventoLetivo,
-    LocalOcorrencia,
     ModalidadePedagogica,
     StatusEvento,
     TipoFeriado,
@@ -74,7 +73,13 @@ from apps.motor_dias_letivos.dominio.feriados import (
     feriados_moveis,
 )
 from apps.motor_dias_letivos.dominio.politicas_calendario import obter_politica
-from apps.motor_dias_letivos.services import registrar_mudanca_no_calendario
+from apps.motor_dias_letivos.dominio.validacao_eventos import (
+    tipo_feriado_valido,
+)
+from apps.motor_dias_letivos.services import (
+    ServicoVisaoCalendario,
+    registrar_mudanca_no_calendario,
+)
 
 
 class ServicoReplicacaoEventosFeriado:
@@ -116,6 +121,7 @@ class ServicoReplicacaoEventosFeriado:
         Args:
             tipo_calendario_id: Chave interna do calendário de destino.
             ano_letivo: Ano usado nas datas dos eventos.
+            usuario: Responsável pela criação dos feriados móveis ausentes.
 
         Raises:
             TipoCalendarioError: Quando o tipo de evento Feriado não existe,
@@ -125,9 +131,9 @@ class ServicoReplicacaoEventosFeriado:
         self.repositorio_evento.bloquear_calendario(tipo_calendario_id)
         self._garantir_feriados_moveis(ano_letivo, usuario)
         tipo_evento = self._obter_tipo_evento_feriado()
-        if (
-            tipo_evento["local_ocorrencia"] != LocalOcorrencia.SME
-            or tipo_evento["letivo"] != EventoLetivo.NAO
+        if not tipo_feriado_valido(
+            cast(int, tipo_evento["local_ocorrencia"]),
+            cast(int, tipo_evento["letivo"]),
         ):
             raise TipoCalendarioError(
                 CODIGO_TIPO_EVENTO_FERIADO_INVALIDO,
@@ -249,6 +255,7 @@ class ServicoTipoCalendario:
         repositorio_modalidade: RepositorioModalidade | None = None,
         validador: ValidadorTipoCalendario | None = None,
         servico_replicacao: ServicoReplicacaoEventosFeriado | None = None,
+        servico_visao: ServicoVisaoCalendario | None = None,
     ) -> None:
         """Configura os repositórios usados pelos casos de uso.
 
@@ -257,6 +264,7 @@ class ServicoTipoCalendario:
             repositorio_modalidade: Consulta das modalidades disponíveis.
             validador: Validação dos campos do tipo de calendário.
             servico_replicacao: Replicação dos eventos de feriado.
+            servico_visao: Leitura da visão de dias letivos.
         """
         self.repositorio = repositorio or RepositorioTipoCalendario()
         self.repositorio_modalidade = (
@@ -266,6 +274,7 @@ class ServicoTipoCalendario:
         self.servico_replicacao = (
             servico_replicacao or ServicoReplicacaoEventosFeriado()
         )
+        self.servico_visao = servico_visao or ServicoVisaoCalendario()
 
     def listar(
         self,
@@ -285,6 +294,111 @@ class ServicoTipoCalendario:
             ValueError: Quando os parâmetros de paginação são negativos.
         """
         return self.repositorio.listar(pagina_atual, tamanho_pagina)
+
+    def listar_por_filtros(
+        self,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        ano_letivo: int,
+        periodo: int | None,
+        modalidades: Sequence[UUID],
+        nome: str | None = None,
+    ) -> RespostaPaginada:
+        """Lista tipos por ano, período, modalidades permitidas e nome.
+
+        Args:
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            ano_letivo: Ano letivo dos tipos de calendário.
+            periodo: Período usado no filtro, quando informado.
+            modalidades: UUIDs das modalidades permitidas.
+            nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+
+        Returns:
+            Página de tipos de calendário filtrados.
+        """
+        return self.repositorio.listar_por_filtros(
+            pagina_atual,
+            tamanho_pagina,
+            ano_letivo,
+            periodo,
+            modalidades,
+            nome,
+        )
+
+    def listar_por_abrangencia(
+        self,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        modalidades_por_ano: Mapping[int, Sequence[UUID]],
+        periodo: int | None,
+        nome: str | None = None,
+        incluir_ano_letivo_no_nome: bool = False,
+    ) -> RespostaPaginada:
+        """Lista tipos pelas modalidades permitidas em cada ano.
+
+        Args:
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            modalidades_por_ano: UUIDs permitidos, separados por ano letivo.
+            periodo: Período usado no filtro, quando informado.
+            nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+            incluir_ano_letivo_no_nome: Inclui o ano letivo antes do nome na
+                expressão usada pelo filtro.
+
+        Returns:
+            Página de tipos de calendário permitidos pela abrangência.
+
+        Raises:
+            ValueError: Quando os parâmetros de paginação são negativos.
+        """
+        return self.repositorio.listar_por_abrangencia(
+            pagina_atual,
+            tamanho_pagina,
+            modalidades_por_ano,
+            periodo,
+            nome,
+            incluir_ano_letivo_no_nome,
+        )
+
+    def listar_por_busca(
+        self,
+        pagina_atual: int,
+        tamanho_pagina: int,
+        ano_letivo: int | None,
+        periodo: int | None,
+        modalidades: Sequence[UUID] | None,
+        nome: str | None = None,
+        incluir_ano_letivo_no_nome: bool = False,
+    ) -> RespostaPaginada:
+        """Lista tipos sem aplicar restrição de abrangência.
+
+        Args:
+            pagina_atual: Número da página, iniciado em zero.
+            tamanho_pagina: Quantidade máxima de itens da página.
+            ano_letivo: Ano usado no filtro, quando informado.
+            periodo: Período usado no filtro, quando informado.
+            modalidades: UUIDs usados no filtro; ``None`` não restringe por
+                modalidade e uma sequência vazia não retorna registros.
+            nome: Trecho do nome, sem diferenciar maiúsculas e minúsculas.
+            incluir_ano_letivo_no_nome: Inclui o ano letivo antes do nome na
+                expressão usada pelo filtro.
+
+        Returns:
+            Página de tipos de calendário filtrados.
+
+        Raises:
+            ValueError: Quando os parâmetros de paginação são negativos.
+        """
+        return self.repositorio.listar_por_busca(
+            pagina_atual,
+            tamanho_pagina,
+            ano_letivo,
+            periodo,
+            modalidades,
+            nome,
+            incluir_ano_letivo_no_nome,
+        )
 
     def inserir(
         self,
@@ -374,6 +488,43 @@ class ServicoTipoCalendario:
                 CODIGO_NAO_ENCONTRADO,
                 MENSAGEM_NAO_ENCONTRADO,
             ) from erro
+
+    def consultar_dias_letivos(
+        self,
+        codigo_uuid: UUID,
+        abrangencia: AbrangenciaVigente,
+        dre_codigo: str | None = None,
+        ue_codigo: str | None = None,
+    ) -> dict[str, int | bool]:
+        """Retorna o total de dias letivos de um tipo de calendário ativo.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de calendário.
+            abrangencia: DREs e UEs que o perfil selecionado do usuário.
+            dre_codigo: Código da DRE consultada.
+            ue_codigo: Código da UE consultada.
+
+        Returns:
+            Total de dias letivos e se ele está abaixo do mínimo.
+
+        Raises:
+            TipoCalendarioError: Quando o registro não existe ou está
+                excluído logicamente.
+            ErroDominio: ``PERMISSION_DENIED`` fora da abrangência ou
+                ``VISAO_NAO_GERADA``.
+        """
+        try:
+            tipo_calendario_id = self.repositorio.obter_id_por_uuid(
+                codigo_uuid
+            )
+        except ObjectDoesNotExist as erro:
+            raise TipoCalendarioError(
+                CODIGO_NAO_ENCONTRADO,
+                MENSAGEM_NAO_ENCONTRADO,
+            ) from erro
+        return self.servico_visao.consultar_dias_letivos(
+            tipo_calendario_id, abrangencia, dre_codigo, ue_codigo
+        )
 
     def atualizar(
         self,
@@ -552,6 +703,28 @@ class ServicoPeriodoEscolar:
         registros = self.repositorio.listar(cast(int, calendario["id"]))
         return self._formatar(calendario, registros)
 
+    def consultar_com_abrangencia(
+        self, codigo_uuid: UUID, usuario: UsuarioAuditoria
+    ) -> dict[str, object]:
+        """Consulta os bimestres após validar o perfil ativo.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de calendário.
+            usuario: Usuário autenticado e seu perfil ativo.
+
+        Returns:
+            Bimestres do calendário e seus dados de auditoria.
+
+        Raises:
+            PeriodoEscolarError: Quando o calendário não existe.
+            ErroDominio: Quando o calendário está fora da abrangência ou
+                não é possível confirmar o acesso do usuário.
+        """
+        calendario = self._obter_calendario(codigo_uuid)
+        self._conferir_abrangencia(calendario, usuario)
+        registros = self.repositorio.listar(cast(int, calendario["id"]))
+        return self._formatar(calendario, registros)
+
     def obter_bimestres(self, codigo_uuid: UUID) -> tuple[Bimestre, ...]:
         """Retorna os bimestres cadastrados para uso por outros serviços."""
         calendario = self._obter_calendario(codigo_uuid)
@@ -571,7 +744,22 @@ class ServicoPeriodoEscolar:
         bimestres: Sequence[Bimestre],
         usuario: UsuarioAuditoria,
     ) -> dict[str, object]:
-        """Cadastra todos os bimestres do calendário."""
+        """Cadastra todos os bimestres do calendário.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de calendário.
+            bimestres: Bimestres que serão cadastrados em conjunto.
+            usuario: Responsável pelo cadastro e seu perfil ativo.
+
+        Returns:
+            Bimestres cadastrados e seus dados de auditoria.
+
+        Raises:
+            PeriodoEscolarError: Quando o calendário ou os bimestres são
+                inválidos ou já estão cadastrados.
+            ErroDominio: Quando o calendário está fora da abrangência ou
+                não é possível confirmar o acesso do usuário.
+        """
         return self._salvar(codigo_uuid, bimestres, usuario, alterar=False)
 
     def alterar(
@@ -580,7 +768,22 @@ class ServicoPeriodoEscolar:
         bimestres: Sequence[Bimestre],
         usuario: UsuarioAuditoria,
     ) -> dict[str, object]:
-        """Atualiza as datas dos bimestres cadastrados."""
+        """Atualiza as datas dos bimestres cadastrados.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de calendário.
+            bimestres: Bimestres que serão alterados em conjunto.
+            usuario: Responsável pela alteração e seu perfil ativo.
+
+        Returns:
+            Bimestres alterados e seus dados de auditoria.
+
+        Raises:
+            PeriodoEscolarError: Quando o calendário, os bimestres ou o
+                conjunto persistido são inválidos.
+            ErroDominio: Quando o calendário está fora da abrangência ou
+                não é possível confirmar o acesso do usuário.
+        """
         return self._salvar(codigo_uuid, bimestres, usuario, alterar=True)
 
     def _salvar(
@@ -594,9 +797,25 @@ class ServicoPeriodoEscolar:
         """Valida e salva os bimestres em uma única transação.
 
         O bloqueio do calendário impede dois cadastros simultâneos.
+
+        Args:
+            codigo_uuid: Identificador público do tipo de calendário.
+            bimestres: Bimestres que serão gravados em conjunto.
+            usuario: Responsável pela gravação e seu perfil ativo.
+            alterar: Indica se atualiza um conjunto já cadastrado.
+
+        Returns:
+            Bimestres persistidos e seus dados de auditoria.
+
+        Raises:
+            PeriodoEscolarError: Quando a operação viola uma regra dos
+                períodos escolares.
+            ErroDominio: Quando o calendário está fora da abrangência ou
+                não é possível confirmar o acesso do usuário.
         """
         with transaction.atomic():
             calendario = self._obter_calendario(codigo_uuid, bloquear=True)
+            self._conferir_abrangencia(calendario, usuario)
             tipo_id = cast(int, calendario["id"])
             politica = obter_politica(cast(int, calendario["periodo"]))
             ordenados = sorted(bimestres, key=lambda item: item.numero)
@@ -638,6 +857,34 @@ class ServicoPeriodoEscolar:
             )
             registrar_mudanca_no_calendario(None, Escopo(tipo_id, None))
         return resposta
+
+    @staticmethod
+    def _conferir_abrangencia(
+        calendario: Mapping[str, object],
+        usuario: UsuarioAuditoria | None,
+    ) -> None:
+        """Valida o acesso quando a operação veio de usuário autenticado.
+
+        Args:
+            calendario: Tipo de calendário da operação.
+            usuario: Usuário e perfil usados na validação, quando informados.
+
+        Returns:
+            None: A função apenas valida o acesso ao calendário.
+
+        Raises:
+            ErroDominio: Quando o calendário está fora da abrangência ou
+                não é possível confirmar o acesso do usuário.
+        """
+        if usuario is None or usuario.perfil is None:
+            return
+        from apps.abrangencia.services import ServicoAbrangencia
+
+        ServicoAbrangencia().conferir_tipo_calendario(
+            usuario,
+            cast(int, calendario["ano_letivo"]),
+            cast(UUID | None, calendario["modalidade__codigo_uuid"]),
+        )
 
     @staticmethod
     def _data(valor: object) -> date:

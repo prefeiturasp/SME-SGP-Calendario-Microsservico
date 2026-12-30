@@ -1,6 +1,7 @@
 """Testes das views do app fechamento."""
 
 from datetime import date, datetime
+from typing import Any
 from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
@@ -10,8 +11,13 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.calendario.models import PeriodoEscolar
+from apps.abrangencia.constants import (
+    CODIGO_FORA_DA_ABRANGENCIA,
+    MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA,
+)
+from apps.calendario.models import PeriodoEscolar, PeriodoFechamento
 from apps.core.constants import Aplicacao
+from apps.core.excecoes import ErroDominio
 from apps.core.permissoes import obter_permissoes_exigidas
 from apps.core.permissoes_novosgp import Permissao
 from apps.core.tests.test_bearer import (
@@ -458,7 +464,12 @@ class ExcluirViewTest(EscritaViewsBase):
 
     def test_lista_vazia_ou_codigo_invalido(self) -> None:
         """O corpo precisa de ao menos um código UUID."""
-        for corpo in ({"codigos_uuid": []}, {"codigos_uuid": ["10"]}, {}):
+        corpos: tuple[dict[str, list[str]], ...] = (
+            {"codigos_uuid": []},
+            {"codigos_uuid": ["10"]},
+            {},
+        )
+        for corpo in corpos:
             with self.subTest(corpo=corpo):
                 resposta = self.cliente.delete(
                     reverse("reaberturas-lista"), corpo, format="json"
@@ -575,7 +586,7 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
 
         resposta = self.cliente.get(
             self.url,
-            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 1},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": "1"},
         )
 
         self.assertEqual(resposta.status_code, 200, resposta.data)
@@ -593,7 +604,7 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
 
         resposta = self.cliente.get(
             self.url,
-            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 2},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": "2"},
         )
 
         self.assertEqual(resposta.status_code, 200, resposta.data)
@@ -602,11 +613,12 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
 
     def test_normaliza_aplicacao_ausente_ou_zero_para_sgp(self) -> None:
         """Usa SGP sem uma aplicação válida explícita na query."""
-        for parametros in (
+        parametros_consulta: tuple[dict[str, str], ...] = (
             {"tipoCalendarioId": self.tipo_calendario_uuid},
-            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 0},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": "0"},
             {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": ""},
-        ):
+        )
+        for parametros in parametros_consulta:
             with self.subTest(parametros=parametros):
                 resposta = self.cliente.get(self.url, parametros)
                 self.assertEqual(resposta.status_code, 200, resposta.data)
@@ -616,7 +628,7 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
         """Aceita somente os códigos definidos pelo legado."""
         resposta = self.cliente.get(
             self.url,
-            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 4},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": "4"},
         )
 
         self.assertEqual(resposta.status_code, 400)
@@ -629,7 +641,7 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
         """Não consulta o calendário pela chave primária interna."""
         resposta = self.cliente.get(
             self.url,
-            {"tipoCalendarioId": self.calendario.id, "aplicacao": 1},
+            {"tipoCalendarioId": str(self.calendario.id), "aplicacao": "1"},
         )
 
         self.assertEqual(resposta.status_code, 400)
@@ -638,13 +650,13 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
     def test_retorna_404_para_calendario_ou_periodos_ausentes(self) -> None:
         """Diferencia calendário inexistente de calendário sem períodos."""
         inexistente = self.cliente.get(
-            self.url, {"tipoCalendarioId": str(uuid4()), "aplicacao": 1}
+            self.url, {"tipoCalendarioId": str(uuid4()), "aplicacao": "1"}
         )
         self.assertEqual(inexistente.status_code, 404)
         PeriodoEscolar.objects.all().delete()
         sem_periodos = self.cliente.get(
             self.url,
-            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 1},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": "1"},
         )
         self.assertEqual(sem_periodos.status_code, 404)
 
@@ -656,14 +668,14 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
 
         resposta = self.cliente.get(
             self.url,
-            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": 1},
+            {"tipoCalendarioId": self.tipo_calendario_uuid, "aplicacao": "1"},
         )
 
         self.assertEqual(resposta.status_code, 200)
 
     def test_exige_token_e_permissao_de_consulta(self) -> None:
         """Recusa requisições sem token ou sem a permissão 72."""
-        casos = (
+        casos: tuple[tuple[dict[str, str], int], ...] = (
             ({}, 401),
             (
                 {"HTTP_AUTHORIZATION": "Bearer " + gerar_token(roles=["73"])},
@@ -677,7 +689,58 @@ class PeriodosFechamentosConsultaTest(PeriodoFechamentoApiBase):
                     self.url,
                     {
                         "tipoCalendarioId": self.tipo_calendario_uuid,
-                        "aplicacao": 1,
+                        "aplicacao": "1",
                     },
                 )
                 self.assertEqual(resposta.status_code, status_esperado)
+
+
+@override_settings(
+    BEARER_TOKEN_SIGNING_KEY=CHAVE_TESTE,
+    BEARER_TOKEN_ISSUER=EMISSOR_TESTE,
+    BEARER_TOKEN_AUDIENCE=AUDIENCIA_TESTE,
+)
+class PeriodosFechamentosAbrangenciaTest(PeriodoFechamentoApiBase):
+    """Confere a abrangência na consulta e na gravação dos períodos."""
+
+    def _consultar(self) -> Any:
+        return self.cliente.get(
+            self.url, {"tipoCalendarioId": self.tipo_calendario_uuid}
+        )
+
+    def _recusar_acesso(self) -> None:
+        self.conferir_abrangencia.side_effect = ErroDominio(
+            CODIGO_FORA_DA_ABRANGENCIA,
+            MENSAGEM_TIPO_CALENDARIO_FORA_DA_ABRANGENCIA,
+        )
+
+    def test_consulta_confere_ano_e_modalidade_do_calendario(self) -> None:
+        """Usa o ano letivo e o UUID da modalidade do calendário."""
+        resposta = self._consultar()
+
+        self.assertEqual(resposta.status_code, 200, resposta.data)
+        usuario, ano_letivo, modalidade = (
+            self.conferir_abrangencia.call_args.args
+        )
+        self.assertIsNotNone(usuario.perfil)
+        self.assertEqual(ano_letivo, 2026)
+        self.assertEqual(modalidade, self.modalidade.codigo_uuid)
+
+    def test_consulta_fora_da_abrangencia_recebe_403(self) -> None:
+        """Não expõe os períodos de um calendário não permitido."""
+        self._recusar_acesso()
+
+        resposta = self._consultar()
+
+        self.assertEqual(resposta.status_code, 403)
+        self.assertEqual(resposta.data["codigo"], CODIGO_FORA_DA_ABRANGENCIA)
+
+    def test_gravacao_fora_da_abrangencia_nao_persiste(self) -> None:
+        """Recusa o POST sem criar fechamento."""
+        corpo = self._payload_salvar()
+        self._recusar_acesso()
+
+        resposta = self.cliente.post(self.url, corpo, format="json")
+
+        self.assertEqual(resposta.status_code, 403)
+        self.assertFalse(PeriodoFechamento.objects.exists())

@@ -6,9 +6,11 @@ from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
-from apps.core.constants import Aplicacao, ModalidadeTipoCalendario
+from apps.abrangencia.conferencia import ConferenciaAbrangencia
+from apps.core.auditoria import UsuarioAuditoria
+from apps.core.constants import Aplicacao, ModalidadeTipoCalendario, Periodo
 from apps.core.excecoes import ErroDominio
 from apps.fechamento.constants import Abrangencia
 from apps.fechamento.erros import PeriodoFechamentoError
@@ -20,6 +22,8 @@ from apps.fechamento.tests.base_periodos import PeriodoFechamentoApiBase
 
 CALENDARIO = UUID("00000000-0000-0000-0000-000000000001")
 REABERTURA = UUID("00000000-0000-0000-0000-000000000002")
+USUARIO = UsuarioAuditoria(nome="Pessoa de Teste", rf="000123")
+FORA_DA_ABRANGENCIA = ErroDominio("PERMISSION_DENIED", "Fora da abrangência.")
 
 
 def _pagina(itens: list[dict[str, Any]]) -> dict[str, Any]:
@@ -42,9 +46,13 @@ class ServicoReaberturaBase(SimpleTestCase):
             "id": 7,
             "ano_letivo": 2026,
             "modalidade_id": ModalidadeTipoCalendario.FUNDAMENTAL_MEDIO,
+            "periodo": Periodo.ANUAL,
         }
         self.repositorio.listar_por_escopo.return_value = _pagina([])
-        self.servico = ServicoReabertura(self.repositorio)
+        self.abrangencia = MagicMock(spec=ConferenciaAbrangencia)
+        self.servico = ServicoReabertura(
+            self.repositorio, abrangencia=self.abrangencia
+        )
 
 
 class ListarTest(ServicoReaberturaBase):
@@ -93,28 +101,36 @@ class ListarTest(ServicoReaberturaBase):
         )
 
     def test_acrescenta_a_quantidade_de_bimestres(self) -> None:
-        """Cada item informa a quantidade de bimestres do calendário."""
-        self.repositorio.obter_calendario.return_value = {
-            "id": 7,
-            "ano_letivo": 2026,
-            "modalidade_id": ModalidadeTipoCalendario.EJA,
-        }
+        """A quantidade vem da duração do calendário, não da modalidade."""
         self.repositorio.listar_por_escopo.return_value = _pagina(
             [{"codigo_uuid": REABERTURA, "bimestres": [1]}]
         )
-
-        resposta = self.servico.listar({"tipo_calendario_uuid": CALENDARIO})
-
-        self.assertEqual(
-            resposta["itens"],
-            [
-                {
-                    "codigo_uuid": REABERTURA,
-                    "bimestres": [1],
-                    "quantidade_bimestres_calendario": 2,
+        for periodo, quantidade in (
+            (Periodo.ANUAL, 4),
+            (Periodo.SEMESTRAL, 2),
+        ):
+            with self.subTest(periodo=periodo):
+                self.repositorio.obter_calendario.return_value = {
+                    "id": 7,
+                    "ano_letivo": 2026,
+                    "modalidade_id": ModalidadeTipoCalendario.EJA,
+                    "periodo": periodo,
                 }
-            ],
-        )
+
+                resposta = self.servico.listar(
+                    {"tipo_calendario_uuid": CALENDARIO}
+                )
+
+                self.assertEqual(
+                    resposta["itens"],
+                    [
+                        {
+                            "codigo_uuid": REABERTURA,
+                            "bimestres": [1],
+                            "quantidade_bimestres_calendario": quantidade,
+                        }
+                    ],
+                )
 
     def test_ue_sem_dre_e_recusada(self) -> None:
         """A UE só filtra junto com a DRE."""
@@ -125,6 +141,32 @@ class ListarTest(ServicoReaberturaBase):
 
         self.assertEqual(erro.exception.codigo, "UE_SEM_DRE")
         self.repositorio.obter_calendario.assert_not_called()
+        self.repositorio.listar_por_escopo.assert_not_called()
+
+    def test_confere_o_escopo_na_abrangencia(self) -> None:
+        """Os filtros de DRE e UE passam pela abrangência do usuário."""
+        self.servico.listar(
+            {
+                "tipo_calendario_uuid": CALENDARIO,
+                "dre_codigo": "100000",
+                "ue_codigo": "",
+            }
+        )
+
+        self.abrangencia.conferir_visao.assert_called_once_with(
+            self.repositorio.obter_calendario.return_value, "100000", None
+        )
+
+    def test_fora_da_abrangencia_nao_consulta(self) -> None:
+        """A recusa chega ao chamador antes da consulta das reaberturas."""
+        self.abrangencia.conferir_visao.side_effect = FORA_DA_ABRANGENCIA
+
+        with self.assertRaises(ErroDominio) as erro:
+            self.servico.listar(
+                {"tipo_calendario_uuid": CALENDARIO, "dre_codigo": "100000"}
+            )
+
+        self.assertIs(erro.exception, FORA_DA_ABRANGENCIA)
         self.repositorio.listar_por_escopo.assert_not_called()
 
     def test_calendario_inexistente(self) -> None:
@@ -141,16 +183,39 @@ class ListarTest(ServicoReaberturaBase):
 class ObterTest(ServicoReaberturaBase):
     """Confere a consulta."""
 
-    def _detalhe(self, dre: str | None, ue: str | None) -> dict[str, Any]:
+    def _detalhe(
+        self,
+        dre: str | None,
+        ue: str | None,
+        periodo: Periodo = Periodo.ANUAL,
+    ) -> dict[str, Any]:
         """Monta a resposta do repositório para o detalhe."""
         return {
             "codigo_uuid": REABERTURA,
             "data_inicio": date(2026, 7, 4),
-            "ano_letivo": 2021,
-            "modalidade_id": ModalidadeTipoCalendario.CELP,
+            "ano_letivo": 2026,
+            "modalidade_id": ModalidadeTipoCalendario.EJA,
+            "periodo": periodo,
             "dre_codigo": dre,
             "ue_codigo": ue,
         }
+
+    def test_quantidade_vem_da_duracao_do_calendario(self) -> None:
+        """EJA semestral tem dois bimestres e EJA anual, quatro."""
+        for periodo, quantidade in (
+            (Periodo.SEMESTRAL, 2),
+            (Periodo.ANUAL, 4),
+        ):
+            with self.subTest(periodo=periodo):
+                self.repositorio.obter_por_uuid.return_value = self._detalhe(
+                    None, None, periodo
+                )
+
+                detalhe = self.servico.obter(REABERTURA)
+
+                self.assertEqual(
+                    detalhe["quantidade_bimestres_calendario"], quantidade
+                )
 
     def test_deriva_abrangencia_e_quantidade(self) -> None:
         """Abrangência e quantidade de bimestres vêm calculadas."""
@@ -171,6 +236,20 @@ class ObterTest(ServicoReaberturaBase):
                 self.assertEqual(detalhe["quantidade_bimestres_calendario"], 4)
                 self.assertEqual(detalhe["codigo_uuid"], REABERTURA)
 
+    def test_fora_da_abrangencia(self) -> None:
+        """O escopo e o calendário da reabertura passam pela abrangência."""
+        detalhe = self._detalhe("100000", "900001")
+        self.repositorio.obter_por_uuid.return_value = detalhe
+        self.abrangencia.conferir_visao.side_effect = FORA_DA_ABRANGENCIA
+
+        with self.assertRaises(ErroDominio) as erro:
+            self.servico.obter(REABERTURA)
+
+        self.assertIs(erro.exception, FORA_DA_ABRANGENCIA)
+        self.abrangencia.conferir_visao.assert_called_once_with(
+            detalhe, "100000", "900001"
+        )
+
     def test_inexistente(self) -> None:
         """Reabertura ausente vira erro de domínio."""
         self.repositorio.obter_por_uuid.side_effect = ObjectDoesNotExist
@@ -179,6 +258,80 @@ class ObterTest(ServicoReaberturaBase):
             self.servico.obter(REABERTURA)
 
         self.assertEqual(erro.exception.codigo, "REABERTURA_NAO_ENCONTRADA")
+
+
+class BimestresDaReaberturaTest(TestCase):
+    """Confere os bimestres aceitos ao gravar a reabertura."""
+
+    def setUp(self) -> None:
+        """Prepara o serviço com o repositório substituído."""
+        self.repositorio = MagicMock()
+        self.repositorio.listar_periodos_do_escopo.return_value = []
+        self.repositorio.inserir.return_value = REABERTURA
+        self.repositorio.obter_para_alteracao.return_value = {
+            "id": 3,
+            "tipo_calendario__codigo_uuid": CALENDARIO,
+            "dre_id": None,
+            "ue_id": None,
+        }
+        self.servico = ServicoReabertura(
+            self.repositorio,
+            abrangencia=MagicMock(spec=ConferenciaAbrangencia),
+        )
+
+    def _usar_calendario(self, modalidade: int, periodo: Periodo) -> None:
+        """Define o calendário devolvido pelo repositório."""
+        calendario = {
+            "id": 7,
+            "ano_letivo": 2026,
+            "modalidade_id": modalidade,
+            "periodo": periodo,
+        }
+        self.repositorio.obter_calendario.return_value = calendario
+        self.repositorio.obter_por_uuid.return_value = {
+            **calendario,
+            "codigo_uuid": REABERTURA,
+            "dre_codigo": None,
+            "ue_codigo": None,
+        }
+
+    def _dados(self, bimestres: list[int]) -> dict[str, Any]:
+        """Monta uma reabertura da rede com os bimestres informados."""
+        return {
+            "tipo_calendario_uuid": CALENDARIO,
+            "dre_codigo": None,
+            "ue_codigo": None,
+            "descricao": "Reabertura de teste",
+            "data_inicio": date(2026, 7, 4),
+            "data_fim": date(2026, 9, 14),
+            "bimestres": bimestres,
+        }
+
+    def test_eja_anual_aceita_os_quatro_bimestres(self) -> None:
+        """No cadastro e na alteração, EJA anual vai até o 4º bimestre."""
+        self._usar_calendario(ModalidadeTipoCalendario.EJA, Periodo.ANUAL)
+
+        cadastrada = self.servico.cadastrar(self._dados([1, 2, 3, 4]), USUARIO)
+        alterada = self.servico.alterar(
+            REABERTURA, self._dados([1, 2, 3, 4]), USUARIO
+        )
+
+        self.assertEqual(cadastrada["quantidade_bimestres_calendario"], 4)
+        self.assertEqual(alterada["quantidade_bimestres_calendario"], 4)
+        self.repositorio.inserir.assert_called_once()
+        self.repositorio.atualizar.assert_called_once()
+
+    def test_semestral_recusa_o_terceiro_bimestre(self) -> None:
+        """Fora de EJA e CELP, o semestral também tem só dois bimestres."""
+        self._usar_calendario(
+            ModalidadeTipoCalendario.FUNDAMENTAL_MEDIO, Periodo.SEMESTRAL
+        )
+
+        with self.assertRaises(ErroDominio) as erro:
+            self.servico.cadastrar(self._dados([3]), USUARIO)
+
+        self.assertEqual(erro.exception.codigo, "BIMESTRES_INVALIDOS")
+        self.repositorio.inserir.assert_not_called()
 
 
 class ConsultaInternaPeriodoFechamentoTest(SimpleTestCase):

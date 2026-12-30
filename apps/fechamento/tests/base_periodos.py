@@ -1,6 +1,8 @@
 """Preparação compartilhada dos testes de períodos de fechamento."""
 
 from datetime import datetime
+from typing import NotRequired, TypedDict, cast
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.test import TestCase
@@ -25,11 +27,35 @@ from apps.core.tests.test_bearer import gerar_token
 from apps.eventos.models import EventoTipo
 
 
+class FechamentoBimestrePayload(TypedDict):
+    """Representa um bimestre no contrato HTTP do fechamento."""
+
+    periodoEscolarId: int
+    bimestre: int
+    inicioDoFechamento: NotRequired[str]
+    finalDoFechamento: NotRequired[str]
+
+
+class PeriodoFechamentoPayload(TypedDict):
+    """Representa o contrato HTTP completo do fechamento."""
+
+    tipoCalendarioId: str
+    aplicacao: int
+    migrado: bool
+    fechamentosBimestres: list[FechamentoBimestrePayload]
+
+
 class PeriodoFechamentoApiBase(TestCase):
     """Cria o calendário usado pelos testes HTTP de fechamento."""
 
     def setUp(self) -> None:
         """Cria calendário e períodos usados pelas consultas."""
+        conferir = patch(
+            "apps.abrangencia.services.ServicoAbrangencia."
+            "conferir_tipo_calendario"
+        )
+        self.conferir_abrangencia = conferir.start()
+        self.addCleanup(conferir.stop)
         self.modalidade = Modalidade.objects.create(
             descricao="EJA", codigo_uuid=uuid4()
         )
@@ -72,17 +98,17 @@ class PeriodoFechamentoApiBase(TestCase):
             ),
         )
 
-    def _payload_salvar(self) -> dict[str, object]:
+    def _payload_salvar(self) -> PeriodoFechamentoPayload:
         """Monta o mesmo corpo completo enviado pela tela legada."""
         consulta = self.cliente.get(
             self.url,
             {
                 "tipoCalendarioId": self.tipo_calendario_uuid,
-                "aplicacao": 1,
+                "aplicacao": "1",
             },
         )
         self.assertEqual(consulta.status_code, 200, consulta.data)
-        dados = dict(consulta.data)
+        dados = cast(PeriodoFechamentoPayload, dict(consulta.data))
         for indice, bimestre in enumerate(
             dados["fechamentosBimestres"], start=1
         ):

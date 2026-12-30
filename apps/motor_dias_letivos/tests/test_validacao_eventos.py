@@ -4,13 +4,14 @@ from datetime import date
 
 from django.test import SimpleTestCase
 
-from apps.core.constants import CodigoTipoEvento, EventoLetivo
+from apps.core.constants import CodigoTipoEvento, EventoLetivo, LocalOcorrencia
 from apps.motor_dias_letivos.constants import CodigoViolacao
 from apps.motor_dias_letivos.dominio.dados_calendario import Evento
 from apps.motor_dias_letivos.dominio.validacao_eventos import (
     exige_aprovacao,
     exige_datas_em_bimestres,
     letivo_coerente_com_tipo,
+    tipo_feriado_valido,
     validar_evento,
 )
 from apps.motor_dias_letivos.tests.cenarios import (
@@ -57,6 +58,26 @@ class LetivoCoerenteComTipoTest(SimpleTestCase):
         """Aceita qualquer letivo em tipo opcional ou informativo."""
         self.assertTrue(letivo_coerente_com_tipo(EventoLetivo.OPCIONAL, SIM))
         self.assertTrue(letivo_coerente_com_tipo(4, NAO))
+
+
+class TipoFeriadoValidoTest(SimpleTestCase):
+    """Confere a configuração exigida do tipo de evento Feriado."""
+
+    def test_aceita_so_nivel_sme_e_nao_letivo(self) -> None:
+        """Feriado é da SME e nunca conta como dia letivo."""
+        self.assertTrue(tipo_feriado_valido(LocalOcorrencia.SME, NAO))
+
+    def test_recusa_letivo_ou_fora_do_nivel_sme(self) -> None:
+        """Letivo, opcional ou de outro nível não serve para feriado."""
+        casos = (
+            (LocalOcorrencia.SME, SIM),
+            (LocalOcorrencia.SME, EventoLetivo.OPCIONAL),
+            (LocalOcorrencia.UE, NAO),
+            (LocalOcorrencia.TODOS, NAO),
+        )
+        for local, letivo in casos:
+            with self.subTest(local=local, letivo=letivo):
+                self.assertFalse(tipo_feriado_valido(local, letivo))
 
 
 class ValidarEventoLetivoDoTipoTest(SimpleTestCase):
@@ -350,20 +371,16 @@ class ValidarEventoFeriadoEDomingoTest(SimpleTestCase):
         )
         self.assertEqual(violacoes[0].datas, (date(2026, 4, 21),))
 
-    def test_carnaval_exige_liberacao_sem_cadastro_de_feriado(self) -> None:
-        """Trata segunda e terça como feriado ao validar evento letivo."""
-        for data in (date(2026, 2, 16), date(2026, 2, 17)):
-            with self.subTest(data=data):
-                reposicao = evento(REPOSICAO_DO_DIA, data)
-                violacoes = validar_evento(reposicao, calendario())
-                self.assertEqual(
-                    codigos(violacoes), [CodigoViolacao.FERIADO_SEM_LIBERACAO]
-                )
-                self.assertEqual(violacoes[0].datas, (data,))
-
-                cal = calendario(liberacao(data))
-                self.assertEqual(validar_evento(reposicao, cal), [])
-                self.assertTrue(exige_aprovacao(reposicao, cal))
+    def test_carnaval_depende_de_cadastro(self) -> None:
+        """Só bloqueia Carnaval quando a SME registra a suspensão."""
+        data = date(2026, 2, 16)
+        reposicao = evento(REPOSICAO_DO_DIA, data)
+        suspensao = evento(SUSPENSAO_DE_ATIVIDADES, data, escopo="SME")
+        self.assertEqual(validar_evento(reposicao, calendario()), [])
+        self.assertEqual(
+            codigos(validar_evento(reposicao, calendario(suspensao))),
+            [CodigoViolacao.DATA_TRAVADA_PELA_SME],
+        )
 
     def test_liberacao_da_sme_supera_bloqueio(self) -> None:
         """Aceita a reposição com autorização excepcional da SME."""

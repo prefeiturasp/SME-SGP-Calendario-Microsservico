@@ -10,6 +10,10 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from apps.abrangencia.constants import (
+    CODIGO_ABRANGENCIA_INDISPONIVEL,
+    CODIGO_FORA_DA_ABRANGENCIA,
+)
 from apps.calendario.erros import (
     BIMESTRES_INVALIDOS,
     CODIGO_NAO_ENCONTRADO,
@@ -29,13 +33,15 @@ from apps.core.permissoes_novosgp import Permissao
 from apps.core.usuario_requisicao import exigir_usuario
 
 _STATUS = {
+    CODIGO_ABRANGENCIA_INDISPONIVEL: 503,
     CODIGO_NAO_ENCONTRADO: 404,
+    CODIGO_FORA_DA_ABRANGENCIA: 403,
     PERIODOS_JA_CADASTRADOS: 409,
     PERIODOS_NAO_CADASTRADOS: 409,
     "PERIODOS_ESCOLARES_INCONSISTENTES": 409,
 }
 _RESPOSTAS_ERRO = dict.fromkeys(
-    (400, 401, 403, 404, 409), ErroPeriodoEscolarSerializer
+    (400, 401, 403, 404, 409, 503), ErroPeriodoEscolarSerializer
 )
 _PARAMETROS = [
     OpenApiParameter(
@@ -130,8 +136,11 @@ class BimestresView(ViewAutenticadaComPermissao):
     @exige_permissao(Permissao.PERIODO_ESCOLAR_CONSULTA)
     def get(self, request: Request, tipo_calendario_uuid: UUID) -> Response:
         """Retorna os bimestres, com datas nulas quando não há cadastro."""
+        usuario = exigir_usuario(request)
         with _traduzir_erro():
-            dados = ServicoPeriodoEscolar().consultar(tipo_calendario_uuid)
+            dados = ServicoPeriodoEscolar().consultar_com_abrangencia(
+                tipo_calendario_uuid, usuario
+            )
         return Response(PeriodosEscolaresSaidaSerializer(dados).data)
 
     @extend_schema(

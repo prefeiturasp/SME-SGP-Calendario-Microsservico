@@ -33,6 +33,6 @@ COPY --chown=app:app scripts/executar_migrations.sh ./scripts/executar_migration
 
 USER app
 
-EXPOSE 8000
+EXPOSE 8000 5555
 
 CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "120"]

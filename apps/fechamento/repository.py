@@ -12,21 +12,16 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.calendario.models import (
-    Dre,
     PeriodoEscolar,
     PeriodoFechamento,
     PeriodoFechamentoBimestre,
     TipoCalendario,
-    Ue,
 )
 from apps.core.auditoria import UsuarioAuditoria
 from apps.core.constants import Aplicacao
 from apps.core.models import AcaoOutbox
 from apps.core.repository import RepositorioOutbox, RespostaPaginada
-from apps.fechamento.constants import (
-    APLICACAO_SGP,
-    StatusReabertura,
-)
+from apps.fechamento.constants import APLICACAO_SGP, StatusReabertura
 from apps.fechamento.models import (
     FechamentoReabertura,
     FechamentoReaberturaBimestre,
@@ -38,8 +33,9 @@ CAMPOS_DETALHE = (
     "tipo_calendario__codigo_uuid",
     "tipo_calendario__ano_letivo",
     "tipo_calendario__modalidade_id",
-    "dre__dre_id",
-    "ue__ue_id",
+    "tipo_calendario__periodo",
+    "dre_id",
+    "ue_id",
     "criado_em",
     "criado_por",
     "criado_rf",
@@ -175,7 +171,7 @@ class RepositorioReabertura:
                 que duas gravações no mesmo calendário não se cruzem.
 
         Returns:
-            Id, ano letivo e modalidade do calendário.
+            Id, ano letivo, modalidade e período do calendário.
 
         Raises:
             ObjectDoesNotExist: Quando o calendário não existe ou foi
@@ -186,79 +182,54 @@ class RepositorioReabertura:
             registros = registros.select_for_update()
         return cast(
             dict[str, Any],
-            registros.values("id", "ano_letivo", "modalidade_id").get(
-                codigo_uuid=codigo_uuid
-            ),
+            registros.values(
+                "id", "ano_letivo", "modalidade_id", "periodo"
+            ).get(codigo_uuid=codigo_uuid),
         )
 
-    def obter_dre_id(self, dre_codigo: str) -> int | None:
-        """Obtém o id interno da DRE pelo código.
-
-        Args:
-            dre_codigo: Código da DRE.
-
-        Returns:
-            Id da DRE, ou nulo quando ela não existe.
-        """
-        return cast(
-            int | None,
-            Dre.objects.filter(dre_id=dre_codigo)
-            .order_by("id")
-            .values_list("id", flat=True)
-            .first(),
-        )
-
-    def obter_ue(self, ue_codigo: str) -> dict[str, Any] | None:
-        """Obtém o id interno da UE e o da sua DRE pelo código.
-
-        Args:
-            ue_codigo: Código da UE.
-
-        Returns:
-            Ids da UE e da DRE, ou nulo quando a UE não existe.
-        """
-        return cast(
-            dict[str, Any] | None,
-            Ue.objects.filter(ue_id=ue_codigo)
-            .order_by("id")
-            .values("id", "dre_id")
-            .first(),
-        )
-
-    def obter_para_alteracao(self, codigo_uuid: UUID) -> dict[str, Any]:
-        """Obtém a reabertura ativa e a bloqueia até o fim da transação.
+    def obter_para_alteracao(
+        self, codigo_uuid: UUID, *, bloquear: bool = False
+    ) -> dict[str, Any]:
+        """Obtém a reabertura ativa com o escopo gravado.
 
         Args:
             codigo_uuid: Código UUID da reabertura.
+            bloquear: Bloqueia a reabertura até o fim da transação.
 
         Returns:
-            Id da reabertura e código UUID do seu calendário.
+            Id da reabertura, código UUID do seu calendário e códigos da
+            DRE e da UE gravadas.
 
         Raises:
             ObjectDoesNotExist: Quando a reabertura não existe, foi
                 excluída ou recusada.
         """
+        registros = self._ativas()
+        if bloquear:
+            registros = registros.select_for_update()
         return cast(
             dict[str, Any],
-            self._ativas()
-            .select_for_update()
-            .values("id", "tipo_calendario__codigo_uuid")
-            .get(codigo_uuid=codigo_uuid),
+            registros.values(
+                "id",
+                "tipo_calendario__codigo_uuid",
+                "dre_id",
+                "ue_id",
+            ).get(codigo_uuid=codigo_uuid),
         )
 
     def listar_periodos_do_escopo(
         self,
         tipo_calendario_id: int,
-        dre_id: int | None,
-        ue_id: int | None,
+        dre_id: str | None,
+        ue_id: str | None,
         ignorar_id: int | None = None,
     ) -> list[tuple[date, date]]:
         """Lista os períodos das reaberturas ativas do mesmo escopo.
 
         Args:
             tipo_calendario_id: Id do tipo de calendário.
-            dre_id: Id interno da DRE, ou nulo para toda a rede.
-            ue_id: Id interno da UE, ou nulo para todas as UEs.
+            dre_id: Código EOL da DRE, ou nulo para toda a rede.
+            ue_id: Código EOL da UE, ou nulo para todas as UEs.
             ignorar_id: Reabertura que fica de fora, na alteração.
 
         Returns:
@@ -268,7 +239,6 @@ class RepositorioReabertura:
         registros = (
             self._ativas()
             .filter(
-                # Nulo em DRE ou UE vira "IS NULL": rede, DRE ou UE exatas.
                 Q(dre_id=dre_id) & Q(ue_id=ue_id),
                 tipo_calendario_id=tipo_calendario_id,
                 inicio__isnull=False,
@@ -292,7 +262,7 @@ class RepositorioReabertura:
         """Grava uma reabertura aprovada com os bimestres.
 
         Args:
-            campos: Descrição, datas, calendário, DRE e UE (ids internos).
+            campos: Descrição, datas, calendário e códigos de DRE e UE.
             bimestres: Bimestres a reabrir.
             usuario: Quem fez o cadastro.
 
@@ -337,7 +307,7 @@ class RepositorioReabertura:
 
         Args:
             reabertura_id: Id da reabertura.
-            campos: Descrição, datas, DRE e UE (ids internos).
+            campos: Descrição, datas e códigos de DRE e UE.
             bimestres: Bimestres que a reabertura passa a ter.
             usuario: Quem fez a alteração.
         """
@@ -369,23 +339,41 @@ class RepositorioReabertura:
             usuario,
         )
 
-    def listar_ids_ativos(
+    def listar_ativas(
         self, codigos_uuid: Sequence[UUID]
-    ) -> dict[UUID, int]:
-        """Obtém o id das reaberturas ativas entre os códigos.
+    ) -> list[dict[str, Any]]:
+        """Obtém o escopo das reaberturas ativas entre os códigos.
 
         Args:
             codigos_uuid: Códigos UUID das reaberturas.
 
         Returns:
-            Id interno por código UUID; códigos de reaberturas
+            Id, ano letivo e modalidade do calendário e códigos da DRE e
+            da UE de cada reabertura, na ordem do cadastro; as
             inexistentes, excluídas ou recusadas ficam de fora.
         """
-        return dict(
+        linhas = (
             self._ativas()
             .filter(codigo_uuid__in=list(codigos_uuid))
-            .values_list("codigo_uuid", "id")
+            .order_by("id")
+            .values(
+                "id",
+                "tipo_calendario__ano_letivo",
+                "tipo_calendario__modalidade_id",
+                "dre_id",
+                "ue_id",
+            )
         )
+        return [
+            {
+                "id": linha["id"],
+                "ano_letivo": linha["tipo_calendario__ano_letivo"],
+                "modalidade_id": linha["tipo_calendario__modalidade_id"],
+                "dre_codigo": linha["dre_id"],
+                "ue_codigo": linha["ue_id"],
+            }
+            for linha in linhas
+        ]
 
     def excluir(self, ids: Sequence[int], usuario: UsuarioAuditoria) -> int:
         """Exclui logicamente as reaberturas e os seus bimestres.
@@ -496,13 +484,13 @@ class RepositorioReabertura:
             tipo_calendario_id=tipo_calendario_id
         )
         if dre_codigo:
-            registros = registros.filter(dre__dre_id=dre_codigo)
+            registros = registros.filter(dre_id=dre_codigo)
         else:
-            registros = registros.filter(dre__isnull=True)
+            registros = registros.filter(dre_id__isnull=True)
         if ue_codigo:
-            registros = registros.filter(ue__ue_id=ue_codigo)
+            registros = registros.filter(ue_id=ue_codigo)
         else:
-            registros = registros.filter(ue__isnull=True)
+            registros = registros.filter(ue_id__isnull=True)
         registros = registros.order_by("inicio", "fim", "id")
 
         inicio = pagina_atual * tamanho_pagina
@@ -541,8 +529,9 @@ class RepositorioReabertura:
             "tipo_calendario_uuid": linha["tipo_calendario__codigo_uuid"],
             "ano_letivo": linha["tipo_calendario__ano_letivo"],
             "modalidade_id": linha["tipo_calendario__modalidade_id"],
-            "dre_codigo": linha["dre__dre_id"],
-            "ue_codigo": linha["ue__ue_id"],
+            "periodo": linha["tipo_calendario__periodo"],
+            "dre_codigo": linha["dre_id"],
+            "ue_codigo": linha["ue_id"],
             "criado_em": momento_local(linha["criado_em"]),
             "criado_por": linha["criado_por"],
             "criado_rf": linha["criado_rf"],
@@ -568,7 +557,7 @@ class RepositorioReabertura:
             excluido=False,
         ).values_list("reabertura_id", "bimestre")
         for reabertura_id, bimestre in linhas:
-            por_reabertura[reabertura_id].add(cast(int, bimestre))
+            por_reabertura[cast(int, reabertura_id)].add(cast(int, bimestre))
         return defaultdict(
             list,
             {
@@ -605,10 +594,16 @@ class RepositorioPeriodoFechamento:
         self.repositorio_outbox = RepositorioOutbox()
 
     def obter_calendario(
-        self, tipo_calendario_uuid: UUID
+        self,
+        tipo_calendario_uuid: UUID,
+        com_modalidade_uuid: bool = False,
     ) -> dict[str, object]:
         """Obtém o calendário e o UUID de sua modalidade."""
-        registro = TipoCalendario.objects.values(
+        campo_modalidade_uuid = (
+            ["modalidade__codigo_uuid"] if com_modalidade_uuid else []
+        )
+
+        campos = [
             "id",
             "codigo_uuid",
             "ano_letivo",
@@ -623,8 +618,11 @@ class RepositorioPeriodoFechamento:
             "alterado_em",
             "alterado_por",
             "alterado_rf",
-            "modalidade__codigo_uuid",
-        ).get(codigo_uuid=tipo_calendario_uuid, excluido=False)
+        ] + campo_modalidade_uuid
+
+        registro = TipoCalendario.objects.values(*campos).get(
+            codigo_uuid=tipo_calendario_uuid, excluido=False
+        )
         return cast(dict[str, object], registro)
 
     def listar_periodos(

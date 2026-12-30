@@ -21,6 +21,53 @@ class OpenAPITest(SimpleTestCase):
         corpo = operacao["requestBody"]["content"]["application/json"]
         self.assertIn("schema", corpo)
 
+    def test_abrangencia_calendarios_documenta_itens_da_pagina(self) -> None:
+        """Expõe no schema os campos dos calendários por abrangência."""
+        schema = self._schema()
+        resposta = schema["paths"]["/api/v1/abrangencia/calendarios"]["get"][
+            "responses"
+        ]["200"]["content"]["application/json"]["schema"]
+
+        self.assertEqual(
+            resposta["$ref"],
+            "#/components/schemas/CalendariosAbrangenciaResposta",
+        )
+        pagina = schema["components"]["schemas"][
+            "CalendariosAbrangenciaResposta"
+        ]
+        self.assertEqual(
+            pagina["properties"]["itens"]["items"]["$ref"],
+            "#/components/schemas/TipoCalendarioAbrangenciaItem",
+        )
+
+    def test_abrangencia_calendarios_descreve_modalidades(self) -> None:
+        """Relaciona os códigos de modalidade com os nomes do legado."""
+        operacao = self._schema()["paths"]["/api/v1/abrangencia/calendarios"][
+            "get"
+        ]
+        modalidade = next(
+            parametro
+            for parametro in operacao["parameters"]
+            if parametro["name"] == "modalidade"
+        )
+
+        self.assertEqual(
+            modalidade["schema"]["enum"],
+            [1, 3, 4, 5, 6, 7, 8, 9, 10],
+        )
+        for descricao in (
+            "`1` - Educação Infantil",
+            "`3` - Educação de Jovens e Adultos",
+            "`4` - CIEJA",
+            "`5` - Ensino Fundamental",
+            "`6` - Ensino Médio",
+            "`7` - CMCT",
+            "`8` - MOVA",
+            "`9` - ETEC",
+            "`10` - CELP",
+        ):
+            self.assertIn(descricao, modalidade["description"])
+
     def test_delete_sem_o_pedido_nao_ganha_corpo(self) -> None:
         """Só as views que pedem têm corpo em DELETE."""
         paths = self._schema()["paths"]

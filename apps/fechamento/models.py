@@ -2,7 +2,7 @@
 
 from django.db import models
 
-from apps.calendario.models import Dre, TipoCalendario, Ue
+from apps.calendario.models import TipoCalendario
 from apps.core.models import ModeloBase
 
 
@@ -22,18 +22,8 @@ class FechamentoReabertura(ModeloBase):
         db_column="tipo_calendario_id",
         on_delete=models.DO_NOTHING,
     )
-    dre = models.ForeignKey(
-        Dre,
-        db_column="dre_id",
-        null=True,
-        on_delete=models.DO_NOTHING,
-    )
-    ue = models.ForeignKey(
-        Ue,
-        db_column="ue_id",
-        null=True,
-        on_delete=models.DO_NOTHING,
-    )
+    dre_id = models.CharField(max_length=15, null=True, blank=True)
+    ue_id = models.CharField(max_length=15, null=True, blank=True)
     wf_aprovacao_id = models.BigIntegerField(null=True)
     status = models.IntegerField(null=True)
     migrado = models.BooleanField(null=True)

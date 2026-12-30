@@ -350,7 +350,7 @@ class ValidadorTipoEvento:
             "tipo_data": dados.get("tipo_data"),
             "dependencia": dados.get("dependencia", False),
             "ativo": dados.get("ativo", True),
-            "codigo": 0,
+            "codigo": CodigoTipoEvento.SEM_ATRIBUICAO,
         }
 
     @staticmethod

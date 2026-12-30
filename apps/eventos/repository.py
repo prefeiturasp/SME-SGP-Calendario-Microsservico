@@ -5,6 +5,7 @@ primitivos, nunca instâncias de model.
 """
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
 from typing import Any, NotRequired, TypedDict, cast
 from uuid import UUID
@@ -14,11 +15,13 @@ from django.db.models import Q, QuerySet
 from django.db.models.functions import Coalesce, Lower, Trim
 from django.utils import timezone
 
-from apps.abrangencia.constants import TipoNivelAcesso
-from apps.abrangencia.dominio.abrangencia_vigente import AbrangenciaVigente
-from apps.calendario.models import Dre, FeriadoCalendario, TipoCalendario, Ue
+from apps.calendario.models import FeriadoCalendario, TipoCalendario
 from apps.core.auditoria import SISTEMA, UsuarioAuditoria
-from apps.core.constants import CodigoTipoEvento, TipoFeriado
+from apps.core.constants import (
+    CodigoTipoEvento,
+    LocalOcorrencia,
+    StatusEvento,
+)
 from apps.core.models import AcaoOutbox
 from apps.core.repository import RepositorioBase, RespostaPaginada
 from apps.eventos.models import Evento, EventoFechamento, EventoTipo
@@ -62,6 +65,107 @@ CAMPOS_PUBLICOS_TIPO_EVENTO = (
     "somente_leitura",
     "codigo_uuid",
 )
+
+
+@dataclass(frozen=True)
+class FiltroEventosDoPeriodo:
+    """Critérios da consulta de eventos de um mês ou de um dia.
+
+    Attributes:
+        tipo_calendario_id: Calendário dos eventos.
+        inicio: Primeiro dia do período.
+        fim: Último dia do período.
+        dre_codigo: DRE consultada.
+        ue_codigo: UE consultada, junto com a DRE.
+        evento_sme: Mantém os eventos da SME.
+        inclui_pendentes: Mostra os eventos aguardando aprovação.
+        criador_rf: RF do usuário, que vê os próprios eventos pendentes.
+        esconde_local_dre: Tira os tipos de evento com local DRE.
+        so_itinerancia_paai: Mostra só a Itinerância PAAI.
+        esconde_itinerancia_paai: Tira a Itinerância PAAI.
+    """
+
+    tipo_calendario_id: int
+    inicio: date
+    fim: date
+    dre_codigo: str | None = None
+    ue_codigo: str | None = None
+    evento_sme: bool = True
+    inclui_pendentes: bool = False
+    criador_rf: str | None = None
+    esconde_local_dre: bool = False
+    so_itinerancia_paai: bool = False
+    esconde_itinerancia_paai: bool = False
+
+
+def _do_nivel(
+    dre: str | None, ue: str | None, inclui_eventos_da_dre: bool = True
+) -> Q:
+    """Seleciona os eventos da rede e dos níveis consultados.
+
+    Sem DRE, entram os eventos da SME; com DRE, também os da DRE sem UE;
+    com UE, também os da UE.
+
+    Args:
+        dre: DRE consultada.
+        ue: UE consultada, junto com a DRE.
+        inclui_eventos_da_dre: Se o perfil vê os eventos da DRE sem UE.
+
+    Returns:
+        Condição dos eventos dos níveis consultados.
+    """
+    nivel = Q(dre_id__isnull=True)
+    if dre:
+        if inclui_eventos_da_dre:
+            nivel |= Q(dre_id=dre, ue_id__isnull=True)
+        if ue:
+            nivel |= Q(dre_id=dre, ue_id=ue)
+    return nivel
+
+
+def _do_perfil(filtro: FiltroEventosDoPeriodo) -> Q:
+    """Seleciona os eventos que o perfil vê pelo nível e pela situação.
+
+    Args:
+        filtro: DRE, UE, pendentes e regra da Itinerância PAAI do perfil.
+
+    Returns:
+        Condição dos eventos visíveis para o perfil.
+    """
+    situacoes = [StatusEvento.APROVADO]
+    if filtro.inclui_pendentes:
+        situacoes.append(StatusEvento.AGUARDANDO_APROVACAO)
+    nivel = _do_nivel(filtro.dre_codigo, filtro.ue_codigo)
+    visiveis = nivel & Q(status__in=situacoes)
+    itinerancia = Q(tipo_evento__codigo=CodigoTipoEvento.ITINERANCIA_PAAI)
+    if filtro.so_itinerancia_paai:
+        return visiveis & itinerancia
+    if filtro.esconde_itinerancia_paai:
+        return visiveis & ~itinerancia
+    return visiveis
+
+
+def _do_criador(filtro: FiltroEventosDoPeriodo) -> Q:
+    """Seleciona os eventos pendentes criados pelo próprio usuário.
+
+    Com DRE, só os dessa DRE; com UE, só os dessa UE.
+
+    Args:
+        filtro: RF do criador, DRE e UE consultadas.
+
+    Returns:
+        Condição dos pendentes do criador; sem RF, nenhum evento.
+    """
+    if not filtro.criador_rf:
+        return Q(pk__in=[])
+    criados = Q(
+        status=StatusEvento.AGUARDANDO_APROVACAO, criado_rf=filtro.criador_rf
+    )
+    if filtro.dre_codigo:
+        criados &= Q(dre_id=filtro.dre_codigo)
+    if filtro.ue_codigo:
+        criados &= Q(ue_id=filtro.ue_codigo)
+    return criados
 
 
 class FiltroListagemTipoEvento(TypedDict):
@@ -355,6 +459,46 @@ class RepositorioEvento(RepositorioBase[Evento]):
             ),
         )
 
+    def id_e_ano_do_calendario(self, codigo_uuid: UUID) -> tuple[int, int]:
+        """Obtém a chave interna e o ano letivo de um calendário ativo.
+
+        Args:
+            codigo_uuid: Código UUID do tipo de calendário.
+
+        Returns:
+            Identificador e ano letivo do tipo de calendário.
+
+        Raises:
+            ObjectDoesNotExist: Quando o calendário não existe ou foi
+                excluído.
+        """
+        return cast(
+            tuple[int, int],
+            TipoCalendario.objects.values_list("id", "ano_letivo").get(
+                codigo_uuid=codigo_uuid, excluido=False
+            ),
+        )
+
+    def obter_calendario(self, tipo_calendario_id: int) -> dict[str, Any]:
+        """Obtém os dados do calendário usados na abrangência.
+
+        Args:
+            tipo_calendario_id: Calendário consultado.
+
+        Returns:
+            Identificador, ano letivo e modalidade do calendário.
+
+        Raises:
+            ObjectDoesNotExist: Quando o calendário não existe ou foi
+                excluído.
+        """
+        return cast(
+            dict[str, Any],
+            TipoCalendario.objects.values(
+                "id", "ano_letivo", "modalidade_id"
+            ).get(pk=tipo_calendario_id, excluido=False),
+        )
+
     def id_do_feriado(self, codigo_uuid: UUID) -> int:
         """Obtém a chave interna de um feriado ativo.
 
@@ -382,15 +526,13 @@ class RepositorioEvento(RepositorioBase[Evento]):
     ) -> RespostaPaginada:
         """Lista uma página de eventos de um calendário.
 
-        Sem DRE no filtro, entram os eventos de todas as DREs e UEs. Com
-        DRE, entram só os eventos dela; com DRE e UE, só os da UE. Os
-        eventos de toda a rede vêm apenas com o indicador próprio. Fora
-        desses critérios, a abrangência do usuário recorta o que ele vê.
+        Os eventos de toda a rede entram sempre. Com DRE no filtro,
+        entram também os da DRE; com DRE e UE, também os da UE.
 
         Args:
             filtro: Critérios da busca: calendário (obrigatório), DRE, UE,
-                tipo de evento, trecho do nome, período, indicador de
-                eventos de toda a rede e abrangência do usuário.
+                tipo de evento, trecho do nome, período, indicador de só
+                eventos de toda a rede e se o perfil vê os eventos da DRE.
             pagina_atual: Número da página, iniciado em zero.
             tamanho_pagina: Quantidade máxima de itens da página.
 
@@ -409,9 +551,8 @@ class RepositorioEvento(RepositorioBase[Evento]):
         linhas = list(
             eventos.values(*CAMPOS_LISTA)[inicio : inicio + tamanho_pagina]
         )
-        nomes = self._nomes_de_dre_e_ue(linhas)
         return {
-            "itens": [self._montar_item(linha, nomes) for linha in linhas],
+            "itens": [self._montar_item(linha) for linha in linhas],
             "tamanho_pagina": tamanho_pagina,
             "total_itens": eventos.count(),
             "pagina_atual": pagina_atual,
@@ -529,6 +670,54 @@ class RepositorioEvento(RepositorioBase[Evento]):
             eventos.order_by("data_inicio", "id").values_list("id", flat=True)
         )
 
+    def listar_do_periodo(
+        self, filtro: FiltroEventosDoPeriodo
+    ) -> list[dict[str, Any]]:
+        """Lista os eventos que têm algum dia no período.
+
+        Entram os eventos que o perfil vê e os pendentes criados pelo
+        próprio usuário, sem repetir evento.
+
+        Args:
+            filtro: Calendário, período, DRE, UE e o que o perfil vê.
+
+        Returns:
+            Datas, códigos, nome, descrição e tipo de cada evento.
+        """
+        eventos = self.gerenciador.filter(
+            Q(data_fim__gte=filtro.inicio)
+            | Q(data_fim__isnull=True, data_inicio__gte=filtro.inicio),
+            excluido=False,
+            tipo_calendario_id=filtro.tipo_calendario_id,
+            data_inicio__lte=filtro.fim,
+            tipo_evento__ativo=True,
+            tipo_evento__excluido=False,
+        ).filter(_do_perfil(filtro) | _do_criador(filtro))
+        if not filtro.evento_sme:
+            eventos = eventos.exclude(dre_id__isnull=True, ue_id__isnull=True)
+        if filtro.esconde_local_dre:
+            eventos = eventos.exclude(
+                tipo_evento__local_ocorrencia=LocalOcorrencia.DRE
+            )
+        linhas = cast(
+            list[dict[str, Any]],
+            list(
+                eventos.values(
+                    "codigo_uuid",
+                    "nome",
+                    "descricao",
+                    "data_inicio",
+                    "data_fim",
+                    "dre_id",
+                    "ue_id",
+                    "tipo_evento__descricao",
+                )
+            ),
+        )
+        for linha in linhas:
+            linha["tipo_evento"] = linha.pop("tipo_evento__descricao")
+        return linhas
+
     def _aplicar_filtro(self, filtro: Mapping[str, Any]) -> QuerySet[Evento]:
         """Monta a consulta de eventos com os critérios do filtro.
 
@@ -544,15 +733,17 @@ class RepositorioEvento(RepositorioBase[Evento]):
             excluido=False,
             tipo_calendario_id=filtro["tipo_calendario_id"],
         )
-        eventos = self._recortar_pela_abrangencia(
-            eventos, filtro.get("abrangencia")
+        dre = None
+        if not filtro.get("eh_eventos_toda_rede"):
+            dre = filtro.get("dre_id") or None
+        inclui_eventos_da_dre = filtro.get("inclui_eventos_da_dre", True)
+        eventos = eventos.filter(
+            _do_nivel(dre, filtro.get("ue_id"), inclui_eventos_da_dre)
         )
-        if filtro.get("eh_eventos_toda_rede"):
-            eventos = eventos.filter(dre_id__isnull=True, ue_id__isnull=True)
-        elif filtro.get("dre_id"):
-            eventos = eventos.filter(dre_id=filtro["dre_id"])
-            if filtro.get("ue_id"):
-                eventos = eventos.filter(ue_id=filtro["ue_id"])
+        if not inclui_eventos_da_dre:
+            eventos = eventos.exclude(
+                tipo_evento__local_ocorrencia=LocalOcorrencia.DRE
+            )
         if filtro.get("tipo_evento_id"):
             eventos = eventos.filter(tipo_evento_id=filtro["tipo_evento_id"])
         if filtro.get("nome_evento"):
@@ -570,69 +761,11 @@ class RepositorioEvento(RepositorioBase[Evento]):
             Coalesce("alterado_em", "criado_em").desc(), "-id"
         )
 
-    def _recortar_pela_abrangencia(
-        self,
-        eventos: QuerySet[Evento],
-        abrangencia: AbrangenciaVigente | None,
-    ) -> QuerySet[Evento]:
-        """Mantém só os eventos que a abrangência do usuário vê.
-
-        Args:
-            eventos: Consulta de eventos.
-            abrangencia: Abrangência do usuário; sem ela, nada é recortado.
-
-        Returns:
-            Eventos de toda a rede e os das DREs ou UEs do usuário. O nível
-            SME vê todos.
-        """
-        if abrangencia is None or abrangencia.nivel == TipoNivelAcesso.SME:
-            return eventos
-        visiveis = Q(dre_id__isnull=True)
-        if abrangencia.nivel == TipoNivelAcesso.DRE:
-            visiveis |= Q(dre_id__in=abrangencia.dres)
-        else:
-            for dre, ue in abrangencia.ues:
-                visiveis |= Q(dre_id=dre, ue_id=ue)
-        return eventos.filter(visiveis)
-
-    def _nomes_de_dre_e_ue(
-        self, linhas: list[dict[str, Any]]
-    ) -> dict[str, dict[str, str | None]]:
-        """Busca em lote os nomes das DREs e UEs de uma página.
-
-        Args:
-            linhas: Eventos da página.
-
-        Returns:
-            Nomes de DREs e de UEs, cada grupo indexado pelo código.
-        """
-        codigos_dre = {linha["dre_id"] for linha in linhas if linha["dre_id"]}
-        codigos_ue = {linha["ue_id"] for linha in linhas if linha["ue_id"]}
-        dres = Dre.objects.filter(dre_id__in=codigos_dre)
-        ues = Ue.objects.filter(ue_id__in=codigos_ue)
-        return {
-            "dre": {
-                codigo: nome
-                for codigo, nome in dres.values_list("dre_id", "nome")
-                if codigo is not None
-            },
-            "ue": {
-                codigo: nome
-                for codigo, nome in ues.values_list("ue_id", "nome")
-                if codigo is not None
-            },
-        }
-
-    def _montar_item(
-        self,
-        linha: dict[str, Any],
-        nomes: dict[str, dict[str, str | None]],
-    ) -> dict[str, object]:
+    def _montar_item(self, linha: dict[str, Any]) -> dict[str, object]:
         """Converte uma linha da consulta no item da lista.
 
         Args:
             linha: Evento como saiu da consulta.
-            nomes: Nomes de DREs e UEs da página.
 
         Returns:
             Item com o tipo agrupado, o código UUID do calendário e a
@@ -650,9 +783,7 @@ class RepositorioEvento(RepositorioBase[Evento]):
             "id": item["tipo_evento_id"],
             "descricao": descricao_tipo,
         }
-        item["descricao_dre_ue"] = nomes["ue"].get(item["ue_id"]) or nomes[
-            "dre"
-        ].get(item["dre_id"])
+        item["descricao_dre_ue"] = None
         return item
 
 
@@ -703,7 +834,7 @@ class RepositorioEventoFechamento(RepositorioBase[EventoFechamento]):
         if not existente["excluido"] and existente["evento_id"] == evento_id:
             return existente
 
-        instancia = self.gerenciador.get(pk=existente["id"])
+        instancia = self.gerenciador.get(pk=cast(int, existente["id"]))
         instancia.evento_id = evento_id
         instancia.excluido = False
         instancia.alterado_em = timezone.now()

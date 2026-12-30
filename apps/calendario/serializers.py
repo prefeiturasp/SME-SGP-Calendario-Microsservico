@@ -403,3 +403,12 @@ class ExclusaoLoteFeriadoCalendarioSerializer(serializers.Serializer):
             "Códigos a excluir. Se algum for recusado, nenhum é excluído."
         ),
     )
+
+
+class DiasLetivosSerializer(serializers.Serializer):
+    """Total de dias letivos de um calendário."""
+
+    dias = serializers.IntegerField(help_text="Total de dias letivos.")
+    esta_abaixo_permitido = serializers.BooleanField(
+        help_text="Se faltam dias para o mínimo do calendário."
+    )

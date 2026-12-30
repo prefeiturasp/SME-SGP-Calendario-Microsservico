@@ -1,6 +1,6 @@
 """Serializers do app core."""
 
-from typing import Final
+from typing import Any, Final
 
 from rest_framework import serializers
 
@@ -11,6 +11,37 @@ from apps.core.constants import (
 )
 
 AJUDA_CODIGO_ERRO: Final = "Código do erro."
+MENSAGEM_UE_SEM_DRE: Final = "Informe a DRE da UE."
+TAMANHO_CODIGO_DRE_UE: Final = 20
+
+
+class FiltroDreUeSerializer(serializers.Serializer):
+    """Códigos de DRE e UE de uma consulta do calendário."""
+
+    dre_codigo = serializers.CharField(
+        max_length=TAMANHO_CODIGO_DRE_UE,
+        required=False,
+        default=None,
+        help_text="Código da DRE.",
+    )
+    ue_codigo = serializers.CharField(
+        max_length=TAMANHO_CODIGO_DRE_UE,
+        required=False,
+        default=None,
+        help_text="Código da UE; exige o código da DRE.",
+    )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """Recusa a UE informada sem a DRE.
+
+        Raises:
+            serializers.ValidationError: Quando só a UE é informada.
+        """
+        if attrs["ue_codigo"] and not attrs["dre_codigo"]:
+            raise serializers.ValidationError(
+                {"dre_codigo": MENSAGEM_UE_SEM_DRE}
+            )
+        return attrs
 
 
 class FiltroPaginacaoSerializer(serializers.Serializer):
